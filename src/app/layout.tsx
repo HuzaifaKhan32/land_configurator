@@ -1,0 +1,30 @@
+import type { Metadata, Viewport } from 'next';
+import './globals.css';
+
+export const metadata: Metadata = {
+  title: 'Al Jannat Farmhouse Discovery | Interactive 3D Land & Plot Showcase',
+  description:
+    'Explore 48 farmhouse land parcels at Al Jannat Farmhouse Discovery in interactive 3D with availability filters, 90-degree top-down plot inspection, and site highlights.',
+};
+
+export const viewport: Viewport = {
+  width: 'device-width',
+  initialScale: 1,
+  maximumScale: 1,
+  userScalable: false,
+  themeColor: '#ede6d8',
+};
+
+export default function RootLayout({
+  children,
+}: Readonly<{
+  children: React.ReactNode;
+}>) {
+  return (
+    <html lang="en">
+      <body className="bg-[#ede6d8] font-sans text-[#262019] antialiased selection:bg-emerald-700/20">
+        {children}
+      </body>
+    </html>
+  );
+}

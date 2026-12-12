@@ -1,0 +1,27 @@
+# Dependencies
+node_modules/
+
+# Next.js & build outputs
+.next/
+out/
+build/
+dist/
+.vercel/
+
+# TypeScript & Next.js generated files
+*.tsbuildinfo
+next-env.d.ts
+
+# Raw unoptimized source model & unused raw logo originals
+model/
+public/images/gallery/al-jannat.jpeg
+public/images/gallery/hyperhex-logo-H.avif
+
+# Environment & logs
+.env*
+*.log
+npm-debug.log*
+
+# OS & editor files
+.DS_Store
+Thumbs.db
