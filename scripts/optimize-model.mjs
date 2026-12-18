@@ -71,8 +71,7 @@ function extrudeFlatPlotNode(doc, buffer, node, sandMat, targetTopY = TARGET_PLO
   const mesh = node.getMesh();
   if (!mesh) return false;
 
-  const t = node.getTranslation();
-  const s = node.getScale();
+  const worldMat = node.getWorldMatrix();
   const worldVerts = [];
   const topTris = [];
   const ptMap = new Map();
@@ -87,7 +86,9 @@ function extrudeFlatPlotNode(doc, buffer, node, sandMat, targetTopY = TARGET_PLO
 
     for (let i = 0; i < pos.getCount(); i++) {
       const v = pos.getElement(i, []);
-      worldVerts.push([v[0] * s[0] + t[0], v[2] * s[2] + t[2]]);
+      const wx = worldMat[0] * v[0] + worldMat[4] * v[1] + worldMat[8] * v[2] + worldMat[12];
+      const wz = worldMat[2] * v[0] + worldMat[6] * v[1] + worldMat[10] * v[2] + worldMat[14];
+      worldVerts.push([wx, wz]);
     }
 
     const triCount = idx ? Math.floor(idx.getCount() / 3) : Math.floor(pos.getCount() / 3);

@@ -431,18 +431,24 @@ export function computeOverviewCamera(
   maxDistance: number;
 } {
   const safeAspect = Math.max(0.45, aspect);
-  // Slight -X target bias frames the estate cleanly below the golden hills & sunset horizon
+  // Keep default target anchored on the main Al Jannat estate while allowing wide pan/zoom to Village, Olive & Compound
+  const targetX = sceneBounds.size[0] > 500 ? -34 : sceneBounds.center[0] - 18;
+  const targetZ =
+    sceneBounds.size[2] > 500
+      ? -15
+      : Math.min(sceneBounds.max[2] - 210, Math.max(sceneBounds.min[2] + 210, -15));
   const target = new THREE.Vector3(
-    sceneBounds.center[0] - 18,
+    targetX,
     sceneBounds.min[1] + 4,
-    sceneBounds.center[2]
+    Number.isFinite(targetZ) ? targetZ : sceneBounds.center[2]
   );
 
   const elevRad = THREE.MathUtils.degToRad(40);
   const fovHalfRad = THREE.MathUtils.degToRad(24); // half of Canvas fov=48
   const tanHalfH = Math.tan(fovHalfRad) * safeAspect;
 
-  const minDistForWidth = (sceneBounds.size[2] * 0.58) / tanHalfH;
+  const effectiveWidth = Math.min(sceneBounds.size[2], 470);
+  const minDistForWidth = (effectiveWidth * 0.58) / tanHalfH;
   const horizDist = Math.max(405, minDistForWidth * Math.cos(elevRad));
   const height = horizDist * Math.tan(elevRad);
 
@@ -450,11 +456,16 @@ export function computeOverviewCamera(
   const position = new THREE.Vector3(target.x + horizDist, target.y + height, target.z);
   const totalDist = Math.hypot(horizDist, height);
 
+  const maxDistance =
+    safeAspect < 1
+      ? Math.min(1850, Math.max(totalDist * 1.35, 1350))
+      : Math.min(1150, Math.max(totalDist * 1.65, 950));
+
   return {
     position,
     target,
     minDistance: 55,
-    maxDistance: totalDist * 1.45,
+    maxDistance,
   };
 }
 
@@ -521,9 +532,9 @@ export function computePlotTopViewCamera(
   );
 
   const height = Math.max(
-    plotBounds.size[0] * 1.48,
-    (plotBounds.size[2] * 1.18) / Math.max(0.65, safeAspect),
-    74
+    plotBounds.size[0] * 1.32,
+    (plotBounds.size[2] * 1.08) / Math.max(0.65, safeAspect),
+    58
   );
 
   // Tiny +0.25 X offset preserves the exact orientation with zero gimbal flip at ~89.8°

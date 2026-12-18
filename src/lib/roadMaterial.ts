@@ -1,89 +1,81 @@
 import * as THREE from 'three';
 
-function createRng(seed: number): () => number {
-  let a = seed >>> 0;
-  return () => {
-    a |= 0;
-    a = (a + 0x6d2b79f5) | 0;
-    let t = Math.imul(a ^ (a >>> 15), 1 | a);
-    t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t;
-    return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
-  };
-}
+const ROAD_TEXTURE_URL = '/models/road.webp';
 
-/**
- * Generates a seamless 512x512 light-medium sunlit asphalt texture with subtle
- * tonal patches and fine mineral aggregate speckles.
- */
-export function createAsphaltRoadTexture(): THREE.CanvasTexture {
-  const size = 512;
-  const canvas = document.createElement('canvas');
-  canvas.width = size;
-  canvas.height = size;
-  const ctx = canvas.getContext('2d')!;
+let sharedRoadBaseTexture: THREE.Texture | null = null;
+const pendingRoadClones = new Set<THREE.Texture>();
 
-  ctx.fillStyle = '#787f88';
-  ctx.fillRect(0, 0, size, size);
+function getSharedRoadBaseTexture(): THREE.Texture {
+  if (sharedRoadBaseTexture) {
+    return sharedRoadBaseTexture;
+  }
 
-  const rng = createRng(482917);
-
-  // Subtle weathered tonal blotches wrapped across edges for seamless tiling
-  for (let i = 0; i < 140; i++) {
-    const x = rng() * size;
-    const y = rng() * size;
-    const r = 14 + rng() * 34;
-    ctx.fillStyle =
-      rng() < 0.5 ? 'rgba(102, 109, 118, 0.28)' : 'rgba(139, 146, 155, 0.24)';
-
-    for (const ox of [-size, 0, size]) {
-      for (const oy of [-size, 0, size]) {
-        if (x + ox + r < 0 || x + ox - r > size || y + oy + r < 0 || y + oy - r > size) {
-          continue;
-        }
-        ctx.beginPath();
-        ctx.arc(x + ox, y + oy, r, 0, Math.PI * 2);
-        ctx.fill();
-      }
+  const texture = new THREE.TextureLoader().load(ROAD_TEXTURE_URL, (loaded) => {
+    loaded.needsUpdate = true;
+    for (const clone of pendingRoadClones) {
+      clone.image = loaded.image;
+      clone.needsUpdate = true;
     }
-  }
-
-  // Fine mineral aggregate speckles (1-2px light and dark grains)
-  for (let i = 0; i < 6000; i++) {
-    const x = rng() * size;
-    const y = rng() * size;
-    const s = rng() < 0.72 ? 1 : 2;
-    ctx.fillStyle =
-      rng() < 0.45 ? 'rgba(185, 192, 200, 0.30)' : 'rgba(85, 92, 100, 0.28)';
-    ctx.fillRect(x, y, s, s);
-  }
-
-  const texture = new THREE.CanvasTexture(canvas);
+    pendingRoadClones.clear();
+  });
   texture.wrapS = THREE.RepeatWrapping;
   texture.wrapT = THREE.RepeatWrapping;
   texture.anisotropy = 4;
   texture.colorSpace = THREE.SRGBColorSpace;
+  sharedRoadBaseTexture = texture;
   return texture;
 }
 
 /**
- * Creates a matte asphalt MeshStandardMaterial using the procedural road texture.
+ * Returns the shared seamless asphalt road texture (or a lightweight repeat-cloned wrapper).
+ */
+export function createAsphaltRoadTexture(repeatX = 1, repeatY = 1): THREE.Texture {
+  const base = getSharedRoadBaseTexture();
+  if (repeatX === 1 && repeatY === 1) {
+    return base;
+  }
+  const clone = base.clone();
+  clone.wrapS = THREE.RepeatWrapping;
+  clone.wrapT = THREE.RepeatWrapping;
+  clone.repeat.set(repeatX, repeatY);
+  clone.anisotropy = 4;
+  clone.colorSpace = THREE.SRGBColorSpace;
+  if (base.image) {
+    clone.needsUpdate = true;
+  } else {
+    pendingRoadClones.add(clone);
+  }
+  return clone;
+}
+
+/**
+ * Creates a matte asphalt MeshStandardMaterial using the shared compressed road texture.
  */
 export function createAsphaltRoadMaterial(
   repeatX = 1,
   repeatY = 1
-): { material: THREE.MeshStandardMaterial; texture: THREE.CanvasTexture } {
-  const texture = createAsphaltRoadTexture();
-  texture.repeat.set(repeatX, repeatY);
+): { material: THREE.MeshStandardMaterial; texture: THREE.Texture; dispose: () => void } {
+  const texture = createAsphaltRoadTexture(repeatX, repeatY);
 
   const material = new THREE.MeshStandardMaterial({
-    color: '#ffffff',
+    color: '#d8dce0',
     map: texture,
-    roughness: 0.84,
+    roughness: 0.88,
     metalness: 0.02,
     flatShading: true,
   });
 
-  return { material, texture };
+  return {
+    material,
+    texture,
+    dispose: () => {
+      material.dispose();
+      if (texture !== sharedRoadBaseTexture) {
+        pendingRoadClones.delete(texture);
+        texture.dispose();
+      }
+    },
+  };
 }
 
 /**

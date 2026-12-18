@@ -1,12 +1,12 @@
 'use client';
 
+import { useEffect, useRef } from 'react';
 import { Maximize2, Ruler } from 'lucide-react';
 import { formatPlotArea, formatPrice } from '@/data/plots';
 import type { DiscoveredPlot, PlotStatus } from '@/types/plot';
 
 interface HoverTooltipProps {
   plot: DiscoveredPlot | null;
-  pointer: { x: number; y: number } | null;
   visible: boolean;
 }
 
@@ -28,34 +28,62 @@ const STATUS_BADGE: Record<PlotStatus, { label: string; classes: string; dot: st
   },
 };
 
-export function HoverTooltip({ plot, pointer, visible }: HoverTooltipProps) {
-  if (!visible || !plot || !pointer) return null;
+function positionTooltipElement(el: HTMLDivElement, clientX: number, clientY: number) {
+  const cardWidth = 256;
+  const cardHeight = 138;
+  const padding = 16;
+
+  const viewportW = window.innerWidth;
+  const viewportH = window.innerHeight;
+
+  let left = clientX + 18;
+  let top = clientY + 18;
+
+  if (left + cardWidth + padding > viewportW) {
+    left = Math.max(padding, clientX - cardWidth - 18);
+  }
+  if (top + cardHeight + padding > viewportH) {
+    top = Math.max(padding, clientY - cardHeight - 18);
+  }
+
+  el.style.transform = `translate3d(${left}px, ${top}px, 0)`;
+}
+
+export function HoverTooltip({ plot, visible }: HoverTooltipProps) {
+  const cardRef = useRef<HTMLDivElement>(null);
+  const lastPosRef = useRef<{ x: number; y: number } | null>(null);
+
+  useEffect(() => {
+    const handlePointerMove = (e: PointerEvent) => {
+      lastPosRef.current = { x: e.clientX, y: e.clientY };
+      if (cardRef.current) {
+        positionTooltipElement(cardRef.current, e.clientX, e.clientY);
+      }
+    };
+
+    window.addEventListener('pointermove', handlePointerMove, { passive: true });
+    return () => window.removeEventListener('pointermove', handlePointerMove);
+  }, []);
+
+  useEffect(() => {
+    if (visible && plot && cardRef.current && lastPosRef.current) {
+      positionTooltipElement(cardRef.current, lastPosRef.current.x, lastPosRef.current.y);
+    }
+  }, [visible, plot]);
+
+  if (!visible || !plot) return null;
 
   const badge = STATUS_BADGE[plot.status];
   const areaText = formatPlotArea(plot);
   const dims = plot.dimensions ?? plot.bounds.measuredDimensions;
 
-  const cardWidth = 256;
-  const cardHeight = 138;
-  const padding = 16;
-
-  const viewportW = typeof window !== 'undefined' ? window.innerWidth : 1280;
-  const viewportH = typeof window !== 'undefined' ? window.innerHeight : 800;
-
-  let left = pointer.x + 18;
-  let top = pointer.y + 18;
-
-  if (left + cardWidth + padding > viewportW) {
-    left = Math.max(padding, pointer.x - cardWidth - 18);
-  }
-  if (top + cardHeight + padding > viewportH) {
-    top = Math.max(padding, pointer.y - cardHeight - 18);
-  }
-
   return (
     <div
+      ref={cardRef}
       style={{
-        transform: `translate3d(${left}px, ${top}px, 0)`,
+        transform: lastPosRef.current
+          ? undefined
+          : 'translate3d(-9999px, -9999px, 0)',
       }}
       className="pointer-events-none fixed left-0 top-0 z-40 w-[256px] rounded-2xl border border-[#c9bda8]/85 bg-[#f6f1e7]/95 p-3.5 text-[#262019] shadow-glass backdrop-blur-2xl transition-opacity duration-150"
     >

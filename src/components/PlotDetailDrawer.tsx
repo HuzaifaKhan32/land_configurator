@@ -3,6 +3,7 @@
 import { useEffect, useState } from 'react';
 import {
   ArrowLeft,
+  Check,
   ChevronDown,
   ChevronLeft,
   ChevronRight,
@@ -13,6 +14,7 @@ import {
   Maximize2,
   MessageCircle,
   Ruler,
+  Share2,
   X,
 } from 'lucide-react';
 import { PlotImageCarousel } from '@/components/PlotImageCarousel';
@@ -20,6 +22,7 @@ import {
   GOOGLE_MAPS_URL,
   PLOT_GALLERY_IMAGES,
   SITE_LOCATION_SHORT,
+  buildPlotShareUrl,
   buildWhatsAppUrl,
   formatPlotArea,
   formatPrice,
@@ -58,39 +61,100 @@ export function PlotDetailDrawer({
   onBackToOverview,
 }: PlotDetailDrawerProps) {
   const [isMobileExpanded, setIsMobileExpanded] = useState(false);
+  const [cachedPlot, setCachedPlot] = useState<DiscoveredPlot | null>(plot);
+  const [copied, setCopied] = useState(false);
 
-  // Reset mobile drawer to compact height whenever user selects a different plot
+  useEffect(() => {
+    if (plot) {
+      setCachedPlot(plot);
+    }
+  }, [plot]);
+
+  // Reset mobile drawer & share state whenever user selects a different plot
   useEffect(() => {
     setIsMobileExpanded(false);
+    setCopied(false);
   }, [plot?.meshName]);
 
-  if (!plot) return null;
+  useEffect(() => {
+    if (!copied) return;
+    const t = window.setTimeout(() => setCopied(false), 2000);
+    return () => window.clearTimeout(t);
+  }, [copied]);
 
-  const statusStyle = STATUS_STYLES[plot.status];
-  const areaText = formatPlotArea(plot);
-  const dims = plot.dimensions ?? plot.bounds.measuredDimensions;
-  const currentIndex = plots.findIndex((p) => p.meshName === plot.meshName);
+  const activePlot = plot ?? cachedPlot;
+  if (!activePlot) return null;
+
+  const isOpen = Boolean(plot);
+  const statusStyle = STATUS_STYLES[activePlot.status];
+  const areaText = formatPlotArea(activePlot);
+  const dims = activePlot.dimensions ?? activePlot.bounds.measuredDimensions;
+  const currentIndex = plots.findIndex((p) => p.meshName === activePlot.meshName);
   const prevPlot = currentIndex > 0 ? plots[currentIndex - 1] : plots[plots.length - 1];
   const nextPlot = currentIndex < plots.length - 1 ? plots[currentIndex + 1] : plots[0];
-  const whatsAppUrl = buildWhatsAppUrl(plot);
+  const whatsAppUrl = buildWhatsAppUrl(activePlot);
+
+  const handleShare = async () => {
+    const shareUrl = buildPlotShareUrl(activePlot);
+    const shareTitle = `${activePlot.code} — Al Jannat Farmhouse Discovery`;
+    const shareText = `Check out ${activePlot.code} (${areaText}) at Al Jannat Farmhouse Discovery`;
+
+    if (typeof navigator !== 'undefined' && typeof navigator.share === 'function') {
+      try {
+        await navigator.share({ title: shareTitle, text: shareText, url: shareUrl });
+        return;
+      } catch (err) {
+        if ((err as Error)?.name === 'AbortError') return;
+      }
+    }
+
+    try {
+      if (typeof navigator !== 'undefined' && navigator.clipboard?.writeText) {
+        await navigator.clipboard.writeText(shareUrl);
+        setCopied(true);
+        return;
+      }
+    } catch {
+      // Fallback below
+    }
+
+    if (typeof document !== 'undefined') {
+      const input = document.createElement('textarea');
+      input.value = shareUrl;
+      input.style.position = 'fixed';
+      input.style.opacity = '0';
+      document.body.appendChild(input);
+      input.select();
+      document.execCommand('copy');
+      document.body.removeChild(input);
+      setCopied(true);
+    }
+  };
 
   return (
     <aside
       aria-label="Selected plot details"
-      className="pointer-events-auto fixed bottom-3 left-3 right-3 z-30 md:bottom-5 md:left-auto md:right-5 md:top-20 md:w-[356px]"
+      aria-hidden={!isOpen}
+      className={`fixed bottom-3 left-3 right-3 z-30 transition-all duration-300 ease-out md:bottom-5 md:left-auto md:right-5 md:top-24 md:w-[356px] ${
+        isOpen
+          ? 'pointer-events-auto translate-y-0 opacity-100 md:translate-x-0'
+          : 'pointer-events-none translate-y-6 opacity-0 md:translate-y-0 md:translate-x-8'
+      }`}
     >
       {/* Mobile-only tooltip above the expand button */}
-      {!isMobileExpanded && (
-        <div className="pointer-events-none absolute -top-9 right-10 z-40 flex flex-col items-end md:hidden">
-          <span className="rounded-full border border-[#c5b69d] bg-[#262019] px-2.5 py-1 text-[11px] font-semibold tracking-tight text-[#fbf8f2] shadow-md">
-            Click for details
-          </span>
-          <span className="mr-4 h-2 w-2 -translate-y-1 rotate-45 border-b border-r border-[#c5b69d] bg-[#262019]" />
-        </div>
-      )}
+      <div
+        className={`pointer-events-none absolute -top-9 right-10 z-40 flex flex-col items-end transition-all duration-200 md:hidden ${
+          isOpen && !isMobileExpanded ? 'translate-y-0 opacity-100' : 'translate-y-1 opacity-0'
+        }`}
+      >
+        <span className="rounded-full border border-[#c5b69d] bg-[#262019] px-2.5 py-1 text-[11px] font-semibold tracking-tight text-[#fbf8f2] shadow-md">
+          Click for details
+        </span>
+        <span className="mr-4 h-2 w-2 -translate-y-1 rotate-45 border-b border-r border-[#c5b69d] bg-[#262019]" />
+      </div>
 
       <div
-        className={`flex flex-col overflow-hidden rounded-3xl border border-[#c9bda8]/90 bg-[#f6f1e7]/95 text-[#262019] shadow-glass backdrop-blur-2xl transition-all duration-200 md:h-full md:max-h-none ${
+        className={`flex flex-col overflow-hidden rounded-3xl border border-[#c9bda8]/90 bg-[#f6f1e7]/95 text-[#262019] shadow-glass backdrop-blur-2xl transition-all duration-300 ease-out md:h-full md:max-h-none ${
           isMobileExpanded ? 'max-h-[76vh]' : 'max-h-[34vh]'
         }`}
       >
@@ -99,7 +163,7 @@ export function PlotDetailDrawer({
         <div className="min-w-0">
           <div className="flex items-center gap-2">
             <h2 className="truncate text-base font-bold tracking-tight text-[#262019] md:text-lg">
-              {plot.code}
+              {activePlot.code}
             </h2>
             <span
               className={`inline-flex shrink-0 items-center gap-1.5 rounded-full border px-2 py-0.5 text-[11px] font-semibold ${statusStyle.badge}`}
@@ -108,7 +172,7 @@ export function PlotDetailDrawer({
               {statusStyle.label}
             </span>
           </div>
-          <p className="mt-0.5 truncate text-xs font-medium text-[#6d6152]">{plot.type}</p>
+          <p className="mt-0.5 truncate text-xs font-medium text-[#6d6152]">{activePlot.type}</p>
         </div>
 
         {/* Mobile Header Controls: Collapse only when expanded; Expand + Close when collapsed */}
@@ -166,7 +230,7 @@ export function PlotDetailDrawer({
             <span>{areaText}</span>
           </div>
           <span className="text-base font-bold tracking-tight text-[#262019] tabular-nums">
-            {formatPrice(plot.price, plot.currency)}
+            {formatPrice(activePlot.price, activePlot.currency)}
           </span>
         </div>
       )}
@@ -187,7 +251,7 @@ export function PlotDetailDrawer({
               Listed Price
             </span>
             <span className="text-xl font-bold tracking-tight text-[#262019] tabular-nums">
-              {formatPrice(plot.price, plot.currency)}
+              {formatPrice(activePlot.price, activePlot.currency)}
             </span>
           </div>
 
@@ -208,13 +272,13 @@ export function PlotDetailDrawer({
               <div className="mt-0.5 font-semibold text-[#262019]">{dims}</div>
             </div>
 
-            {plot.facing && (
+            {activePlot.facing && (
               <div className="col-span-2 flex items-center justify-between rounded-xl border border-[#d7ccb8]/80 bg-[#fbf8f2] px-2.5 py-2">
                 <span className="flex items-center gap-1.5 text-[11px] font-medium text-[#6d6152]">
                   <Compass className="h-3.5 w-3.5 text-amber-700" />
                   Facing
                 </span>
-                <span className="font-semibold text-[#262019]">{plot.facing}</span>
+                <span className="font-semibold text-[#262019]">{activePlot.facing}</span>
               </div>
             )}
           </div>
@@ -225,7 +289,7 @@ export function PlotDetailDrawer({
           <h3 className="text-[11px] font-semibold uppercase tracking-wider text-[#6d6152]">
             Description
           </h3>
-          <p className="mt-1 text-[13px] leading-relaxed text-[#3c3328]">{plot.description}</p>
+          <p className="mt-1 text-[13px] leading-relaxed text-[#3c3328]">{activePlot.description}</p>
         </div>
 
         {/* Concise Location + Google Maps Link */}
@@ -249,14 +313,40 @@ export function PlotDetailDrawer({
       {/* Footer Actions */}
       <div className="space-y-2 border-t border-[#d8cdba] bg-[#efe7d8]/90 px-4 py-2.5 sm:px-5 md:py-3.5">
         <div className="flex items-center justify-between gap-2">
-          <button
-            type="button"
-            onClick={onBackToOverview}
-            className="inline-flex items-center gap-1.5 rounded-full border border-[#c9bda8] bg-[#fbf8f2] px-3 py-1.5 text-xs font-semibold text-[#3c3328] shadow-sm transition hover:bg-white hover:text-[#262019]"
-          >
-            <ArrowLeft className="h-3.5 w-3.5" />
-            Overview
-          </button>
+          <div className="flex items-center gap-1.5">
+            <button
+              type="button"
+              onClick={onBackToOverview}
+              className="inline-flex items-center gap-1.5 rounded-full border border-[#c9bda8] bg-[#fbf8f2] px-3 py-1.5 text-xs font-semibold text-[#3c3328] shadow-sm transition hover:bg-white hover:text-[#262019]"
+            >
+              <ArrowLeft className="h-3.5 w-3.5" />
+              Overview
+            </button>
+
+            <button
+              type="button"
+              onClick={handleShare}
+              aria-label={`Share ${activePlot.code} link`}
+              title="Copy or share direct plot link"
+              className={`inline-flex items-center gap-1.5 rounded-full border px-3 py-1.5 text-xs font-semibold shadow-sm transition-all duration-200 ${
+                copied
+                  ? 'border-emerald-700/30 bg-emerald-900/10 text-[#1d4b31]'
+                  : 'border-[#c9bda8] bg-[#fbf8f2] text-[#3c3328] hover:bg-white hover:text-[#262019]'
+              }`}
+            >
+              {copied ? (
+                <>
+                  <Check className="h-3.5 w-3.5 text-emerald-700" />
+                  <span>Copied!</span>
+                </>
+              ) : (
+                <>
+                  <Share2 className="h-3.5 w-3.5 text-[#245539]" />
+                  <span>Share</span>
+                </>
+              )}
+            </button>
+          </div>
 
           {plots.length > 1 && (
             <div className="inline-flex items-center gap-1 rounded-full border border-[#c9bda8] bg-[#fbf8f2] p-0.5 shadow-sm">
@@ -287,10 +377,10 @@ export function PlotDetailDrawer({
           href={whatsAppUrl}
           target="_blank"
           rel="noopener noreferrer"
-          className="flex w-full items-center justify-center gap-2 rounded-full bg-[#245539] px-4 py-2 text-xs font-semibold text-[#fbf8f2] shadow-md shadow-emerald-950/15 transition hover:bg-[#2c6745] active:scale-[0.99] md:py-2.5 md:text-sm"
+          className="flex w-full items-center justify-center gap-2 rounded-full bg-[#245539] px-4 py-2 text-xs font-semibold text-[#fbf8f2] shadow-md shadow-emerald-950/15 transition-all duration-200 hover:-translate-y-0.5 hover:bg-[#2c6745] active:translate-y-0 active:scale-[0.99] md:py-2.5 md:text-sm"
         >
           <MessageCircle className="h-4 w-4" />
-          Inquire via WhatsApp ({plot.code})
+          Inquire via WhatsApp ({activePlot.code})
         </a>
       </div>
       </div>

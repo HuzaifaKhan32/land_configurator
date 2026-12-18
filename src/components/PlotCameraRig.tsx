@@ -52,7 +52,7 @@ export function PlotCameraRig({
         position: new THREE.Vector3(370, 344, 19),
         target: new THREE.Vector3(-34, 4, 19),
         minDistance: 55,
-        maxDistance: 780,
+        maxDistance: 950,
       };
     }
     return computeOverviewCamera(sceneBounds, aspect);
@@ -108,6 +108,12 @@ export function PlotCameraRig({
       if (plot && hotspot) {
         nextPose = computeHotspotCamera(plot.bounds, hotspot);
       }
+    } else if (cameraCommand.type === 'location' && cameraCommand.targetPoint) {
+      const [tx, ty, tz] = cameraCommand.targetPoint;
+      nextPose = {
+        target: new THREE.Vector3(tx, ty + 1, tz),
+        position: new THREE.Vector3(tx + 175, ty + 148, tz),
+      };
     }
 
     if (!nextPose) return;
@@ -167,6 +173,8 @@ export function PlotCameraRig({
     }
   };
 
+  const isFocused = cameraCommand.type === 'plot' || cameraCommand.type === 'hotspot';
+
   return (
     <OrbitControls
       ref={controlsRef}
@@ -179,7 +187,7 @@ export function PlotCameraRig({
       dampingFactor={0.08}
       minPolarAngle={0.002}
       maxPolarAngle={1.05}
-      minDistance={overviewPose.minDistance}
+      minDistance={isFocused ? 35 : overviewPose.minDistance}
       maxDistance={overviewPose.maxDistance}
       zoomSpeed={0.95}
       panSpeed={0.9}

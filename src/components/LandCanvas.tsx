@@ -3,6 +3,7 @@
 import React, {
   Component,
   Suspense,
+  memo,
   useEffect,
   useMemo,
   useRef,
@@ -14,24 +15,21 @@ import {
   BakeShadows,
   Environment,
   Lightformer,
-  PerformanceMonitor,
   useGLTF,
   useProgress,
 } from '@react-three/drei';
 import { Canvas, useFrame, useThree, type ThreeEvent } from '@react-three/fiber';
-import { Loader2 } from 'lucide-react';
 import * as THREE from 'three';
 import { EstateDetails } from '@/components/EstateDetails';
 import { PlotCameraRig } from '@/components/PlotCameraRig';
 import { SurroundingLandscape } from '@/components/SurroundingLandscape';
-import { MODEL_URL, normalizeMeshKey } from '@/data/plots';
+import { MODEL_URL, NEARBY_PROJECTS, normalizeMeshKey } from '@/data/plots';
 import {
   discoverScenePlots,
   resolveLogicalMeshName,
   type SceneDiscoveryResult,
 } from '@/lib/plotDiscovery';
 import { applyWorldPlanarXZUVs, createAsphaltRoadMaterial } from '@/lib/roadMaterial';
-import { createMudStonePbrTextures } from '@/lib/plotSoilMaterial';
 import type {
   CameraCommand,
   DiscoveredPlot,
@@ -51,6 +49,9 @@ interface LandCanvasProps {
   }) => void;
   onHoverPlot: (meshName: string | null) => void;
   onSelectPlot: (meshName: string) => void;
+  onSelectLocation?: (point: [number, number, number]) => void;
+  onLoadProgress?: (progress: number) => void;
+  onSceneReady?: () => void;
 }
 
 const STATUS_COLORS: Record<
@@ -136,29 +137,25 @@ class SceneErrorBoundary extends Component<{ children: ReactNode }, ErrorBoundar
   }
 }
 
-function LoadingOverlay() {
-  const { active, progress } = useProgress();
-  if (!active && progress >= 100) return null;
+const noopRaycast = () => null;
 
-  return (
-    <div className="pointer-events-none absolute inset-0 z-20 flex flex-col items-center justify-center bg-[#ede6d8]/85 backdrop-blur-md">
-      <div className="flex flex-col items-center rounded-2xl border border-[#c9bda8]/80 bg-[#f6f1e7]/95 px-7 py-5 shadow-glass">
-        <Loader2 className="h-7 w-7 animate-spin text-[#245539]" />
-        <p className="mt-3 text-sm font-semibold text-[#262019]">
-          Loading Al Jannat Farmhouse Discovery
-        </p>
-        <div className="mt-2.5 h-1.5 w-48 overflow-hidden rounded-full bg-[#dfd5c3]">
-          <div
-            className="h-full rounded-full bg-[#245539] transition-all duration-200"
-            style={{ width: `${Math.max(8, Math.round(progress))}%` }}
-          />
-        </div>
-        <span className="mt-1.5 font-mono text-[11px] text-[#6d6152]">
-          {Math.round(progress)}%
-        </span>
-      </div>
-    </div>
-  );
+useGLTF.preload(MODEL_URL, true, true);
+
+function LoadProgressBridge({
+  onLoadProgress,
+}: {
+  onLoadProgress?: (progress: number) => void;
+}) {
+  const { active, progress } = useProgress();
+
+  useEffect(() => {
+    if (!onLoadProgress) return;
+    if (active || progress > 0) {
+      onLoadProgress(progress);
+    }
+  }, [active, progress, onLoadProgress]);
+
+  return null;
 }
 
 function SceneSuspenseFallback() {
@@ -234,6 +231,172 @@ function SelectedPlotBlurSync({
   return null;
 }
 
+/**
+ * Projects off-screen nearby projects (Al Jannat Village, Olive Farmhouse, Al Jannat Compound)
+ * onto safe HUD-padded viewport edges with zero React re-renders during pan/zoom.
+ */
+function NearbyEdgeIndicatorsSync({
+  enabled,
+  pillRefs,
+  arrowRefs,
+}: {
+  enabled: boolean;
+  pillRefs: React.RefObject<Array<HTMLButtonElement | null>>;
+  arrowRefs: React.RefObject<Array<HTMLSpanElement | null>>;
+}) {
+  const { camera, size } = useThree();
+  const camVec = useMemo(() => new THREE.Vector3(), []);
+  const ndcVec = useMemo(() => new THREE.Vector3(), []);
+  const lastStateRef = useRef<string[]>([]);
+
+  useEffect(() => {
+    if (!enabled) {
+      lastStateRef.current = [];
+      for (const el of pillRefs.current) {
+        if (!el) continue;
+        el.style.opacity = '0';
+        el.style.pointerEvents = 'none';
+      }
+    }
+  }, [enabled, pillRefs]);
+
+  useFrame(() => {
+    if (!enabled) return;
+
+    const w = size.width;
+    const h = size.height;
+    if (w < 100 || h < 100) return;
+
+    const isMobile = w < 640;
+    const minY = isMobile ? 96 : 112;
+    const maxY = Math.max(minY, h - (isMobile ? 124 : 116));
+    const cx = w * 0.5;
+    const cy = h * 0.5;
+
+    type Edge = 'right' | 'left' | 'bottom' | 'top';
+    const groups: Record<Edge, Array<{ index: number; angleDeg: number }>> = {
+      right: [],
+      left: [],
+      bottom: [],
+      top: [],
+    };
+    const visibleFlags = new Array<boolean>(NEARBY_PROJECTS.length).fill(false);
+
+    for (let i = 0; i < NEARBY_PROJECTS.length; i++) {
+      const project = NEARBY_PROJECTS[i];
+      const [px, py, pz] = project.position;
+      camVec.set(px, py, pz).applyMatrix4(camera.matrixWorldInverse);
+      ndcVec.set(px, py, pz).project(camera);
+
+      const inView =
+        camVec.z < 0 && Math.abs(ndcVec.x) <= 0.9 && Math.abs(ndcVec.y) <= 0.86;
+      if (inView) {
+        continue;
+      }
+
+      visibleFlags[i] = true;
+      const rawX = (ndcVec.x * 0.5 + 0.5) * w;
+      const rawY = (-ndcVec.y * 0.5 + 0.5) * h;
+      let dx = rawX - cx;
+      let dy = rawY - cy;
+      if (camVec.z >= 0) {
+        dx = -dx;
+        dy = -dy;
+      }
+      const len = Math.hypot(dx, dy) || 1;
+      dx /= len;
+      dy /= len;
+
+      const angleDeg = Math.round((Math.atan2(dy, dx) * 180) / Math.PI);
+
+      let edge: Edge;
+      if (project.id === 'compound' && (dy > 0.25 || (camVec.z >= 0 && Math.abs(dx) < 0.7))) {
+        edge = 'bottom';
+      } else if (Math.abs(dx) >= Math.abs(dy) * 0.85) {
+        edge = dx >= 0 ? 'right' : 'left';
+      } else {
+        edge = dy >= 0 ? 'bottom' : 'top';
+      }
+
+      groups[edge].push({ index: i, angleDeg });
+    }
+
+    const applyPlacement = (
+      index: number,
+      visible: boolean,
+      x: number,
+      y: number,
+      tx: string,
+      ty: string,
+      angleDeg: number
+    ) => {
+      const el = pillRefs.current[index];
+      const arrow = arrowRefs.current[index];
+      if (!el) return;
+
+      const rx = Math.round(x);
+      const ry = Math.round(y);
+      const sig = visible ? `1:${rx}:${ry}:${tx}:${ty}:${angleDeg}` : '0';
+      if (lastStateRef.current[index] === sig) return;
+      lastStateRef.current[index] = sig;
+
+      if (!visible) {
+        el.style.opacity = '0';
+        el.style.pointerEvents = 'none';
+      } else {
+        el.style.transform = `translate3d(${rx}px, ${ry}px, 0) translate(${tx}, ${ty})`;
+        el.style.opacity = '1';
+        el.style.pointerEvents = 'auto';
+        if (arrow) {
+          arrow.style.transform = `rotate(${angleDeg}deg)`;
+        }
+      }
+    };
+
+    for (let i = 0; i < NEARBY_PROJECTS.length; i++) {
+      if (!visibleFlags[i]) {
+        applyPlacement(i, false, 0, 0, '0%', '0%', 0);
+      }
+    }
+
+    const rightCount = groups.right.length;
+    groups.right.forEach((item, slot) => {
+      const y = THREE.MathUtils.clamp(cy + (slot - (rightCount - 1) * 0.5) * 42, minY, maxY);
+      applyPlacement(item.index, true, w - 12, y, '-100%', '-50%', item.angleDeg);
+    });
+
+    const leftCount = groups.left.length;
+    groups.left.forEach((item, slot) => {
+      const y = THREE.MathUtils.clamp(cy + (slot - (leftCount - 1) * 0.5) * 42, minY, maxY);
+      applyPlacement(item.index, true, 12, y, '0%', '-50%', item.angleDeg);
+    });
+
+    const bottomCount = groups.bottom.length;
+    const bottomY = h - (isMobile ? 102 : 98);
+    groups.bottom.forEach((item, slot) => {
+      const x = THREE.MathUtils.clamp(
+        cx + (slot - (bottomCount - 1) * 0.5) * (isMobile ? 132 : 152),
+        84,
+        Math.max(84, w - 84)
+      );
+      applyPlacement(item.index, true, x, bottomY, '-50%', '-100%', item.angleDeg);
+    });
+
+    const topCount = groups.top.length;
+    const topY = isMobile ? 74 : 90;
+    groups.top.forEach((item, slot) => {
+      const x = THREE.MathUtils.clamp(
+        cx + (slot - (topCount - 1) * 0.5) * (isMobile ? 132 : 152),
+        84,
+        Math.max(84, w - 84)
+      );
+      applyPlacement(item.index, true, x, topY, '-50%', '0%', item.angleDeg);
+    });
+  });
+
+  return null;
+}
+
 interface SelectedOutlineProps {
   meshes: THREE.Mesh[];
   accentHex: string;
@@ -288,11 +451,14 @@ interface LandSceneContentProps {
   hoveredPlotName: string | null;
   statusFilter: StatusFilter;
   blurOverlayRef: React.RefObject<HTMLDivElement | null>;
+  edgePillRefs: React.RefObject<Array<HTMLButtonElement | null>>;
+  edgeArrowRefs: React.RefObject<Array<HTMLSpanElement | null>>;
   cameraCommand: CameraCommand;
   onSceneDiscovered: LandCanvasProps['onSceneDiscovered'];
   onHoverPlot: (meshName: string | null) => void;
   onSelectPlot: (meshName: string) => void;
   onDragStateChange: (isDragging: boolean) => void;
+  onSceneReady?: () => void;
 }
 
 function LandSceneContent({
@@ -300,11 +466,14 @@ function LandSceneContent({
   hoveredPlotName,
   statusFilter,
   blurOverlayRef,
+  edgePillRefs,
+  edgeArrowRefs,
   cameraCommand,
   onSceneDiscovered,
   onHoverPlot,
   onSelectPlot,
   onDragStateChange,
+  onSceneReady,
 }: LandSceneContentProps) {
   const gltf = useGLTF(MODEL_URL, true, true);
   const { invalidate, gl } = useThree();
@@ -331,6 +500,7 @@ function LandSceneContent({
     const originals = new Map<THREE.Mesh, THREE.Material | THREE.Material[]>();
     const clones = new Map<THREE.Mesh, THREE.Material | THREE.Material[]>();
     const nonPlotOriginals = new Map<THREE.Mesh, THREE.Material | THREE.Material[]>();
+    const origRaycasts = new Map<THREE.Mesh, THREE.Mesh['raycast']>();
 
     const roadAsphalt = createAsphaltRoadMaterial(1, 1);
     const roadCurbMat = new THREE.MeshStandardMaterial({
@@ -339,7 +509,28 @@ function LandSceneContent({
       metalness: 0.02,
       flatShading: true,
     });
-    const plotSoilPbr = createMudStonePbrTextures();
+
+    let sharedSandTex: THREE.Texture | null = null;
+    gltf.scene.traverse((obj) => {
+      if (sharedSandTex || !(obj instanceof THREE.Mesh)) return;
+      const mats = Array.isArray(obj.material) ? obj.material : [obj.material];
+      for (const m of mats) {
+        if (
+          (m instanceof THREE.MeshStandardMaterial ||
+            m instanceof THREE.MeshPhysicalMaterial) &&
+          /^Sand With Rocks/i.test(m.name || '') &&
+          m.map
+        ) {
+          sharedSandTex = m.map;
+          sharedSandTex.wrapS = THREE.RepeatWrapping;
+          sharedSandTex.wrapT = THREE.RepeatWrapping;
+          sharedSandTex.anisotropy = 4;
+          sharedSandTex.colorSpace = THREE.SRGBColorSpace;
+          sharedSandTex.needsUpdate = true;
+          break;
+        }
+      }
+    });
 
     gltf.scene.traverse((obj) => {
       if (!(obj instanceof THREE.Mesh)) return;
@@ -350,6 +541,10 @@ function LandSceneContent({
         obj.castShadow = false;
         return;
       }
+
+      // Skip raycasting against non-plot buildings, roads, walls & props
+      origRaycasts.set(obj, obj.raycast);
+      obj.raycast = noopRaycast;
 
       const logicalKey = normalizeMeshKey(resolveLogicalMeshName(obj));
       if (ROAD_SURFACE_KEYS.has(logicalKey)) {
@@ -371,7 +566,7 @@ function LandSceneContent({
     for (const meshes of discovery.plotMeshMap.values()) {
       for (const mesh of meshes) {
         originals.set(mesh, mesh.material);
-        applyWorldPlanarXZUVs(mesh, 16, true);
+        applyWorldPlanarXZUVs(mesh, 6, true);
         const cloned = Array.isArray(mesh.material)
           ? mesh.material.map((m) => m.clone())
           : mesh.material.clone();
@@ -382,11 +577,21 @@ function LandSceneContent({
             m instanceof THREE.MeshStandardMaterial ||
             m instanceof THREE.MeshPhysicalMaterial
           ) {
-            m.map = plotSoilPbr.map;
-            m.bumpMap = plotSoilPbr.bumpMap;
-            m.bumpScale = 0.38;
-            m.roughnessMap = plotSoilPbr.roughnessMap;
+            if (!m.map && sharedSandTex) {
+              m.map = sharedSandTex;
+            }
+            if (m.map) {
+              m.map.wrapS = THREE.RepeatWrapping;
+              m.map.wrapT = THREE.RepeatWrapping;
+              m.map.anisotropy = 4;
+              m.map.colorSpace = THREE.SRGBColorSpace;
+            }
+            m.bumpMap = null;
+            m.roughnessMap = null;
             m.metalness = 0.02;
+            m.polygonOffset = true;
+            m.polygonOffsetFactor = -1;
+            m.polygonOffsetUnits = -1;
             m.needsUpdate = true;
           }
         }
@@ -407,6 +612,9 @@ function LandSceneContent({
       for (const [mesh, orig] of nonPlotOriginals.entries()) {
         mesh.material = orig;
       }
+      for (const [mesh, origRaycast] of origRaycasts.entries()) {
+        mesh.raycast = origRaycast;
+      }
       for (const cloned of clones.values()) {
         if (Array.isArray(cloned)) {
           cloned.forEach((m) => m.dispose());
@@ -414,13 +622,12 @@ function LandSceneContent({
           cloned.dispose();
         }
       }
-      roadAsphalt.material.dispose();
-      roadAsphalt.texture.dispose();
+      roadAsphalt.dispose();
       roadCurbMat.dispose();
-      plotSoilPbr.dispose();
       originals.clear();
       clones.clear();
       nonPlotOriginals.clear();
+      origRaycasts.clear();
     };
   }, [gltf.scene, discovery, invalidate]);
 
@@ -441,6 +648,8 @@ function LandSceneContent({
           ) {
             continue;
           }
+
+          const prevTransparent = mat.transparent;
 
           if (selectedPlotName && !isSelected) {
             // Keep neighboring plots visible in natural warm mud & stone during focus
@@ -487,10 +696,9 @@ function LandSceneContent({
             mat.roughness = 0.98;
           }
 
-          mat.polygonOffset = true;
-          mat.polygonOffsetFactor = -1;
-          mat.polygonOffsetUnits = -1;
-          mat.needsUpdate = true;
+          if (mat.transparent !== prevTransparent) {
+            mat.needsUpdate = true;
+          }
         }
       }
     }
@@ -554,16 +762,24 @@ function LandSceneContent({
     }
   };
 
-  const shadowSpan =
-    Math.max(discovery.sceneBounds.size[0], discovery.sceneBounds.size[2], 120) * 0.72;
+  const shadowSpan = Math.min(
+    Math.max(discovery.sceneBounds.size[0], discovery.sceneBounds.size[2], 120) * 0.72,
+    360
+  );
+
+  const readyNotifiedRef = useRef(false);
 
   useEffect(() => {
     const raf = requestAnimationFrame(() => {
       gl.shadowMap.needsUpdate = true;
       invalidate();
+      if (!readyNotifiedRef.current) {
+        readyNotifiedRef.current = true;
+        onSceneReady?.();
+      }
     });
     return () => cancelAnimationFrame(raf);
-  }, [discovery, gl, invalidate]);
+  }, [discovery, gl, invalidate, onSceneReady]);
 
   return (
     <>
@@ -654,20 +870,26 @@ function LandSceneContent({
       />
 
       <SelectedPlotBlurSync selectedPlot={selectedPlot} overlayRef={blurOverlayRef} />
+      <NearbyEdgeIndicatorsSync
+        enabled={!selectedPlotName}
+        pillRefs={edgePillRefs}
+        arrowRefs={edgeArrowRefs}
+      />
     </>
   );
 }
 
-export function LandCanvas(
+export const LandCanvas = memo(function LandCanvas(
   props: LandCanvasProps & { onDragStateChange: (isDragging: boolean) => void }
 ) {
   const [contextLost, setContextLost] = useState(false);
-  const [dpr, setDpr] = useState<number | [number, number]>([1, 1.5]);
   const blurOverlayRef = useRef<HTMLDivElement>(null);
+  const edgePillRefs = useRef<Array<HTMLButtonElement | null>>([]);
+  const edgeArrowRefs = useRef<Array<HTMLSpanElement | null>>([]);
 
   return (
     <div className="relative h-full w-full">
-      <LoadingOverlay />
+      <LoadProgressBridge onLoadProgress={props.onLoadProgress} />
 
       {contextLost && (
         <div className="absolute inset-0 z-30 flex items-center justify-center bg-[#ede6d8]/90 p-6 text-center backdrop-blur-md">
@@ -679,7 +901,7 @@ export function LandCanvas(
 
       <SceneErrorBoundary>
         <Canvas
-          dpr={dpr}
+          dpr={[1, 1.5]}
           frameloop="demand"
           shadows
           gl={{
@@ -688,7 +910,7 @@ export function LandCanvas(
             toneMapping: THREE.ACESFilmicToneMapping,
             toneMappingExposure: 1.04,
           }}
-          camera={{ fov: 48, near: 1, far: 6500, position: [370, 344, 19] }}
+          camera={{ fov: 48, near: 5, far: 5000, position: [370, 344, 19] }}
           onCreated={({ gl }) => {
             const canvasEl = gl.domElement;
             const handleLost = (e: Event) => {
@@ -700,29 +922,68 @@ export function LandCanvas(
             canvasEl.addEventListener('webglcontextrestored', handleRestored);
           }}
         >
-          <PerformanceMonitor
-            onDecline={() => setDpr(1)}
-            onIncline={() => setDpr([1, 1.5])}
-          />
           <Suspense fallback={<SceneSuspenseFallback />}>
-            <LandSceneContent {...props} blurOverlayRef={blurOverlayRef} />
+            <LandSceneContent
+              {...props}
+              blurOverlayRef={blurOverlayRef}
+              edgePillRefs={edgePillRefs}
+              edgeArrowRefs={edgeArrowRefs}
+              onSceneReady={props.onSceneReady}
+            />
           </Suspense>
         </Canvas>
       </SceneErrorBoundary>
+
+      {/* Off-Screen Directional Edge Pointers for Nearby Client Projects */}
+      <div aria-label="Nearby projects directional indicators" className="pointer-events-none absolute inset-0 z-[18] overflow-hidden">
+        {NEARBY_PROJECTS.map((project, idx) => (
+          <button
+            key={project.id}
+            ref={(el) => {
+              edgePillRefs.current[idx] = el;
+            }}
+            type="button"
+            onClick={() => props.onSelectLocation?.(project.position)}
+            style={{ opacity: 0, pointerEvents: 'none' }}
+            className="fixed left-0 top-0 inline-flex items-center gap-1.5 whitespace-nowrap rounded-full border border-[#c5b69d]/90 bg-[#f4ecdd]/95 px-2.5 py-1.5 text-[10px] font-semibold text-[#262019] shadow-glass backdrop-blur-2xl transition-opacity duration-200 hover:bg-[#ebe0cb] active:scale-95 sm:text-[11px]"
+          >
+            <span
+              className="h-2 w-2 shrink-0 rounded-full"
+              style={{ backgroundColor: project.accent }}
+            />
+            <span>{project.label}</span>
+            <span
+              ref={(el) => {
+                edgeArrowRefs.current[idx] = el;
+              }}
+              aria-hidden="true"
+              className="inline-flex h-3.5 w-3.5 shrink-0 items-center justify-center text-[#5c5144]"
+            >
+              <svg viewBox="0 0 12 12" fill="none" stroke="currentColor" strokeWidth="1.8" className="h-2.5 w-2.5">
+                <path d="M2.5 6h7M6.5 3l3 3-3 3" strokeLinecap="round" strokeLinejoin="round" />
+              </svg>
+            </span>
+          </button>
+        ))}
+      </div>
 
       {/* Soft wide feathered radial lens blur around the focused plot */}
       <div
         ref={blurOverlayRef}
         aria-hidden="true"
         style={{
-          backdropFilter: 'blur(3.5px) brightness(0.95) saturate(0.94)',
-          WebkitBackdropFilter: 'blur(3.5px) brightness(0.95) saturate(0.94)',
+          backdropFilter: props.selectedPlotName
+            ? 'blur(3.5px) brightness(0.95) saturate(0.94)'
+            : 'none',
+          WebkitBackdropFilter: props.selectedPlotName
+            ? 'blur(3.5px) brightness(0.95) saturate(0.94)'
+            : 'none',
           backgroundColor: 'rgba(28, 23, 17, 0.07)',
         }}
         className={`pointer-events-none absolute inset-0 z-[5] transition-opacity duration-300 ${
-          props.selectedPlotName ? 'opacity-100' : 'opacity-0'
+          props.selectedPlotName ? 'opacity-100' : 'invisible opacity-0'
         }`}
       />
     </div>
   );
-}
+});

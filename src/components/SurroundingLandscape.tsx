@@ -1,6 +1,6 @@
 'use client';
 
-import { useEffect, useMemo } from 'react';
+import { memo, useEffect, useMemo } from 'react';
 import * as THREE from 'three';
 import type { SceneBoundsInfo } from '@/types/plot';
 
@@ -26,11 +26,17 @@ function createRng(seed: number): () => number {
   };
 }
 
+let cachedMeadowTexture: THREE.CanvasTexture | null = null;
+
 /**
- * Generates a seamless 512x512 procedural grass meadow albedo texture so the
+ * Generates (once) a seamless 512x512 procedural grass meadow albedo texture so the
  * countryside terrain looks organic and grassy up close as well as from above.
  */
 function createMeadowGrassTexture(): THREE.CanvasTexture {
+  if (cachedMeadowTexture) {
+    return cachedMeadowTexture;
+  }
+
   const size = 512;
   const canvas = document.createElement('canvas');
   canvas.width = size;
@@ -60,7 +66,7 @@ function createMeadowGrassTexture(): THREE.CanvasTexture {
   }
 
   // Fine grass blade strokes
-  for (let i = 0; i < 4200; i++) {
+  for (let i = 0; i < 1800; i++) {
     const x = rng() * size;
     const y = rng() * size;
     const len = 3 + rng() * 6;
@@ -82,6 +88,7 @@ function createMeadowGrassTexture(): THREE.CanvasTexture {
   texture.repeat.set(58, 58);
   texture.anisotropy = 4;
   texture.colorSpace = THREE.SRGBColorSpace;
+  cachedMeadowTexture = texture;
   return texture;
 }
 
@@ -198,7 +205,9 @@ const SKY_FRAGMENT_SHADER = /* glsl */ `
 
 const noopRaycast = () => null;
 
-export function SurroundingLandscape({ sceneBounds }: SurroundingLandscapeProps) {
+export const SurroundingLandscape = memo(function SurroundingLandscape({
+  sceneBounds,
+}: SurroundingLandscapeProps) {
   const skyUniforms = useMemo(
     () => ({
       uSunDir: { value: new THREE.Vector3(-1.0, 0.14, 0.58).normalize() },
@@ -255,11 +264,10 @@ export function SurroundingLandscape({ sceneBounds }: SurroundingLandscapeProps)
 
   useEffect(() => {
     return () => {
-      grassMap.dispose();
       terrainGeo.dispose();
       terrainMat.dispose();
     };
-  }, [grassMap, terrainGeo, terrainMat]);
+  }, [terrainGeo, terrainMat]);
 
   return (
     <group name="SurroundingLandscape">
@@ -279,4 +287,4 @@ export function SurroundingLandscape({ sceneBounds }: SurroundingLandscapeProps)
       <mesh geometry={terrainGeo} material={terrainMat} receiveShadow raycast={noopRaycast} />
     </group>
   );
-}
+});

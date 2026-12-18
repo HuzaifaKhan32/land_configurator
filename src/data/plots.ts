@@ -6,7 +6,7 @@ import type {
   PlotStatus,
 } from '@/types/plot';
 
-export const MODEL_URL = '/models/land.glb';
+export const MODEL_URL = '/models/land_4.glb';
 
 export interface GalleryImage {
   src: string;
@@ -19,6 +19,34 @@ export const GOOGLE_MAPS_URL =
   'https://maps.app.goo.gl/EWoiHHctimAnkH5Q8';
 
 export const SITE_LOCATION_SHORT = 'Deh Shah Mureed, Malir';
+
+export interface NearbyProjectSpec {
+  id: 'village' | 'olive' | 'compound';
+  label: string;
+  position: [number, number, number];
+  accent: string;
+}
+
+export const NEARBY_PROJECTS: NearbyProjectSpec[] = [
+  {
+    id: 'village',
+    label: 'Al Jannat Village',
+    position: [60.4, 1.0, -351.5],
+    accent: '#0f766e',
+  },
+  {
+    id: 'olive',
+    label: 'Olive Farmhouse',
+    position: [64.2, 1.0, -405.0],
+    accent: '#4d7c0f',
+  },
+  {
+    id: 'compound',
+    label: 'Al Jannat Compound',
+    position: [527.5, 1.0, -63.6],
+    accent: '#9a3412',
+  },
+];
 
 export const PLOT_GALLERY_IMAGES: GalleryImage[] = [
   {
@@ -45,10 +73,10 @@ export const PLOT_GALLERY_IMAGES: GalleryImage[] = [
 
 /**
  * Configure NEXT_PUBLIC_WHATSAPP_NUMBER in .env.local for production leads.
- * Digits only (country code + number), e.g. 15551234567.
+ * Digits only (country code + number), e.g. 923332272020.
  */
 export const WHATSAPP_NUMBER =
-  (typeof process !== 'undefined' && process.env.NEXT_PUBLIC_WHATSAPP_NUMBER) || '15551234567';
+  (typeof process !== 'undefined' && process.env.NEXT_PUBLIC_WHATSAPP_NUMBER) || '923332272020';
 
 /**
  * Normalizes a scene node / mesh name so Blender names with dots or spaces
@@ -276,8 +304,8 @@ const ZONE_DEFAULTS: Record<
 };
 
 /**
- * Exact 1-to-1 mapping from the 46 .glb plot meshes to the numbered
- * plan layout (Plot 1–Plot 48; Plots 6 & 13 do not exist as meshes in the .glb).
+ * Exact 1-to-1 mapping from the 50 .glb plot meshes to the numbered
+ * plan layout (Plot 1–Plot 48 + 2 Entrance Agriculture Land parcels = 50 complete parcels).
  */
 const COMPACT_PLOT_SPECS: CompactPlotSpec[] = [
   // West Block — North Anchor & Outer Diagonal Column (North -> South)
@@ -298,11 +326,11 @@ const COMPACT_PLOT_SPECS: CompactPlotSpec[] = [
     plotNumber: 2,
     zone: 'west-outer',
     status: 'reserved',
-    areaSqYds: 1517.44,
+    areaSqYds: 1617.44,
     dimensions: '35m × 37m',
     facing: 'West (30ft Road)',
     ratePerSqYd: 215,
-    extraTags: ['1,517.44 Sq. Yds', 'Near Clubhouse'],
+    extraTags: ['1,617.44 Sq. Yds', 'Near Clubhouse'],
   },
   {
     meshName: 'Cube.015',
@@ -327,7 +355,7 @@ const COMPACT_PLOT_SPECS: CompactPlotSpec[] = [
     extraTags: ['1,049.78 Sq. Yds'],
   },
   {
-    meshName: 'Cube.018',
+    meshName: 'Cube.505',
     plotNumber: 5,
     zone: 'west-outer',
     status: 'sold',
@@ -337,7 +365,17 @@ const COMPACT_PLOT_SPECS: CompactPlotSpec[] = [
     ratePerSqYd: 210,
     extraTags: ['1,146.20 Sq. Yds'],
   },
-  // Plot 6 (1,242.63 Sq. Yds) is not present in the .glb mesh set
+  {
+    meshName: 'Cube.504',
+    plotNumber: 6,
+    zone: 'west-outer',
+    status: 'available',
+    areaSqYds: 1242.63,
+    dimensions: '50m × 23m',
+    facing: 'West (30ft Road)',
+    ratePerSqYd: 210,
+    extraTags: ['1,242.63 Sq. Yds'],
+  },
   {
     meshName: 'Cube.020',
     plotNumber: 7,
@@ -376,11 +414,11 @@ const COMPACT_PLOT_SPECS: CompactPlotSpec[] = [
     plotNumber: 10,
     zone: 'west-sw-wing',
     status: 'available',
-    areaSqYds: 1552.95,
+    areaSqYds: 1592.98,
     dimensions: '57m × 47m',
     facing: 'North-West Corner (30ft Road)',
     ratePerSqYd: 220,
-    extraTags: ['1,552.95 Sq. Yds', 'Corner Wing'],
+    extraTags: ['1,592.98 Sq. Yds', 'Corner Wing'],
   },
   {
     meshName: 'Cube.024',
@@ -404,14 +442,24 @@ const COMPACT_PLOT_SPECS: CompactPlotSpec[] = [
     ratePerSqYd: 215,
     extraTags: ['1,000.00 Sq. Yds', 'Dual Road Corner'],
   },
-  // Plot 13 (2,841.78 Sq. Yds) is not present in the .glb mesh set
+  {
+    meshName: 'Plot.013',
+    plotNumber: 13,
+    zone: 'west-sw-wing',
+    status: 'available',
+    areaSqYds: 2841.78,
+    dimensions: '49m × 81m',
+    facing: 'South (30ft Road)',
+    ratePerSqYd: 225,
+    extraTags: ['2,841.78 Sq. Yds', 'Flagship Wing'],
+  },
   {
     meshName: 'Cube.023',
     plotNumber: 14,
     zone: 'west-sw-wing',
     status: 'available',
     areaSqYds: 1867.96,
-    dimensions: '34m × 70m',
+    dimensions: '28m × 71m',
     facing: 'South (30ft Road)',
     ratePerSqYd: 220,
     extraTags: ['1,867.96 Sq. Yds', 'Deep Parcel'],
@@ -532,7 +580,7 @@ const COMPACT_PLOT_SPECS: CompactPlotSpec[] = [
 
   // East Block — North Frontage & Inner Column (Plots 26–37)
   {
-    meshName: 'Cube.031',
+    meshName: 'Plane.004',
     plotNumber: 26,
     zone: 'east-north-front',
     status: 'reserved',
@@ -554,7 +602,7 @@ const COMPACT_PLOT_SPECS: CompactPlotSpec[] = [
     extraTags: ['1,189.12 Sq. Yds'],
   },
   {
-    meshName: 'Cube.027',
+    meshName: 'Cube.030',
     plotNumber: 28,
     zone: 'east-inner-col',
     status: 'available',
@@ -584,7 +632,7 @@ const COMPACT_PLOT_SPECS: CompactPlotSpec[] = [
     ratePerSqYd: 205,
   },
   {
-    meshName: 'Cube.030',
+    meshName: 'Cube.320',
     plotNumber: 31,
     zone: 'east-inner-col',
     status: 'reserved',
@@ -648,11 +696,11 @@ const COMPACT_PLOT_SPECS: CompactPlotSpec[] = [
     plotNumber: 37,
     zone: 'east-inner-col',
     status: 'available',
-    areaSqYds: 1517.05,
+    areaSqYds: 1517.06,
     dimensions: '43m × 43m',
     facing: 'South-West Corner (30ft Road)',
     ratePerSqYd: 220,
-    extraTags: ['1,517.05 Sq. Yds', 'Corner Lot'],
+    extraTags: ['1,517.06 Sq. Yds', 'Corner Lot'],
   },
 
   // East Block — Outer Column & North-East Corner (Plots 38–48, South -> North)
@@ -678,7 +726,7 @@ const COMPACT_PLOT_SPECS: CompactPlotSpec[] = [
     ratePerSqYd: 205,
   },
   {
-    meshName: 'Cube.049',
+    meshName: 'Cube.506',
     plotNumber: 40,
     zone: 'east-outer-col',
     status: 'available',
@@ -698,7 +746,7 @@ const COMPACT_PLOT_SPECS: CompactPlotSpec[] = [
     ratePerSqYd: 205,
   },
   {
-    meshName: 'Cube.047',
+    meshName: 'Cube.046',
     plotNumber: 42,
     zone: 'east-outer-col',
     status: 'available',
@@ -708,7 +756,7 @@ const COMPACT_PLOT_SPECS: CompactPlotSpec[] = [
     ratePerSqYd: 205,
   },
   {
-    meshName: 'Cube.046',
+    meshName: 'Cube.045',
     plotNumber: 43,
     zone: 'east-outer-col',
     status: 'available',
@@ -718,7 +766,7 @@ const COMPACT_PLOT_SPECS: CompactPlotSpec[] = [
     ratePerSqYd: 205,
   },
   {
-    meshName: 'Cube.045',
+    meshName: 'Cube.043',
     plotNumber: 44,
     zone: 'east-outer-col',
     status: 'sold',
@@ -728,7 +776,7 @@ const COMPACT_PLOT_SPECS: CompactPlotSpec[] = [
     ratePerSqYd: 205,
   },
   {
-    meshName: 'Cube.043',
+    meshName: 'Cube.042',
     plotNumber: 45,
     zone: 'east-outer-col',
     status: 'available',
@@ -738,7 +786,7 @@ const COMPACT_PLOT_SPECS: CompactPlotSpec[] = [
     ratePerSqYd: 205,
   },
   {
-    meshName: 'Cube.042',
+    meshName: 'Cube.041',
     plotNumber: 46,
     zone: 'east-outer-col',
     status: 'reserved',
@@ -748,7 +796,7 @@ const COMPACT_PLOT_SPECS: CompactPlotSpec[] = [
     ratePerSqYd: 205,
   },
   {
-    meshName: 'Cube.041',
+    meshName: 'Cube.047',
     plotNumber: 47,
     zone: 'east-outer-col',
     status: 'available',
@@ -762,11 +810,11 @@ const COMPACT_PLOT_SPECS: CompactPlotSpec[] = [
     plotNumber: 48,
     zone: 'east-north-front',
     status: 'sold',
-    areaSqYds: 923.89,
+    areaSqYds: 922.69,
     dimensions: '30m × 36m',
     facing: 'North-East Corner (60ft / 30ft Road)',
     ratePerSqYd: 215,
-    extraTags: ['923.89 Sq. Yds', 'Corner Lot'],
+    extraTags: ['922.69 Sq. Yds', 'Corner Lot'],
   },
 
   // Main Gate Grand Parcels (North-West Entrance)
@@ -961,13 +1009,59 @@ export function buildWhatsAppUrl(plot: DiscoveredPlot): string {
   const areaText = formatPlotArea(plot);
   const priceText = formatPrice(plot.price, plot.currency);
   const message = [
-    `Hello! I'm interested in ${plot.title} (Mesh: ${plot.meshName}).`,
+    `Assalam-o-Alaikum! I'm interested in ${plot.code} (${plot.type}) at Al Jannat Farmhouse Discovery.`,
     `Status: ${plot.status.toUpperCase()}`,
     `Size: ${areaText} (${plot.dimensions ?? plot.bounds.measuredDimensions})`,
+    plot.facing ? `Facing: ${plot.facing}` : null,
     `Listed Price: ${priceText}`,
-    `Could you please share the payment plan and availability details?`,
-  ].join('\n');
+    `Could you please share the payment plan and booking details?`,
+  ]
+    .filter(Boolean)
+    .join('\n');
 
-  const sanitizedPhone = WHATSAPP_NUMBER.replace(/[^\d]/g, '') || '15551234567';
+  const sanitizedPhone = WHATSAPP_NUMBER.replace(/[^\d]/g, '') || '923332272020';
   return `https://wa.me/${sanitizedPhone}?text=${encodeURIComponent(message)}`;
+}
+
+export function getPlotShareSlug(plot: DiscoveredPlot): string {
+  const match = plot.code.match(/^Plot\s+(\d+)$/i);
+  if (match) return match[1];
+  if (normalizeMeshKey(plot.meshName) === 'plane002') return 'agriculture-1';
+  if (normalizeMeshKey(plot.meshName) === 'plane001') return 'agriculture-2';
+  return plot.meshName;
+}
+
+export function findPlotByShareParam(
+  plots: DiscoveredPlot[],
+  rawParam: string
+): DiscoveredPlot | null {
+  const trimmed = rawParam.trim();
+  if (!trimmed) return null;
+  const lower = trimmed.toLowerCase();
+  const normalized = normalizeMeshKey(trimmed);
+  const numMatch = trimmed.match(/^(?:plot[\s_-]*)?(\d+)$/i);
+  const targetNum = numMatch ? Number(numMatch[1]) : null;
+
+  return (
+    plots.find((plot) => {
+      if (getPlotShareSlug(plot).toLowerCase() === lower) return true;
+      if (targetNum !== null) {
+        const codeNum = plot.code.match(/^Plot\s+(\d+)$/i);
+        if (codeNum && Number(codeNum[1]) === targetNum) return true;
+      }
+      if (normalizeMeshKey(plot.meshName) === normalized) return true;
+      if (plot.code.toLowerCase() === lower) return true;
+      return false;
+    }) ?? null
+  );
+}
+
+export function buildPlotShareUrl(plot: DiscoveredPlot): string {
+  const slug = encodeURIComponent(getPlotShareSlug(plot));
+  if (typeof window === 'undefined') {
+    return `/?plot=${slug}`;
+  }
+  const url = new URL(window.location.href);
+  url.searchParams.set('plot', getPlotShareSlug(plot));
+  return url.toString();
 }

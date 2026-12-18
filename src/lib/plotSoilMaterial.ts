@@ -42,12 +42,18 @@ function drawWrapped(
 
 const STONE_COLORS = ['#d0c7b7', '#95928a', '#b38d6b', '#6b6760'] as const;
 
+let cachedSoilMaps: PlotSoilPbrMaps | null = null;
+
 /**
- * Generates seamless 512x512 procedural muddy earth and embedded stone PBR textures
+ * Generates (once) seamless 512x512 procedural muddy earth and embedded stone PBR textures
  * (color, bump, and roughness) so plots read with natural soil grain and stone relief
  * at 16m world-space tiling with zero external texture downloads.
  */
 export function createMudStonePbrTextures(): PlotSoilPbrMaps {
+  if (cachedSoilMaps) {
+    return cachedSoilMaps;
+  }
+
   const size = 512;
 
   const colorCanvas = document.createElement('canvas');
@@ -167,8 +173,8 @@ export function createMudStonePbrTextures(): PlotSoilPbrMaps {
     });
   }
 
-  // 3. ~5,500 fine dirt crumbs & coarse gravel grit
-  for (let i = 0; i < 5500; i++) {
+  // 3. ~2,400 fine dirt crumbs & coarse gravel grit
+  for (let i = 0; i < 2400; i++) {
     const x = rng() * size;
     const y = rng() * size;
     const s = rng() < 0.72 ? 1 : 2;
@@ -192,8 +198,8 @@ export function createMudStonePbrTextures(): PlotSoilPbrMaps {
     });
   }
 
-  // 4. ~260 embedded multi-faceted stones & pebbles
-  for (let i = 0; i < 260; i++) {
+  // 4. ~150 embedded multi-faceted stones & pebbles
+  for (let i = 0; i < 150; i++) {
     const x = rng() * size;
     const y = rng() * size;
     const baseRadius = 2.2 + Math.pow(rng(), 1.45) * 7.3;
@@ -291,14 +297,13 @@ export function createMudStonePbrTextures(): PlotSoilPbrMaps {
   const bumpMap = configureTexture(bumpCanvas, THREE.NoColorSpace);
   const roughnessMap = configureTexture(roughCanvas, THREE.NoColorSpace);
 
-  return {
+  cachedSoilMaps = {
     map,
     bumpMap,
     roughnessMap,
-    dispose: () => {
-      map.dispose();
-      bumpMap.dispose();
-      roughnessMap.dispose();
-    },
+    // Keep singleton cached across StrictMode/remounts
+    dispose: () => {},
   };
+
+  return cachedSoilMaps;
 }

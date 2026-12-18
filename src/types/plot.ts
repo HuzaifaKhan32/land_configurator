@@ -77,11 +77,12 @@ export interface SceneBoundsInfo {
   radius: number;
 }
 
-export type CameraCommandType = 'overview' | 'plot' | 'hotspot';
+export type CameraCommandType = 'overview' | 'plot' | 'hotspot' | 'location';
 
 export interface CameraCommand {
   type: CameraCommandType;
   plotName?: string;
   hotspotId?: string;
+  targetPoint?: [number, number, number];
   nonce: number;
 }
