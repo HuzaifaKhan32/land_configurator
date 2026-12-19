@@ -669,39 +669,39 @@ export const EstateDetails = memo(function EstateDetails({
 
       {/* Crisp On-Plot SDF Plot Number Labels */}
       {plots.map((plot) => {
-          const isSelected = selectedPlotName === plot.meshName;
-          const isOtherFocused = Boolean(selectedPlotName && !isSelected);
-          const isDimmed = statusFilter !== 'all' && plot.status !== statusFilter && !isSelected;
-          const minDim = Math.min(plot.bounds.size[0], plot.bounds.size[2]);
-          const fontSize = Math.max(3.2, Math.min(5.2, minDim * 0.19));
+        const isSelected = selectedPlotName === plot.meshName;
+        const isOtherFocused = Boolean(selectedPlotName && !isSelected);
+        const isDimmed = statusFilter !== 'all' && plot.status !== statusFilter && !isSelected;
+        const minDim = Math.min(plot.bounds.size[0], plot.bounds.size[2]);
+        const fontSize = Math.max(3.2, Math.min(5.2, minDim * 0.19));
 
-          return (
-            <Text
-              key={plot.meshName}
-              position={[plot.bounds.centroid[0], plot.bounds.max[1] + 0.36, plot.bounds.centroid[1]]}
-              rotation={[-Math.PI / 2, 0, Math.PI / 2]}
-              fontSize={fontSize}
-              fontWeight={700}
-              letterSpacing={0.03}
-              color={isSelected ? '#064e3b' : isDimmed ? '#78716c' : '#1c1917'}
-              fillOpacity={isDimmed ? 0.35 : isOtherFocused ? 0.65 : 0.94}
-              outlineWidth={fontSize * 0.11}
-              outlineColor="#faf7f0"
-              outlineOpacity={isDimmed ? 0.3 : isOtherFocused ? 0.65 : 0.92}
-              depthOffset={-6}
-              renderOrder={6}
-              frustumCulled={false}
-              material-depthWrite={false}
-              material-fog={false}
-              material-toneMapped={false}
-              anchorX="center"
-              anchorY="middle"
-              raycast={noopRaycast}
-            >
-              {plot.code}
-            </Text>
-          );
-        })}
+        return (
+          <Text
+            key={plot.meshName}
+            position={[plot.bounds.centroid[0], plot.bounds.max[1] + 0.36, plot.bounds.centroid[1]]}
+            rotation={[-Math.PI / 2, 0, Math.PI / 2]}
+            fontSize={fontSize}
+            fontWeight={700}
+            letterSpacing={0.03}
+            color={isSelected ? '#064e3b' : isDimmed ? '#78716c' : '#1c1917'}
+            fillOpacity={isDimmed ? 0.35 : isOtherFocused ? 0.65 : 0.94}
+            outlineWidth={fontSize * 0.11}
+            outlineColor="#faf7f0"
+            outlineOpacity={isDimmed ? 0.3 : isOtherFocused ? 0.65 : 0.92}
+            depthOffset={-6}
+            renderOrder={6}
+            frustumCulled={false}
+            material-depthWrite={false}
+            material-fog={false}
+            material-toneMapped={false}
+            anchorX="center"
+            anchorY="middle"
+            raycast={noopRaycast}
+          >
+            {plot.code}
+          </Text>
+        );
+      })}
     </group>
   );
 });

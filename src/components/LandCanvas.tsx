@@ -110,7 +110,9 @@ class SceneErrorBoundary extends Component<{ children: ReactNode }, ErrorBoundar
   }
 
   componentDidCatch(error: Error, info: ErrorInfo) {
-    console.error('[LandCanvas] Failed to load 3D scene:', error, info);
+    if (process.env.NODE_ENV === 'development') {
+      console.error('[LandCanvas] Failed to load 3D scene:', error, info);
+    }
   }
 
   render() {
@@ -118,17 +120,15 @@ class SceneErrorBoundary extends Component<{ children: ReactNode }, ErrorBoundar
       return (
         <div className="flex h-full w-full items-center justify-center bg-[#ede6d8] p-6">
           <div className="max-w-md rounded-2xl border border-rose-500/25 bg-[#f6f1e7] p-6 text-center shadow-glass">
-            <h2 className="text-base font-semibold text-rose-800">Unable to load 3D model</h2>
+            <h2 className="text-base font-semibold text-rose-800">Unable to load 3D showcase</h2>
             <p className="mt-2 text-xs leading-relaxed text-[#5c5144]">
-              Ensure{' '}
-              <code className="rounded bg-[#e6decb] px-1.5 py-0.5 text-[#262019]">
-                {MODEL_URL}
-              </code>{' '}
-              exists and is a valid glTF Binary (.glb).
+              Please refresh the page or try again on a WebGL-enabled browser.
             </p>
-            <p className="mt-2 font-mono text-[11px] text-rose-700">
-              {this.state.error.message}
-            </p>
+            {process.env.NODE_ENV === 'development' && (
+              <p className="mt-2 font-mono text-[11px] text-rose-700">
+                {this.state.error.message}
+              </p>
+            )}
           </div>
         </div>
       );
@@ -139,7 +139,7 @@ class SceneErrorBoundary extends Component<{ children: ReactNode }, ErrorBoundar
 
 const noopRaycast = () => null;
 
-useGLTF.preload(MODEL_URL, true, true);
+useGLTF.preload(MODEL_URL, '/draco/', true);
 
 function LoadProgressBridge({
   onLoadProgress,
@@ -475,7 +475,7 @@ function LandSceneContent({
   onDragStateChange,
   onSceneReady,
 }: LandSceneContentProps) {
-  const gltf = useGLTF(MODEL_URL, true, true);
+  const gltf = useGLTF(MODEL_URL, '/draco/', true);
   const { invalidate, gl } = useThree();
   const pointerDownPosRef = useRef<{ x: number; y: number } | null>(null);
 

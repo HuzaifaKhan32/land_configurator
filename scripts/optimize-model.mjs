@@ -33,8 +33,14 @@ const defaultInput = fs.existsSync(path.resolve(process.cwd(), 'model', 'Farmhoo
   ? 'model/Farmhoouse plan.glb'
   : 'public/models/land.raw.glb';
 
-const inputPath = path.resolve(process.cwd(), process.argv[2] || defaultInput);
-const outputPath = path.resolve(process.cwd(), process.argv[3] || 'public/models/land.glb');
+const workspaceRoot = path.resolve(process.cwd());
+const inputPath = path.resolve(workspaceRoot, process.argv[2] || defaultInput);
+const outputPath = path.resolve(workspaceRoot, process.argv[3] || 'public/models/land.glb');
+
+if (!outputPath.startsWith(workspaceRoot + path.sep) || !outputPath.endsWith('.glb')) {
+  console.error('Refusing to write outside workspace or to non-.glb path.');
+  process.exit(1);
+}
 
 const TARGET_PLOT_TOP_Y = 0.34; // +0.083m above Plane (maxY = 0.257) to eliminate z-fighting
 const GATE_PLOT_NAMES = new Set(['Plane.001', 'Plane.002']);

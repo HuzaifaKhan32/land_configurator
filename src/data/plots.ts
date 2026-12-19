@@ -14,9 +14,30 @@ export interface GalleryImage {
   tag: string;
 }
 
-export const GOOGLE_MAPS_URL =
-  (typeof process !== 'undefined' && process.env.NEXT_PUBLIC_GOOGLE_MAPS_URL) ||
-  'https://maps.app.goo.gl/EWoiHHctimAnkH5Q8';
+const DEFAULT_GOOGLE_MAPS_URL = 'https://maps.app.goo.gl/EWoiHHctimAnkH5Q8';
+const ALLOWED_MAPS_HOSTS = new Set([
+  'maps.app.goo.gl',
+  'maps.google.com',
+  'www.google.com',
+  'goo.gl',
+]);
+
+function resolveSafeMapsUrl(raw?: string): string {
+  if (!raw) return DEFAULT_GOOGLE_MAPS_URL;
+  try {
+    const parsed = new URL(raw);
+    if (parsed.protocol === 'https:' && ALLOWED_MAPS_HOSTS.has(parsed.hostname)) {
+      return parsed.toString();
+    }
+  } catch {
+    // Fall back to verified default
+  }
+  return DEFAULT_GOOGLE_MAPS_URL;
+}
+
+export const GOOGLE_MAPS_URL = resolveSafeMapsUrl(
+  typeof process !== 'undefined' ? process.env.NEXT_PUBLIC_GOOGLE_MAPS_URL : undefined
+);
 
 export const SITE_LOCATION_SHORT = 'Deh Shah Mureed, Malir';
 
@@ -75,8 +96,16 @@ export const PLOT_GALLERY_IMAGES: GalleryImage[] = [
  * Configure NEXT_PUBLIC_WHATSAPP_NUMBER in .env.local for production leads.
  * Digits only (country code + number), e.g. 923332272020.
  */
-export const WHATSAPP_NUMBER =
-  (typeof process !== 'undefined' && process.env.NEXT_PUBLIC_WHATSAPP_NUMBER) || '923332272020';
+const DEFAULT_WHATSAPP_NUMBER = '923332272020';
+
+function normalizeWhatsAppPhone(raw?: string): string {
+  const digits = (raw ?? '').replace(/[^\d]/g, '');
+  return digits.length >= 10 && digits.length <= 15 ? digits : DEFAULT_WHATSAPP_NUMBER;
+}
+
+export const WHATSAPP_NUMBER = normalizeWhatsAppPhone(
+  typeof process !== 'undefined' ? process.env.NEXT_PUBLIC_WHATSAPP_NUMBER : undefined
+);
 
 /**
  * Normalizes a scene node / mesh name so Blender names with dots or spaces
@@ -1019,7 +1048,7 @@ export function buildWhatsAppUrl(plot: DiscoveredPlot): string {
     .filter(Boolean)
     .join('\n');
 
-  const sanitizedPhone = WHATSAPP_NUMBER.replace(/[^\d]/g, '') || '923332272020';
+  const sanitizedPhone = normalizeWhatsAppPhone(WHATSAPP_NUMBER);
   return `https://wa.me/${sanitizedPhone}?text=${encodeURIComponent(message)}`;
 }
 
@@ -1036,10 +1065,12 @@ export function findPlotByShareParam(
   rawParam: string
 ): DiscoveredPlot | null {
   const trimmed = rawParam.trim();
-  if (!trimmed) return null;
+  if (!trimmed || trimmed.length > 64 || !/^[a-zA-Z0-9._\-\s]+$/.test(trimmed)) {
+    return null;
+  }
   const lower = trimmed.toLowerCase();
   const normalized = normalizeMeshKey(trimmed);
-  const numMatch = trimmed.match(/^(?:plot[\s_-]*)?(\d+)$/i);
+  const numMatch = trimmed.match(/^(?:plot[\s_-]*)?(\d{1,3})$/i);
   const targetNum = numMatch ? Number(numMatch[1]) : null;
 
   return (
@@ -1057,11 +1088,11 @@ export function findPlotByShareParam(
 }
 
 export function buildPlotShareUrl(plot: DiscoveredPlot): string {
-  const slug = encodeURIComponent(getPlotShareSlug(plot));
+  const slug = getPlotShareSlug(plot);
   if (typeof window === 'undefined') {
-    return `/?plot=${slug}`;
+    return `/?plot=${encodeURIComponent(slug)}`;
   }
-  const url = new URL(window.location.href);
-  url.searchParams.set('plot', getPlotShareSlug(plot));
+  const url = new URL(window.location.pathname, window.location.origin);
+  url.searchParams.set('plot', slug);
   return url.toString();
 }

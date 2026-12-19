@@ -121,13 +121,18 @@ export function PlotDetailDrawer({
     if (typeof document !== 'undefined') {
       const input = document.createElement('textarea');
       input.value = shareUrl;
+      input.setAttribute('readonly', '');
       input.style.position = 'fixed';
       input.style.opacity = '0';
       document.body.appendChild(input);
-      input.select();
-      document.execCommand('copy');
-      document.body.removeChild(input);
-      setCopied(true);
+      try {
+        input.select();
+        if (document.execCommand('copy')) {
+          setCopied(true);
+        }
+      } finally {
+        document.body.removeChild(input);
+      }
     }
   };
 

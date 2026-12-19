@@ -33,7 +33,7 @@ export function MeshInspectorPanel({
     );
   }, [records, query]);
 
-  if (!open) return null;
+  if (process.env.NODE_ENV !== 'development' || !open) return null;
 
   const plotCount = records.filter((r) => r.isPlot).length;
   const fallbackCount = records.filter((r) => r.isPlot && !r.hasExplicitMetadata).length;
