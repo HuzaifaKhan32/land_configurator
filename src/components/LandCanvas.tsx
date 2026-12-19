@@ -764,7 +764,7 @@ function LandSceneContent({
 
   const shadowSpan = Math.min(
     Math.max(discovery.sceneBounds.size[0], discovery.sceneBounds.size[2], 120) * 0.72,
-    360
+    460
   );
 
   const readyNotifiedRef = useRef(false);
@@ -783,14 +783,15 @@ function LandSceneContent({
 
   return (
     <>
-      <color attach="background" args={['#b8ccd0']} />
-      <fog attach="fog" args={['#c8d6cc', 1100, 3400]} />
+      <color attach="background" args={['#E2CBA5']} />
+      <fog attach="fog" args={['#E2CBA5', 950, 2500]} />
 
-      <hemisphereLight args={['#b8dcff', '#4b6b38', 1.0]} />
+      <ambientLight color="#FFF3DF" intensity={0.58} />
+      <hemisphereLight args={['#FFF5E2', '#C9A26B', 0.42]} />
       <directionalLight
-        position={[-260, 210, 210]}
-        intensity={2.05}
-        color="#fff0d1"
+        position={[180, 175, 130]}
+        intensity={1.35}
+        color="#FFF1D6"
         castShadow
         shadow-mapSize-width={1024}
         shadow-mapSize-height={1024}
@@ -802,29 +803,28 @@ function LandSceneContent({
         shadow-camera-bottom={-shadowSpan}
         shadow-bias={-0.0005}
       />
-      <directionalLight position={[240, 180, -140]} intensity={0.55} color="#e8f3ff" />
 
       <Environment resolution={128} frames={1}>
         <Lightformer
           form="ring"
-          intensity={2.4}
-          color="#fff1d0"
-          position={[-30, 18, 20]}
+          intensity={1.1}
+          color="#ffe9c4"
+          position={[30, 22, 20]}
           scale={18}
           target={[0, 0, 0]}
         />
         <Lightformer
           form="rect"
-          intensity={1.1}
-          color="#b9dcff"
+          intensity={0.5}
+          color="#f7e7cf"
           position={[0, 24, 0]}
           rotation={[Math.PI / 2, 0, 0]}
           scale={[60, 60, 1]}
         />
         <Lightformer
           form="rect"
-          intensity={0.7}
-          color="#527d3b"
+          intensity={0.38}
+          color="#c9a87c"
           position={[0, -12, 0]}
           rotation={[-Math.PI / 2, 0, 0]}
           scale={[60, 60, 1]}
@@ -833,7 +833,7 @@ function LandSceneContent({
 
       <BakeShadows />
 
-      <SurroundingLandscape sceneBounds={discovery.sceneBounds} />
+      <SurroundingLandscape sceneBounds={discovery.sceneBounds} sceneRoot={gltf.scene} />
 
       <EstateDetails
         plots={discovery.plots}
@@ -901,14 +901,14 @@ export const LandCanvas = memo(function LandCanvas(
 
       <SceneErrorBoundary>
         <Canvas
-          dpr={[1, 1.5]}
+          dpr={[1, 2]}
           frameloop="demand"
           shadows
           gl={{
             antialias: true,
             powerPreference: 'high-performance',
             toneMapping: THREE.ACESFilmicToneMapping,
-            toneMappingExposure: 1.04,
+            toneMappingExposure: 1.0,
           }}
           camera={{ fov: 48, near: 5, far: 5000, position: [370, 344, 19] }}
           onCreated={({ gl }) => {
@@ -980,9 +980,8 @@ export const LandCanvas = memo(function LandCanvas(
             : 'none',
           backgroundColor: 'rgba(28, 23, 17, 0.07)',
         }}
-        className={`pointer-events-none absolute inset-0 z-[5] transition-opacity duration-300 ${
-          props.selectedPlotName ? 'opacity-100' : 'invisible opacity-0'
-        }`}
+        className={`pointer-events-none absolute inset-0 z-[5] transition-opacity duration-300 ${props.selectedPlotName ? 'opacity-100' : 'invisible opacity-0'
+          }`}
       />
     </div>
   );
