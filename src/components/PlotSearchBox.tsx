@@ -162,7 +162,7 @@ export function PlotSearchBox({
     <div ref={containerRef} className="relative">
       {/* Expandable Cream Pill Search Input */}
       <div
-        className={`group flex items-center gap-2 rounded-full border border-[#c5b69d]/90 bg-[#f4ecdd]/95 px-3 py-1.5 shadow-glass backdrop-blur-2xl transition-all duration-300 ease-out sm:px-3.5 sm:py-2 ${
+        className={`group flex items-center gap-2 rounded-full border border-[#c5b69d]/90 bg-[#f4ecdd]/95 px-3 py-1.5 shadow-glass transition-all duration-300 ease-out sm:px-3.5 sm:py-2 sm:backdrop-blur-xl ${
           isOpen
             ? 'w-48 border-[#245539]/60 ring-2 ring-[#245539]/15 sm:w-72'
             : 'w-36 focus-within:w-48 focus-within:border-[#245539]/60 focus-within:ring-2 focus-within:ring-[#245539]/15 sm:w-52 sm:focus-within:w-72'
@@ -213,7 +213,7 @@ export function PlotSearchBox({
         id="plot-search-listbox"
         role="listbox"
         aria-hidden={!isOpen}
-        className={`absolute right-0 top-full z-40 mt-2 w-72 origin-top overflow-hidden rounded-2xl border border-[#c9bda8]/95 bg-[#f6f1e7]/95 text-[#262019] shadow-glass backdrop-blur-2xl transition-all duration-200 ease-out sm:w-80 ${
+        className={`absolute right-0 top-full z-40 mt-2 w-72 origin-top overflow-hidden rounded-2xl border border-[#c9bda8]/95 bg-[#f6f1e7]/95 text-[#262019] shadow-glass transition-all duration-200 ease-out sm:w-80 sm:backdrop-blur-xl ${
           isOpen
             ? 'pointer-events-auto translate-y-0 scale-100 opacity-100'
             : 'pointer-events-none -translate-y-2 scale-[0.97] opacity-0'

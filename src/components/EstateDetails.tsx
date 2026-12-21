@@ -1,9 +1,10 @@
 'use client';
 
 import { memo, useEffect, useMemo, useRef } from 'react';
-import { Html, Text } from '@react-three/drei';
+import { useThree } from '@react-three/fiber';
 import * as THREE from 'three';
 import { createCypressTreeGeometries } from '@/lib/foliageGeometries';
+import { buildLabelAtlas, type LabelQuadSpec } from '@/lib/labelAtlas';
 import { expandPolygonXZ } from '@/lib/plotDiscovery';
 import type { DiscoveredPlot, StatusFilter } from '@/types/plot';
 
@@ -11,6 +12,7 @@ interface EstateDetailsProps {
   plots: DiscoveredPlot[];
   statusFilter: StatusFilter;
   selectedPlotName: string | null;
+  hoveredPlotName: string | null;
 }
 
 const noopRaycast = () => null;
@@ -137,15 +139,18 @@ function roadTextYaw(dx: number, dz: number): number {
   return Math.atan2(-vz, vx);
 }
 
-interface LandmarkPinSpec {
-  id: 'gate' | 'mosque' | 'admin' | 'village' | 'olive' | 'compound';
+export interface LandmarkPinSpec {
+  id: 'gate' | 'mosque' | 'admin' | 'village' | 'olive';
   label: string;
   base: [number, number, number];
   stemHeight: number;
   accent: string;
+  isParent?: boolean;
 }
 
-const LANDMARK_PINS: LandmarkPinSpec[] = [
+export const PLOT_PIN_HEIGHT = 6.2;
+
+export const LANDMARK_PINS: LandmarkPinSpec[] = [
   {
     id: 'gate',
     label: 'Main Gate',
@@ -157,7 +162,7 @@ const LANDMARK_PINS: LandmarkPinSpec[] = [
     id: 'mosque',
     label: 'Mosque',
     base: [-51.7, 5.2, -99.1],
-    stemHeight: 9.6,
+    stemHeight: 18.5,
     accent: '#245539',
   },
   {
@@ -170,9 +175,10 @@ const LANDMARK_PINS: LandmarkPinSpec[] = [
   {
     id: 'village',
     label: 'Al Jannat Village',
-    base: [60.4, 0.4, -351.5],
-    stemHeight: 12.0,
+    base: [23.8, 0.4, -386.4],
+    stemHeight: 22.0,
     accent: '#0f766e',
+    isParent: true,
   },
   {
     id: 'olive',
@@ -181,20 +187,17 @@ const LANDMARK_PINS: LandmarkPinSpec[] = [
     stemHeight: 12.0,
     accent: '#4d7c0f',
   },
-  {
-    id: 'compound',
-    label: 'Al Jannat Compound',
-    base: [527.5, 0.8, -63.6],
-    stemHeight: 14.0,
-    accent: '#9a3412',
-  },
 ];
 
 export const EstateDetails = memo(function EstateDetails({
   plots,
   statusFilter,
   selectedPlotName,
+  hoveredPlotName,
 }: EstateDetailsProps) {
+  const { gl, size, invalidate } = useThree();
+  const isMobile = size.width < 640;
+
   const postRef = useRef<THREE.InstancedMesh>(null);
   const railRef = useRef<THREE.InstancedMesh>(null);
   const avenueTrunkRef = useRef<THREE.InstancedMesh>(null);
@@ -250,8 +253,8 @@ export const EstateDetails = memo(function EstateDetails({
       roughness: 0.35,
       metalness: 0.15,
     });
-    const pinCompoundMat = new THREE.MeshStandardMaterial({
-      color: '#9a3412',
+    const pinSoldMat = new THREE.MeshStandardMaterial({
+      color: '#6d6152',
       roughness: 0.35,
       metalness: 0.15,
     });
@@ -282,7 +285,7 @@ export const EstateDetails = memo(function EstateDetails({
       pinAdminMat,
       pinVillageMat,
       pinOliveMat,
-      pinCompoundMat,
+      pinSoldMat,
       cypressTrunkGeo: cypress.trunkGeo,
       cypressCrownGeo: cypress.crownGeo,
       trunkMat,
@@ -439,6 +442,14 @@ export const EstateDetails = memo(function EstateDetails({
     }
   }, [dashTransforms]);
 
+  const hoveredPlot = useMemo(() => {
+    if (selectedPlotName || !hoveredPlotName) return null;
+    const found = plots.find((p) => p.meshName === hoveredPlotName) ?? null;
+    if (!found) return null;
+    if (statusFilter !== 'all' && found.status !== statusFilter) return null;
+    return found;
+  }, [plots, hoveredPlotName, selectedPlotName, statusFilter]);
+
   useEffect(() => {
     return () => {
       assets.postGeo.dispose();
@@ -455,13 +466,85 @@ export const EstateDetails = memo(function EstateDetails({
       assets.pinAdminMat.dispose();
       assets.pinVillageMat.dispose();
       assets.pinOliveMat.dispose();
-      assets.pinCompoundMat.dispose();
+      assets.pinSoldMat.dispose();
       assets.cypressTrunkGeo.dispose();
       assets.cypressCrownGeo.dispose();
       assets.trunkMat.dispose();
       assets.avenueFoliageMat.dispose();
     };
   }, [assets]);
+
+  const plotGeometryKey = useMemo(
+    () =>
+      plots
+        .map(
+          (p) =>
+            `${p.meshName}:${p.code}:${Math.round(p.bounds.centroid[0])},${Math.round(p.bounds.centroid[1])}`
+        )
+        .join('|'),
+    [plots]
+  );
+
+  // Single 1024x1024 CanvasTexture atlas + 2 merged geometries for ALL 50 plots, Sarena City & 13 roads
+  const labelAtlas = useMemo(() => {
+    const plotSpecs: LabelQuadSpec[] = plots.map((plot) => {
+      const minDim = Math.min(plot.bounds.size[0], plot.bounds.size[2]);
+      const fontSize = Math.max(3.2, Math.min(5.2, minDim * 0.19));
+      return {
+        text: plot.code,
+        position: [plot.bounds.centroid[0], plot.bounds.max[1] + 0.62, plot.bounds.centroid[1]],
+        yaw: Math.PI / 2,
+        fontSize,
+        style: 'plot',
+        alpha: 0.96,
+      };
+    });
+
+    // Vertical Sarena City label outside left-side (+Z) boundary wall
+    plotSpecs.push({
+      text: 'Sarena City',
+      position: [10, 0.45, 232],
+      yaw: Math.PI,
+      fontSize: 11,
+      style: 'plot',
+      alpha: 0.96,
+    });
+
+    const roadSpecs: LabelQuadSpec[] = ROAD_LABELS.map((lbl) => ({
+      text: lbl.text,
+      position: [lbl.position[0], lbl.position[1] + 0.12, lbl.position[2]],
+      yaw: roadTextYaw(lbl.dir[0], lbl.dir[1]),
+      fontSize: lbl.fontSize,
+      style: 'road',
+      alpha: 0.96,
+    }));
+
+    const maxAniso = isMobile ? 2 : Math.min(gl.capabilities.getMaxAnisotropy(), 8);
+    return buildLabelAtlas(plotSpecs, roadSpecs, maxAniso);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [plotGeometryKey, gl, isMobile]);
+
+  useEffect(() => {
+    const alphas: number[] = plots.map((plot) => {
+      const isSelected = selectedPlotName === plot.meshName;
+      const isOtherFocused = Boolean(selectedPlotName && !isSelected);
+      const isDimmed = statusFilter !== 'all' && plot.status !== statusFilter && !isSelected;
+      return isDimmed ? 0.34 : isOtherFocused ? 0.62 : 0.96;
+    });
+    // Sarena City label alpha (last quad in plotGeo)
+    alphas.push(selectedPlotName ? 0.55 : 0.96);
+    labelAtlas.updatePlotAlphas(alphas);
+    invalidate();
+  }, [labelAtlas, plots, selectedPlotName, statusFilter, invalidate]);
+
+  useEffect(() => {
+    return () => {
+      labelAtlas.texture.dispose();
+      labelAtlas.plotGeo.dispose();
+      labelAtlas.roadGeo.dispose();
+      labelAtlas.material.dispose();
+    };
+  }, [labelAtlas]);
 
   return (
     <group name="EstateDetails">
@@ -512,36 +595,18 @@ export const EstateDetails = memo(function EstateDetails({
         </>
       )}
 
-      {/* 3D Road Name Labels (Overview Only) */}
-      {!selectedPlotName &&
-        ROAD_LABELS.map((lbl) => (
-          <Text
-            key={lbl.id}
-            position={[lbl.position[0], lbl.position[1] + 0.12, lbl.position[2]]}
-            rotation={[-Math.PI / 2, 0, roadTextYaw(lbl.dir[0], lbl.dir[1])]}
-            fontSize={lbl.fontSize}
-            fontWeight={700}
-            letterSpacing={0.06}
-            color="#faf3e0"
-            fillOpacity={0.94}
-            outlineWidth={0.34}
-            outlineColor="#1a1e24"
-            outlineOpacity={0.92}
-            depthOffset={-4}
-            renderOrder={5}
-            frustumCulled={false}
-            material-depthWrite={false}
-            material-fog={false}
-            material-toneMapped={false}
-            anchorX="center"
-            anchorY="middle"
-            raycast={noopRaycast}
-          >
-            {lbl.text}
-          </Text>
-        ))}
+      {/* 1-Draw-Call Road Name Labels (Overview Only) */}
+      {!selectedPlotName && (
+        <mesh
+          geometry={labelAtlas.roadGeo}
+          material={labelAtlas.material}
+          renderOrder={5}
+          frustumCulled={false}
+          raycast={noopRaycast}
+        />
+      )}
 
-      {/* 3D Landmark Pointers for Estate & Nearby Projects (Overview Only) */}
+      {/* 3D Landmark Pointers for Estate & Nearby Projects (Overview Only — badges projected in 2D HUD) */}
       {!selectedPlotName &&
         LANDMARK_PINS.map((pin) => {
           const [bx, by, bz] = pin.base;
@@ -555,9 +620,9 @@ export const EstateDetails = memo(function EstateDetails({
                   ? assets.pinAdminMat
                   : pin.id === 'village'
                     ? assets.pinVillageMat
-                    : pin.id === 'olive'
-                      ? assets.pinOliveMat
-                      : assets.pinCompoundMat;
+                    : assets.pinOliveMat;
+
+          const isParent = Boolean(pin.isParent);
 
           return (
             <group key={pin.id}>
@@ -565,143 +630,73 @@ export const EstateDetails = memo(function EstateDetails({
                 geometry={assets.pinDiscGeo}
                 material={accentMat}
                 position={[bx, by + 0.09, bz]}
+                scale={isParent ? [1.45, 1.25, 1.45] : [1, 1, 1]}
                 raycast={noopRaycast}
               />
               <mesh
                 geometry={assets.pinStemGeo}
                 material={assets.pinPoleMat}
                 position={[bx, by + pin.stemHeight * 0.5, bz]}
-                scale={[1, pin.stemHeight, 1]}
+                scale={isParent ? [1.35, pin.stemHeight, 1.35] : [1, pin.stemHeight, 1]}
                 raycast={noopRaycast}
               />
               <mesh
                 geometry={assets.pinFinialGeo}
                 material={accentMat}
                 position={[bx, topY, bz]}
+                scale={isParent ? [1.4, 1.4, 1.4] : [1, 1, 1]}
                 raycast={noopRaycast}
               />
-              <Html
-                position={[bx, topY + 1.8, bz]}
-                center
-                zIndexRange={[15, 10]}
-                pointerEvents="none"
-              >
-                <div className="pointer-events-none select-none flex items-center gap-1.5 whitespace-nowrap rounded-full border border-[#c5b69d] bg-[#f4ecdd]/95 px-3 py-1 text-[11px] font-bold tracking-tight text-[#262019] shadow-md">
-                  {pin.id === 'gate' ? (
-                    <span className="flex h-4 w-4 items-center justify-center rounded-full bg-[#b45309] text-[#fbf8f2]">
-                      <svg
-                        viewBox="0 0 16 16"
-                        fill="none"
-                        stroke="currentColor"
-                        strokeWidth="1.6"
-                        className="h-2.5 w-2.5"
-                      >
-                        <path d="M2.5 13V6.5a5.5 5.5 0 0 1 11 0V13M6 13V9a2 2 0 0 1 4 0v4" />
-                      </svg>
-                    </span>
-                  ) : pin.id === 'mosque' ? (
-                    <span className="flex h-4 w-4 items-center justify-center rounded-full bg-[#245539] text-[#fbf8f2]">
-                      <svg
-                        viewBox="0 0 16 16"
-                        fill="none"
-                        stroke="currentColor"
-                        strokeWidth="1.6"
-                        className="h-2.5 w-2.5"
-                      >
-                        <path d="M8 2.5C5.6 4.2 4.5 6 4.5 8h7c0-2-1.1-3.8-3.5-5.5ZM3 8v5h10V8M2 13h12" />
-                      </svg>
-                    </span>
-                  ) : pin.id === 'admin' ? (
-                    <span className="flex h-4 w-4 items-center justify-center rounded-full bg-[#1e40af] text-[#fbf8f2]">
-                      <svg
-                        viewBox="0 0 16 16"
-                        fill="none"
-                        stroke="currentColor"
-                        strokeWidth="1.6"
-                        className="h-2.5 w-2.5"
-                      >
-                        <path d="M3 14V3.5A1.5 1.5 0 0 1 4.5 2h7A1.5 1.5 0 0 1 13 3.5V14M6 5.5h1M9 5.5h1M6 8.5h1M9 8.5h1M6.5 14v-3h3v3" />
-                      </svg>
-                    </span>
-                  ) : pin.id === 'village' ? (
-                    <span className="flex h-4 w-4 items-center justify-center rounded-full bg-[#0f766e] text-[#fbf8f2]">
-                      <svg
-                        viewBox="0 0 16 16"
-                        fill="none"
-                        stroke="currentColor"
-                        strokeWidth="1.6"
-                        className="h-2.5 w-2.5"
-                      >
-                        <path d="M2 7.5 8 3l6 4.5M4 6.5V13h8V6.5M6.5 13v-3.5h3V13" />
-                      </svg>
-                    </span>
-                  ) : pin.id === 'olive' ? (
-                    <span className="flex h-4 w-4 items-center justify-center rounded-full bg-[#4d7c0f] text-[#fbf8f2]">
-                      <svg
-                        viewBox="0 0 16 16"
-                        fill="none"
-                        stroke="currentColor"
-                        strokeWidth="1.6"
-                        className="h-2.5 w-2.5"
-                      >
-                        <path d="M8 13.5V7.5M8 7.5c0-2.6 2-4.5 4.8-4.5 0 2.7-1.9 4.5-4.8 4.5Zm0 1.5c0-2.2-1.8-3.8-4.2-3.8 0 2.2 1.6 3.8 4.2 3.8Z" />
-                      </svg>
-                    </span>
-                  ) : (
-                    <span className="flex h-4 w-4 items-center justify-center rounded-full bg-[#9a3412] text-[#fbf8f2]">
-                      <svg
-                        viewBox="0 0 16 16"
-                        fill="none"
-                        stroke="currentColor"
-                        strokeWidth="1.6"
-                        className="h-2.5 w-2.5"
-                      >
-                        <path d="M2.5 13.5h11M3.5 13.5V5.5l4.5-2.5 4.5 2.5v8M6 8h1.2M8.8 8H10M6 10.5h1.2M8.8 10.5H10" />
-                      </svg>
-                    </span>
-                  )}
-                  <span>{pin.label}</span>
-                </div>
-              </Html>
             </group>
           );
         })}
 
-      {/* Crisp On-Plot SDF Plot Number Labels */}
-      {plots.map((plot) => {
-        const isSelected = selectedPlotName === plot.meshName;
-        const isOtherFocused = Boolean(selectedPlotName && !isSelected);
-        const isDimmed = statusFilter !== 'all' && plot.status !== statusFilter && !isSelected;
-        const minDim = Math.min(plot.bounds.size[0], plot.bounds.size[2]);
-        const fontSize = Math.max(3.2, Math.min(5.2, minDim * 0.19));
+      {/* 1-Draw-Call On-Plot Number Labels + Sarena City */}
+      <mesh
+        geometry={labelAtlas.plotGeo}
+        material={labelAtlas.material}
+        renderOrder={6}
+        frustumCulled={false}
+        raycast={noopRaycast}
+      />
 
+      {/* Single Styled 3D Pointer Pin on Plot Hover */}
+      {hoveredPlot && (() => {
+        const cx = hoveredPlot.bounds.centroid[0];
+        const cz = hoveredPlot.bounds.centroid[1];
+        const maxY = hoveredPlot.bounds.max[1];
+        const accentMat =
+          hoveredPlot.status === 'available'
+            ? assets.pinMosqueMat
+            : hoveredPlot.status === 'reserved'
+              ? assets.pinGateMat
+              : assets.pinSoldMat;
         return (
-          <Text
-            key={plot.meshName}
-            position={[plot.bounds.centroid[0], plot.bounds.max[1] + 0.36, plot.bounds.centroid[1]]}
-            rotation={[-Math.PI / 2, 0, Math.PI / 2]}
-            fontSize={fontSize}
-            fontWeight={700}
-            letterSpacing={0.03}
-            color={isSelected ? '#064e3b' : isDimmed ? '#78716c' : '#1c1917'}
-            fillOpacity={isDimmed ? 0.35 : isOtherFocused ? 0.65 : 0.94}
-            outlineWidth={fontSize * 0.11}
-            outlineColor="#faf7f0"
-            outlineOpacity={isDimmed ? 0.3 : isOtherFocused ? 0.65 : 0.92}
-            depthOffset={-6}
-            renderOrder={6}
-            frustumCulled={false}
-            material-depthWrite={false}
-            material-fog={false}
-            material-toneMapped={false}
-            anchorX="center"
-            anchorY="middle"
-            raycast={noopRaycast}
-          >
-            {plot.code}
-          </Text>
+          <group name="HoveredPlotPin">
+            <mesh
+              geometry={assets.pinDiscGeo}
+              material={accentMat}
+              position={[cx, maxY + 0.08, cz]}
+              scale={[0.85, 0.9, 0.85]}
+              raycast={noopRaycast}
+            />
+            <mesh
+              geometry={assets.pinStemGeo}
+              material={assets.pinPoleMat}
+              position={[cx, maxY + PLOT_PIN_HEIGHT * 0.5, cz]}
+              scale={[0.88, PLOT_PIN_HEIGHT, 0.88]}
+              raycast={noopRaycast}
+            />
+            <mesh
+              geometry={assets.pinFinialGeo}
+              material={accentMat}
+              position={[cx, maxY + PLOT_PIN_HEIGHT, cz]}
+              scale={[0.88, 0.88, 0.88]}
+              raycast={noopRaycast}
+            />
+          </group>
         );
-      })}
+      })()}
     </group>
   );
 });

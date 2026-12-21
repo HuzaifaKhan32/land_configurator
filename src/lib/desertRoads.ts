@@ -5,6 +5,9 @@ export type Point2D = [number, number];
 export interface RoadPolyline {
   points: Point2D[];
   width: number;
+  topY?: number;
+  uStart?: number;
+  uDir?: 1 | -1;
   isHighway?: boolean;
 }
 
@@ -22,183 +25,138 @@ export interface HouseAnchor {
   yaw: number;
 }
 
+export const SOCIETY_ORIGIN: Point2D = [84.93, -349.28];
+export const SOCIETY_T: Point2D = [0.7567, -0.6538];
+export const SOCIETY_N: Point2D = [-0.6538, -0.7567];
+export const SOCIETY_RADIUS = 126;
+export const SOCIETY_RING_RADIUS = 90;
+
+export function societyToWorld(u: number, v: number): Point2D {
+  return [
+    SOCIETY_ORIGIN[0] + u * SOCIETY_T[0] + v * SOCIETY_N[0],
+    SOCIETY_ORIGIN[1] + u * SOCIETY_T[1] + v * SOCIETY_N[1],
+  ];
+}
+
+export const SOCIETY_CLEARANCE = {
+  origin: SOCIETY_ORIGIN,
+  t: SOCIETY_T,
+  n: SOCIETY_N,
+  radius: 132,
+};
+
+function buildSocietyRoadPolylines(): RoadPolyline[] {
+  const ringPts: Point2D[] = [];
+  const segs = 32;
+  const startAng = 0.14;
+  const endAng = Math.PI - 0.14;
+  for (let i = 0; i <= segs; i++) {
+    const a = startAng + (i / segs) * (endAng - startAng);
+    ringPts.push(societyToWorld(Math.cos(a) * SOCIETY_RING_RADIUS, Math.sin(a) * SOCIETY_RING_RADIUS));
+  }
+
+  return [
+    // Smooth 32-segment semi-circle ring road (R=90, width=7.0, continuous mitered curve)
+    {
+      points: ringPts,
+      width: 7.0,
+      topY: 0.300,
+    },
+    // Main entrance spine from Main Gate NE road edge through gate arch to Olive Farmhouse plaza
+    {
+      points: [
+        societyToWorld(16, -0.85),
+        societyToWorld(16, 35.5),
+      ],
+      width: 9.0,
+      topY: 0.298,
+    },
+    // Al Jannat Village driveway spur cleanly connecting spine west edge to Village east gate
+    {
+      points: [
+        societyToWorld(11.5, 17.7),
+        societyToWorld(-0.5, 17.7),
+      ],
+      width: 5.5,
+      topY: 0.296,
+    },
+    // East cross-avenue from spine east edge straight to inner edge of ring road
+    {
+      points: [
+        societyToWorld(20.5, 31.5),
+        societyToWorld(80.6, 31.5),
+      ],
+      width: 7.0,
+      topY: 0.296,
+    },
+    // West-central avenue + north-south central boulevard (clear of Village v<=34.1 & Olive u>=4.3)
+    {
+      points: [
+        societyToWorld(-72.0, 48.0),
+        societyToWorld(-12.0, 48.0),
+        societyToWorld(-12.0, 85.7),
+      ],
+      width: 7.0,
+      topY: 0.296,
+    },
+  ];
+}
+
 const HIGHWAY_POLYLINES: RoadPolyline[] = [
-  // East-NE arterial extension
+  // Exact Main Gate north/NW road continuation copied from Cube.427 end edge
   {
     points: [
-      [691, -861.5],
-      [678, -1150],
-      [660, -1550],
+      [-295.92, -9.85],
+      [-430, 105],
     ],
-    width: 22,
-    isHighway: true,
+    width: 13.89,
+    topY: 0.291,
+    uStart: -122.803,
+    uDir: -1,
+    isHighway: false,
   },
-  // Bold eastern highway corridor running past Al Jannat Compound
+  // Main Gate NE continuation spanning cleanly past the full Al Jannat Village society frontage
   {
     points: [
-      [691, -861.5],
-      [751, -81],
-      [798, 541],
+      [-64.63, -208.82],
+      [235, -468],
     ],
-    width: 22,
-    isHighway: true,
-  },
-  // East-SE arterial extension
-  {
-    points: [
-      [798, 541],
-      [824, 920],
-      [855, 1480],
-    ],
-    width: 22,
-    isHighway: true,
-  },
-  // Southwest main arterial extension
-  {
-    points: [
-      [-296, -9.8],
-      [-480, 150],
-      [-740, 380],
-      [-1080, 680],
-    ],
-    width: 22,
-    isHighway: true,
+    width: 15.1,
+    topY: 0.291,
+    isHighway: false,
   },
 ];
 
 const SUBROAD_POLYLINES: RoadPolyline[] = [
-  // Zigzag West / Northwest collector road
+  // Compact West / Northwest zigzag collector road
   {
     points: [
       [-255, -45],
-      [-395, -185],
-      [-345, -375],
-      [-525, -495],
-      [-475, -700],
-      [-690, -860],
+      [-345, -150],
+      [-310, -280],
     ],
     width: 10,
+    topY: 0.291,
   },
-  // North cross-link passing strictly north of Olive Farmhouse (z < -435)
+  // Compact Southwest zigzag & southern local loop
   {
     points: [
-      [-345, -375],
-      [-160, -450],
-      [18, -515],
-      [165, -475],
-      [248, -478],
+      [-350, 38],
+      [-255, 215],
+      [-90, 290],
+      [120, 275],
     ],
     width: 10,
-  },
-  // Southwest zigzag & southern loop linking SW arterial to eastern highway
-  {
-    points: [
-      [-385, 68],
-      [-285, 295],
-      [-405, 445],
-      [-185, 555],
-      [140, 485],
-      [375, 575],
-      [600, 505],
-      [794, 495],
-    ],
-    width: 10,
-  },
-  // Central-East zigzag connector (southern loop to eastern highway)
-  {
-    points: [
-      [140, 485],
-      [355, 315],
-      [565, 345],
-      [780, 275],
-    ],
-    width: 10,
-  },
-  // Compound spur linking south of Al Jannat Compound to central-east zigzag
-  {
-    points: [
-      [630, -63],
-      [612, 115],
-      [440, 165],
-      [355, 315],
-    ],
-    width: 10,
-  },
-  // Northeast zigzag loop linking main road past Olive to eastern highway
-  {
-    points: [
-      [345, -562],
-      [235, -705],
-      [395, -835],
-      [689, -810],
-    ],
-    width: 10,
+    topY: 0.291,
   },
 ];
 
 const DIRT_TRACK_POLYLINES: RoadPolyline[] = [
-  // South-west desert trail
+  // Compact NW desert tyre-mark trail
   {
     points: [
-      [-405, 445],
-      [-555, 550],
-      [-675, 720],
-      [-860, 815],
-    ],
-    width: 7.5,
-  },
-  // Far-west dunes trail
-  {
-    points: [
-      [-395, -185],
-      [-610, -210],
-      [-760, -100],
-      [-920, -170],
-    ],
-    width: 7.5,
-  },
-  // North-west basin trail
-  {
-    points: [
-      [-525, -495],
-      [-720, -455],
-      [-850, -595],
-    ],
-    width: 7.5,
-  },
-  // East-south open sand trail
-  {
-    points: [
-      [780, 275],
-      [940, 235],
-      [1085, 360],
-    ],
-    width: 7.5,
-  },
-  // North-east desert trail
-  {
-    points: [
-      [689, -810],
-      [885, -735],
-      [1040, -590],
-    ],
-    width: 7.5,
-  },
-  // South-east sand trail
-  {
-    points: [
-      [375, 575],
-      [420, 745],
-      [615, 860],
-    ],
-    width: 7.5,
-  },
-  // Mid-west flank trail
-  {
-    points: [
-      [-285, 295],
-      [-480, 325],
-      [-615, 210],
+      [-310, -280],
+      [-405, -335],
     ],
     width: 7.5,
   },
@@ -281,20 +239,25 @@ export function createDirtTrackTexture(maxAnisotropy = 4): THREE.CanvasTexture {
 }
 
 /**
- * Builds a single merged flat low-poly ribbon BufferGeometry from road polylines,
- * adding subtle overlap extensions and corner caps so zigzag bends stay gap-free.
+ * Builds a single merged low-poly BufferGeometry from road polylines.
+ * - `'asphaltSlab'`: raised 3D road slab with side skirts down to `bottomY` and
+ *   UV scaling matched to Cube.427's Main Gate road (`1/5.272` along length,
+ *   width centered at `v = 0.49` spanning `-0.53..1.51` at `width = 13.89m`).
+ * - `'alongTrack'`: flat ribbon strip with edge-feathered dirt track UVs.
  */
 function buildRibbonGeometry(
   polylines: RoadPolyline[],
   yHeight: number,
-  uvMode: 'worldXZ' | 'alongTrack',
-  tileMeters: number
+  uvMode: 'asphaltSlab' | 'alongTrack',
+  tileMeters: number,
+  bottomY = yHeight
 ): THREE.BufferGeometry {
   const positions: number[] = [];
   const normals: number[] = [];
   const uvs: number[] = [];
 
   const pushTri = (
+    topY: number,
     ax: number,
     az: number,
     au: number,
@@ -308,16 +271,112 @@ function buildRibbonGeometry(
     cu: number,
     cv: number
   ) => {
-    positions.push(ax, yHeight, az, bx, yHeight, bz, cx, yHeight, cz);
+    positions.push(ax, topY, az, bx, topY, bz, cx, topY, cz);
     normals.push(0, 1, 0, 0, 1, 0, 0, 1, 0);
     uvs.push(au, av, bu, bv, cu, cv);
   };
+
+  const pushSkirtQuad = (
+    ax: number,
+    az: number,
+    bx: number,
+    bz: number,
+    topY: number,
+    botY: number,
+    nx: number,
+    nz: number
+  ) => {
+    positions.push(
+      ax, topY, az,
+      ax, botY, az,
+      bx, botY, bz,
+      ax, topY, az,
+      bx, botY, bz,
+      bx, topY, bz
+    );
+    normals.push(nx, 0, nz, nx, 0, nz, nx, 0, nz, nx, 0, nz, nx, 0, nz, nx, 0, nz);
+    uvs.push(0.07, 1.03, 0.07, 0.91, 0.07, 0.91, 0.07, 1.03, 0.07, 0.91, 0.07, 1.03);
+  };
+
+  const ASPHALT_U_METERS = 5.272;
+  const MAIN_GATE_WIDTH = 13.89;
 
   for (const poly of polylines) {
     const pts = poly.points;
     if (pts.length < 2) continue;
     const hw = poly.width * 0.5;
+    const topY = uvMode === 'asphaltSlab' ? (poly.topY ?? yHeight) : yHeight;
+    const uStart = poly.uStart ?? 0;
+    const uDir = poly.uDir ?? 1;
+    const vHalf = 1.02 * (poly.width / MAIN_GATE_WIDTH);
+    const vLeft = 0.49 - vHalf;
+    const vRight = 0.49 + vHalf;
     let cumDist = 0;
+
+    if (uvMode === 'asphaltSlab') {
+      // Build continuous mitered left/right vertex pairs so bends have zero overlapping quads or cracks
+      const leftPts: Point2D[] = [];
+      const rightPts: Point2D[] = [];
+      const segNormals: Point2D[] = [];
+      const cumDists: number[] = [0];
+
+      for (let i = 0; i < pts.length - 1; i++) {
+        const dx = pts[i + 1][0] - pts[i][0];
+        const dz = pts[i + 1][1] - pts[i][1];
+        const len = Math.hypot(dx, dz) || 1;
+        segNormals.push([-dz / len, dx / len]);
+        cumDists.push(cumDists[i] + len);
+      }
+
+      for (let i = 0; i < pts.length; i++) {
+        let mx: number;
+        let mz: number;
+        let scale = hw;
+        if (i === 0) {
+          mx = segNormals[0][0];
+          mz = segNormals[0][1];
+        } else if (i === pts.length - 1) {
+          mx = segNormals[segNormals.length - 1][0];
+          mz = segNormals[segNormals.length - 1][1];
+        } else {
+          const n0 = segNormals[i - 1];
+          const n1 = segNormals[i];
+          const sx = n0[0] + n1[0];
+          const sz = n0[1] + n1[1];
+          const sl = Math.hypot(sx, sz);
+          if (sl < 1e-4) {
+            mx = n1[0];
+            mz = n1[1];
+          } else {
+            mx = sx / sl;
+            mz = sz / sl;
+            const dot = Math.max(0.45, mx * n1[0] + mz * n1[1]);
+            scale = Math.min(hw * 1.6, hw / dot);
+          }
+        }
+        leftPts.push([pts[i][0] + mx * scale, pts[i][1] + mz * scale]);
+        rightPts.push([pts[i][0] - mx * scale, pts[i][1] - mz * scale]);
+      }
+
+      for (let i = 0; i < pts.length - 1; i++) {
+        const [l0x, l0z] = leftPts[i];
+        const [r0x, r0z] = rightPts[i];
+        const [l1x, l1z] = leftPts[i + 1];
+        const [r1x, r1z] = rightPts[i + 1];
+        const [nx, nz] = segNormals[i];
+        const u0 = uStart + uDir * (cumDists[i] / ASPHALT_U_METERS);
+        const u1 = uStart + uDir * (cumDists[i + 1] / ASPHALT_U_METERS);
+
+        pushTri(topY, l0x, l0z, u0, vLeft, l1x, l1z, u1, vLeft, r1x, r1z, u1, vRight);
+        pushTri(topY, l0x, l0z, u0, vLeft, r1x, r1z, u1, vRight, r0x, r0z, u0, vRight);
+
+        if (topY > bottomY) {
+          pushSkirtQuad(l0x, l0z, l1x, l1z, topY, bottomY, nx, nz);
+          pushSkirtQuad(r1x, r1z, r0x, r0z, topY, bottomY, -nx, -nz);
+        }
+      }
+      continue;
+    }
 
     for (let i = 0; i < pts.length - 1; i++) {
       const [x0, z0] = pts[i];
@@ -332,7 +391,6 @@ function buildRibbonGeometry(
       const nx = -tz;
       const nz = tx;
 
-      // Slight overlap at interior joints so sharp zigzag bends never show cracks
       const extStart = i > 0 ? Math.min(hw * 0.35, 3.0) : 0;
       const extEnd = i < pts.length - 2 ? Math.min(hw * 0.35, 3.0) : 0;
 
@@ -354,16 +412,10 @@ function buildRibbonGeometry(
       const v0 = (cumDist - extStart) / tileMeters;
       const v1 = (cumDist + len + extEnd) / tileMeters;
 
-      const uvL0: Point2D = uvMode === 'worldXZ' ? [l0x / tileMeters, l0z / tileMeters] : [0, v0];
-      const uvR0: Point2D = uvMode === 'worldXZ' ? [r0x / tileMeters, r0z / tileMeters] : [1, v0];
-      const uvL1: Point2D = uvMode === 'worldXZ' ? [l1x / tileMeters, l1z / tileMeters] : [0, v1];
-      const uvR1: Point2D = uvMode === 'worldXZ' ? [r1x / tileMeters, r1z / tileMeters] : [1, v1];
+      // Upward-facing winding (+Y normal)
+      pushTri(topY, l0x, l0z, 0, v0, l1x, l1z, 0, v1, r1x, r1z, 1, v1);
+      pushTri(topY, l0x, l0z, 0, v0, r1x, r1z, 1, v1, r0x, r0z, 1, v0);
 
-      // Upward-facing winding (CCW looking from +Y down toward -Y)
-      pushTri(l0x, l0z, uvL0[0], uvL0[1], l1x, l1z, uvL1[0], uvL1[1], r1x, r1z, uvR1[0], uvR1[1]);
-      pushTri(l0x, l0z, uvL0[0], uvL0[1], r1x, r1z, uvR1[0], uvR1[1], r0x, r0z, uvR0[0], uvR0[1]);
-
-      // Small hexagonal bend cap at interior joints for crisp rounded zigzag corners
       if (i < pts.length - 2) {
         const capSegs = 6;
         const capR = hw * 0.99;
@@ -375,25 +427,8 @@ function buildRibbonGeometry(
           const px1 = x1 + Math.cos(a1) * capR;
           const pz1 = z1 + Math.sin(a1) * capR;
 
-          if (uvMode === 'worldXZ') {
-            pushTri(
-              x1,
-              z1,
-              x1 / tileMeters,
-              z1 / tileMeters,
-              px1,
-              pz1,
-              px1 / tileMeters,
-              pz1 / tileMeters,
-              px0,
-              pz0,
-              px0 / tileMeters,
-              pz0 / tileMeters
-            );
-          } else {
-            const vc = (cumDist + len) / tileMeters;
-            pushTri(x1, z1, 0.5, vc, px1, pz1, 0.5 + Math.cos(a1) * 0.35, vc, px0, pz0, 0.5 + Math.cos(a0) * 0.35, vc);
-          }
+          const vc = (cumDist + len) / tileMeters;
+          pushTri(topY, x1, z1, 0.5, vc, px1, pz1, 0.5 + Math.cos(a1) * 0.35, vc, px0, pz0, 0.5 + Math.cos(a0) * 0.35, vc);
         }
       }
 
@@ -405,67 +440,6 @@ function buildRibbonGeometry(
   geo.setAttribute('position', new THREE.Float32BufferAttribute(positions, 3));
   geo.setAttribute('normal', new THREE.Float32BufferAttribute(normals, 3));
   geo.setAttribute('uv', new THREE.Float32BufferAttribute(uvs, 2));
-  return geo;
-}
-
-/**
- * Builds a single merged geometry of yellow dashed center markings along the
- * bold main highway segments.
- */
-function buildHighwayDashGeometry(polylines: RoadPolyline[], yHeight: number): THREE.BufferGeometry {
-  const positions: number[] = [];
-  const normals: number[] = [];
-  const dashLen = 7.0;
-  const gapLen = 10.0;
-  const halfW = 0.325;
-
-  for (const poly of polylines) {
-    if (!poly.isHighway) continue;
-    const pts = poly.points;
-    for (let i = 0; i < pts.length - 1; i++) {
-      const [x0, z0] = pts[i];
-      const [x1, z1] = pts[i + 1];
-      const dx = x1 - x0;
-      const dz = z1 - z0;
-      const len = Math.hypot(dx, dz);
-      if (len < dashLen * 1.2) continue;
-
-      const tx = dx / len;
-      const tz = dz / len;
-      const nx = -tz;
-      const nz = tx;
-
-      for (let d = 6; d + dashLen < len - 6; d += dashLen + gapLen) {
-        const sx = x0 + tx * d;
-        const sz = z0 + tz * d;
-        const ex = sx + tx * dashLen;
-        const ez = sz + tz * dashLen;
-
-        const l0x = sx + nx * halfW;
-        const l0z = sz + nz * halfW;
-        const r0x = sx - nx * halfW;
-        const r0z = sz - nz * halfW;
-        const l1x = ex + nx * halfW;
-        const l1z = ez + nz * halfW;
-        const r1x = ex - nx * halfW;
-        const r1z = ez - nz * halfW;
-
-        positions.push(
-          l0x, yHeight, l0z,
-          l1x, yHeight, l1z,
-          r1x, yHeight, r1z,
-          l0x, yHeight, l0z,
-          r1x, yHeight, r1z,
-          r0x, yHeight, r0z
-        );
-        normals.push(0, 1, 0, 0, 1, 0, 0, 1, 0, 0, 1, 0, 0, 1, 0, 0, 1, 0);
-      }
-    }
-  }
-
-  const geo = new THREE.BufferGeometry();
-  geo.setAttribute('position', new THREE.Float32BufferAttribute(positions, 3));
-  geo.setAttribute('normal', new THREE.Float32BufferAttribute(normals, 3));
   return geo;
 }
 
@@ -515,24 +489,161 @@ function buildHouseAnchors(polylines: RoadPolyline[]): HouseAnchor[] {
   return anchors;
 }
 
+/**
+ * Builds continuous mitered road ribbons with seamless world-space planar XZ UVs
+ * (`u = x / tileMeters, v = z / tileMeters`) and solid side skirts — eliminating
+ * overlapping quads, corner cracks, UV seams, and Z-fighting on curves & T-junctions.
+ */
+function buildMiteredRibbonGeometry(
+  polylines: RoadPolyline[],
+  defaultTopY: number,
+  bottomY: number,
+  tileMeters = 12
+): THREE.BufferGeometry {
+  const positions: number[] = [];
+  const normals: number[] = [];
+  const uvs: number[] = [];
+
+  const pushTri = (
+    y: number,
+    ax: number,
+    az: number,
+    bx: number,
+    bz: number,
+    cx: number,
+    cz: number
+  ) => {
+    positions.push(ax, y, az, bx, y, bz, cx, y, cz);
+    normals.push(0, 1, 0, 0, 1, 0, 0, 1, 0);
+    uvs.push(
+      ax / tileMeters,
+      az / tileMeters,
+      bx / tileMeters,
+      bz / tileMeters,
+      cx / tileMeters,
+      cz / tileMeters
+    );
+  };
+
+  const pushSkirt = (
+    ax: number,
+    az: number,
+    bx: number,
+    bz: number,
+    topY: number,
+    botY: number,
+    nx: number,
+    nz: number
+  ) => {
+    if (topY <= botY) return;
+    positions.push(
+      ax, topY, az,
+      ax, botY, az,
+      bx, botY, bz,
+      ax, topY, az,
+      bx, botY, bz,
+      bx, topY, bz
+    );
+    normals.push(nx, 0, nz, nx, 0, nz, nx, 0, nz, nx, 0, nz, nx, 0, nz, nx, 0, nz);
+    uvs.push(
+      ax / tileMeters, az / tileMeters,
+      ax / tileMeters, az / tileMeters,
+      bx / tileMeters, bz / tileMeters,
+      ax / tileMeters, az / tileMeters,
+      bx / tileMeters, bz / tileMeters,
+      bx / tileMeters, bz / tileMeters
+    );
+  };
+
+  for (const poly of polylines) {
+    const pts = poly.points;
+    if (pts.length < 2) continue;
+
+    const hw = poly.width * 0.5;
+    const topY = poly.topY ?? defaultTopY;
+    const segNormals: Point2D[] = [];
+
+    for (let i = 0; i < pts.length - 1; i++) {
+      const dx = pts[i + 1][0] - pts[i][0];
+      const dz = pts[i + 1][1] - pts[i][1];
+      const len = Math.hypot(dx, dz) || 1;
+      segNormals.push([-dz / len, dx / len]);
+    }
+
+    const leftPts: Point2D[] = [];
+    const rightPts: Point2D[] = [];
+
+    for (let i = 0; i < pts.length; i++) {
+      let mx: number;
+      let mz: number;
+      let scale = hw;
+
+      if (i === 0) {
+        mx = segNormals[0][0];
+        mz = segNormals[0][1];
+      } else if (i === pts.length - 1) {
+        mx = segNormals[segNormals.length - 1][0];
+        mz = segNormals[segNormals.length - 1][1];
+      } else {
+        const n0 = segNormals[i - 1];
+        const n1 = segNormals[i];
+        const sx = n0[0] + n1[0];
+        const sz = n0[1] + n1[1];
+        const sl = Math.hypot(sx, sz);
+        if (sl < 1e-4) {
+          mx = n1[0];
+          mz = n1[1];
+        } else {
+          mx = sx / sl;
+          mz = sz / sl;
+          const dot = Math.max(0.45, mx * n1[0] + mz * n1[1]);
+          scale = Math.min(hw * 1.6, hw / dot);
+        }
+      }
+
+      leftPts.push([pts[i][0] + mx * scale, pts[i][1] + mz * scale]);
+      rightPts.push([pts[i][0] - mx * scale, pts[i][1] - mz * scale]);
+    }
+
+    for (let i = 0; i < pts.length - 1; i++) {
+      const [l0x, l0z] = leftPts[i];
+      const [r0x, r0z] = rightPts[i];
+      const [l1x, l1z] = leftPts[i + 1];
+      const [r1x, r1z] = rightPts[i + 1];
+      const [nx, nz] = segNormals[i];
+
+      pushTri(topY, l0x, l0z, l1x, l1z, r1x, r1z);
+      pushTri(topY, l0x, l0z, r1x, r1z, r0x, r0z);
+      pushSkirt(l0x, l0z, l1x, l1z, topY, bottomY, nx, nz);
+      pushSkirt(r1x, r1z, r0x, r0z, topY, bottomY, -nx, -nz);
+    }
+  }
+
+  const geo = new THREE.BufferGeometry();
+  geo.setAttribute('position', new THREE.Float32BufferAttribute(positions, 3));
+  geo.setAttribute('normal', new THREE.Float32BufferAttribute(normals, 3));
+  geo.setAttribute('uv', new THREE.Float32BufferAttribute(uvs, 2));
+  return geo;
+}
+
 export interface RoadNetworkResult {
   asphaltGeo: THREE.BufferGeometry;
-  highwayDashGeo: THREE.BufferGeometry;
+  societyAsphaltGeo: THREE.BufferGeometry;
   dirtTrackGeo: THREE.BufferGeometry;
   roadSegments: RoadSegment2D[];
   houseAnchors: HouseAnchor[];
 }
 
 export function buildRoadNetwork(baseY: number): RoadNetworkResult {
-  const asphaltY = baseY + 0.34;
   const asphaltPolys = [...HIGHWAY_POLYLINES, ...SUBROAD_POLYLINES];
+  const societyPolys = buildSocietyRoadPolylines();
 
-  const asphaltGeo = buildRibbonGeometry(asphaltPolys, asphaltY, 'worldXZ', 12);
-  const highwayDashGeo = buildHighwayDashGeometry(HIGHWAY_POLYLINES, asphaltY + 0.03);
+  const asphaltGeo = buildRibbonGeometry(asphaltPolys, 0.291, 'asphaltSlab', 5.272, baseY);
+  const societyAsphaltGeo = buildMiteredRibbonGeometry(societyPolys, 0.298, baseY, 12);
   const dirtTrackGeo = buildRibbonGeometry(DIRT_TRACK_POLYLINES, baseY + 0.24, 'alongTrack', 14);
 
   const roadSegments: RoadSegment2D[] = [];
-  for (const poly of [...asphaltPolys, ...DIRT_TRACK_POLYLINES]) {
+  for (const poly of [...asphaltPolys, ...societyPolys, ...DIRT_TRACK_POLYLINES]) {
     for (let i = 0; i < poly.points.length - 1; i++) {
       const [ax, az] = poly.points[i];
       const [bx, bz] = poly.points[i + 1];
@@ -544,7 +655,7 @@ export function buildRoadNetwork(baseY: number): RoadNetworkResult {
 
   return {
     asphaltGeo,
-    highwayDashGeo,
+    societyAsphaltGeo,
     dirtTrackGeo,
     roadSegments,
     houseAnchors,

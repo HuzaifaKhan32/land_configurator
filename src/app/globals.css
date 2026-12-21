@@ -34,3 +34,40 @@
 .custom-scrollbar::-webkit-scrollbar-thumb:hover {
   background: rgba(120, 113, 108, 0.48);
 }
+
+@keyframes logoFloat {
+  0%,
+  100% {
+    transform: translate3d(0, 0, 0) scale(1);
+  }
+  50% {
+    transform: translate3d(0, -6px, 0) scale(1.035);
+  }
+}
+
+@keyframes logoRingPulse {
+  0% {
+    transform: scale(0.84);
+    opacity: 0.52;
+  }
+  75%,
+  100% {
+    transform: scale(1.48);
+    opacity: 0;
+  }
+}
+
+.animate-logo-float {
+  animation: logoFloat 2.1s ease-in-out infinite;
+  will-change: transform;
+}
+
+.animate-logo-ring {
+  animation: logoRingPulse 1.9s cubic-bezier(0.22, 0.61, 0.36, 1) infinite;
+  will-change: transform, opacity;
+}
+
+.animate-logo-ring-delayed {
+  animation: logoRingPulse 1.9s cubic-bezier(0.22, 0.61, 0.36, 1) 0.65s infinite;
+  will-change: transform, opacity;
+}

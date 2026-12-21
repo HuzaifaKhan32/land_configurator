@@ -2,15 +2,16 @@
 
 import dynamic from 'next/dynamic';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { Loader2, RotateCcw } from 'lucide-react';
-import { HoverTooltip } from '@/components/HoverTooltip';
+import { RotateCcw } from 'lucide-react';
 import { PlotDetailDrawer } from '@/components/PlotDetailDrawer';
 import { PlotSearchBox } from '@/components/PlotSearchBox';
 import { StatusFilterBar } from '@/components/StatusFilterBar';
 import { findPlotByShareParam, getPlotShareSlug } from '@/data/plots';
+import { applyStatusOverrides, fetchLivePlotStatuses } from '@/lib/sheetStatuses';
 import type {
   CameraCommand,
   DiscoveredPlot,
+  PlotStatus,
   SceneBoundsInfo,
   StatusFilter,
 } from '@/types/plot';
@@ -25,14 +26,14 @@ const LandCanvas = dynamic(
 
 export function LandShowcaseApp() {
   const [plots, setPlots] = useState<DiscoveredPlot[]>([]);
+  const [statusOverrides, setStatusOverrides] = useState<Record<string, PlotStatus>>({});
+  const lastStatusFetchRef = useRef(0);
 
   const [selectedPlotName, setSelectedPlotName] = useState<string | null>(null);
   const [hoveredPlotName, setHoveredPlotName] = useState<string | null>(null);
   const [statusFilter, setStatusFilter] = useState<StatusFilter>('all');
 
-  const [isDragging, setIsDragging] = useState(false);
   const [isSceneReady, setIsSceneReady] = useState(false);
-  const [displayProgress, setDisplayProgress] = useState(15);
   const [loaderFading, setLoaderFading] = useState(false);
   const [loaderDismissed, setLoaderDismissed] = useState(false);
 
@@ -41,34 +42,12 @@ export function LandShowcaseApp() {
     nonce: 0,
   });
 
-  // Smooth monotonic trickle so the unified loader never stalls or bounces backward
-  useEffect(() => {
-    if (isSceneReady) return;
-    const id = window.setInterval(() => {
-      setDisplayProgress((prev) => {
-        if (prev >= 88) return prev;
-        return Math.min(88, +(prev + Math.max(0.5, (88 - prev) * 0.08)).toFixed(1));
-      });
-    }, 120);
-    return () => window.clearInterval(id);
-  }, [isSceneReady]);
-
-  // Fade out and unmount the unified loader once the first 3D frame is ready
+  // Dismiss the logo animation immediately once the first 3D frame is painted
   useEffect(() => {
     if (!isSceneReady) return;
-    setDisplayProgress(100);
-    const fadeTimer = window.setTimeout(() => setLoaderFading(true), 220);
-    const dismissTimer = window.setTimeout(() => setLoaderDismissed(true), 750);
-    return () => {
-      window.clearTimeout(fadeTimer);
-      window.clearTimeout(dismissTimer);
-    };
-  }, [isSceneReady]);
-
-  const handleLoadProgress = useCallback((progress: number) => {
-    if (isSceneReady) return;
-    const clamped = Math.min(94, Math.max(15, Math.round(progress)));
-    setDisplayProgress((prev) => (clamped > prev ? clamped : prev));
+    setLoaderFading(true);
+    const dismissTimer = window.setTimeout(() => setLoaderDismissed(true), 320);
+    return () => window.clearTimeout(dismissTimer);
   }, [isSceneReady]);
 
   const handleSceneReady = useCallback(() => {
@@ -150,29 +129,57 @@ export function LandShowcaseApp() {
     return () => window.removeEventListener('keydown', onKeyDown);
   }, [selectedPlotName, handleBackToOverview]);
 
+  // Fetch live status-only overrides from published Google Sheets CSV on mount
+  // and refresh when the visitor returns to the tab (>= 60s throttle).
+  useEffect(() => {
+    const controller = new AbortController();
+
+    const loadStatuses = async () => {
+      lastStatusFetchRef.current = Date.now();
+      const next = await fetchLivePlotStatuses(controller.signal);
+      if (next && !controller.signal.aborted) {
+        setStatusOverrides(next);
+      }
+    };
+
+    void loadStatuses();
+
+    const handleVisibilityChange = () => {
+      if (document.visibilityState !== 'visible') return;
+      if (Date.now() - lastStatusFetchRef.current < 60_000) return;
+      void loadStatuses();
+    };
+
+    document.addEventListener('visibilitychange', handleVisibilityChange);
+    return () => {
+      controller.abort();
+      document.removeEventListener('visibilitychange', handleVisibilityChange);
+    };
+  }, []);
+
+  const effectivePlots = useMemo(
+    () => applyStatusOverrides(plots, statusOverrides),
+    [plots, statusOverrides]
+  );
+
   const selectedPlot = useMemo(
-    () => plots.find((p) => p.meshName === selectedPlotName) ?? null,
-    [plots, selectedPlotName]
+    () => effectivePlots.find((p) => p.meshName === selectedPlotName) ?? null,
+    [effectivePlots, selectedPlotName]
   );
 
   useEffect(() => {
-    if (plots.length === 0) return;
+    if (effectivePlots.length === 0) return;
     syncPlotUrl(selectedPlot);
-  }, [plots.length, selectedPlot, syncPlotUrl]);
-
-  const hoveredPlot = useMemo(
-    () => plots.find((p) => p.meshName === hoveredPlotName) ?? null,
-    [plots, hoveredPlotName]
-  );
+  }, [effectivePlots.length, selectedPlot, syncPlotUrl]);
 
   const drawerPlots = useMemo(() => {
-    if (statusFilter === 'all') return plots;
-    const filtered = plots.filter((p) => p.status === statusFilter);
+    if (statusFilter === 'all') return effectivePlots;
+    const filtered = effectivePlots.filter((p) => p.status === statusFilter);
     if (selectedPlot && !filtered.some((p) => p.meshName === selectedPlot.meshName)) {
-      return plots;
+      return effectivePlots;
     }
     return filtered;
-  }, [plots, statusFilter, selectedPlot]);
+  }, [effectivePlots, statusFilter, selectedPlot]);
 
   return (
     <main
@@ -186,46 +193,41 @@ export function LandShowcaseApp() {
         selectedPlotName={selectedPlotName}
         hoveredPlotName={hoveredPlotName}
         statusFilter={statusFilter}
+        statusOverrides={statusOverrides}
         cameraCommand={cameraCommand}
         onSceneDiscovered={handleSceneDiscovered}
         onHoverPlot={setHoveredPlotName}
         onSelectPlot={handleSelectPlot}
         onSelectLocation={handleSelectLocation}
-        onDragStateChange={setIsDragging}
-        onLoadProgress={handleLoadProgress}
         onSceneReady={handleSceneReady}
       />
 
-      {/* Single Unified Startup Loader */}
+      {/* Fast Animated Logo Startup Loader */}
       {!loaderDismissed && (
         <div
           aria-live="polite"
           aria-busy={!isSceneReady}
-          className={`fixed inset-0 z-50 flex flex-col items-center justify-center bg-[#ede6d8] transition-opacity duration-500 ease-out ${
+          aria-label="Loading Al Jannat Farmhouse Discovery"
+          className={`fixed inset-0 z-50 flex items-center justify-center bg-[#ede6d8] transition-opacity duration-300 ease-out ${
             loaderFading ? 'pointer-events-none opacity-0' : 'opacity-100'
           }`}
         >
-          <div className="flex flex-col items-center rounded-3xl border border-[#c9bda8]/85 bg-[#f6f1e7]/95 px-8 py-6 shadow-glass">
+          <div className="relative flex h-44 w-44 items-center justify-center sm:h-52 sm:w-52">
+            <span
+              aria-hidden="true"
+              className="animate-logo-ring absolute inset-0 rounded-full border-2 border-[#245539]/35 bg-[#d9b675]/15"
+            />
+            <span
+              aria-hidden="true"
+              className="animate-logo-ring-delayed absolute inset-0 rounded-full border border-[#b4843a]/35"
+            />
             <img
               src="/images/logos/al-jannat-logo.webp"
               alt="Al Jannat Farmhouse Discovery"
-              className="mb-3 h-14 w-auto object-contain sm:h-16"
+              decoding="async"
+              fetchPriority="high"
+              className="animate-logo-float relative z-10 h-24 w-auto object-contain drop-shadow-[0_10px_22px_rgba(38,32,25,0.18)] sm:h-28"
             />
-            <div className="flex items-center gap-2">
-              <Loader2 className="h-4 w-4 animate-spin text-[#245539]" />
-              <p className="text-sm font-semibold text-[#262019]">
-                Loading Al Jannat Farmhouse Discovery
-              </p>
-            </div>
-            <div className="mt-3 h-1.5 w-52 overflow-hidden rounded-full bg-[#dfd5c3]">
-              <div
-                className="h-full rounded-full bg-[#245539] transition-[width] duration-200 ease-out"
-                style={{ width: `${Math.round(displayProgress)}%` }}
-              />
-            </div>
-            <span className="mt-1.5 font-mono text-[11px] font-medium text-[#6d6152] tabular-nums">
-              {Math.round(displayProgress)}%
-            </span>
           </div>
         </div>
       )}
@@ -260,7 +262,7 @@ export function LandShowcaseApp() {
             }`}
           >
             <PlotSearchBox
-              plots={plots}
+              plots={effectivePlots}
               selectedPlotName={selectedPlotName}
               onSelectPlot={handleSelectPlot}
             />
@@ -270,7 +272,7 @@ export function LandShowcaseApp() {
             onClick={handleBackToOverview}
             aria-label="Reset View"
             title="Reset View"
-            className="group inline-flex items-center gap-1.5 rounded-full border border-[#c5b69d]/90 bg-[#f4ecdd]/95 p-2 text-xs font-semibold text-[#262019] shadow-glass backdrop-blur-2xl transition-all duration-200 hover:-translate-y-0.5 hover:bg-[#ebe0cb] active:translate-y-0 sm:px-4 sm:py-2"
+            className="group inline-flex items-center gap-1.5 rounded-full border border-[#c5b69d]/90 bg-[#f4ecdd]/95 p-2 text-xs font-semibold text-[#262019] shadow-glass transition-all duration-200 hover:-translate-y-0.5 hover:bg-[#ebe0cb] active:translate-y-0 sm:px-4 sm:py-2 sm:backdrop-blur-2xl"
           >
             <RotateCcw className="h-3.5 w-3.5 text-[#245539] transition-transform duration-300 group-hover:-rotate-45" />
             <span className="hidden sm:inline">Reset View</span>
@@ -286,7 +288,7 @@ export function LandShowcaseApp() {
         }`}
       >
         <StatusFilterBar
-          plots={plots}
+          plots={effectivePlots}
           activeFilter={statusFilter}
           onFilterChange={setStatusFilter}
           disabled={Boolean(selectedPlot)}
@@ -314,12 +316,6 @@ export function LandShowcaseApp() {
           className="h-7 w-auto object-contain drop-shadow-[0_1px_5px_rgba(0,0,0,0.45)] sm:h-10"
         />
       </div>
-
-      {/* Floating Cursor Tooltip */}
-      <HoverTooltip
-        plot={hoveredPlot}
-        visible={Boolean(hoveredPlot && !isDragging && !selectedPlot)}
-      />
 
       {/* Slide-out Detail Panel */}
       <PlotDetailDrawer

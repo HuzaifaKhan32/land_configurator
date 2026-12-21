@@ -12,23 +12,29 @@ dist/
 *.tsbuildinfo
 next-env.d.ts
 
-# Raw unoptimized source model & unused raw logo originals
+# Raw unoptimized source model
 model/
-public/images/gallery/al-jannat.jpeg
-public/images/gallery/hyperhex-logo-H.avif
 
-# Environment & logs
+# Environment, runtime data & logs
 .env*
+!.env.example
+data/
 *.log
 npm-debug.log*
 
 # Keys & certificates
 *.pem
 *.key
+*.crt
 *.p12
 *.pfx
 secrets/
 
+# Test / lint caches
+coverage/
+.eslintcache
+
 # OS & editor files
 .DS_Store
 Thumbs.db
+Desktop.ini

@@ -42,7 +42,7 @@ export const GOOGLE_MAPS_URL = resolveSafeMapsUrl(
 export const SITE_LOCATION_SHORT = 'Deh Shah Mureed, Malir';
 
 export interface NearbyProjectSpec {
-  id: 'village' | 'olive' | 'compound';
+  id: 'village' | 'olive';
   label: string;
   position: [number, number, number];
   accent: string;
@@ -52,7 +52,7 @@ export const NEARBY_PROJECTS: NearbyProjectSpec[] = [
   {
     id: 'village',
     label: 'Al Jannat Village',
-    position: [60.4, 1.0, -351.5],
+    position: [23.8, 1.0, -386.4],
     accent: '#0f766e',
   },
   {
@@ -60,12 +60,6 @@ export const NEARBY_PROJECTS: NearbyProjectSpec[] = [
     label: 'Olive Farmhouse',
     position: [64.2, 1.0, -405.0],
     accent: '#4d7c0f',
-  },
-  {
-    id: 'compound',
-    label: 'Al Jannat Compound',
-    position: [527.5, 1.0, -63.6],
-    accent: '#9a3412',
   },
 ];
 
@@ -1096,3 +1090,37 @@ export function buildPlotShareUrl(plot: DiscoveredPlot): string {
   url.searchParams.set('plot', slug);
   return url.toString();
 }
+
+export interface AdminPlotSummary {
+  key: string;
+  label: string;
+  meshName: string;
+  areaSqYds: number;
+  facing: string;
+  defaultStatus: PlotStatus;
+}
+
+export const ADMIN_PLOT_CATALOG: AdminPlotSummary[] = COMPACT_PLOT_SPECS.map((spec) => {
+  const normMesh = normalizeMeshKey(spec.meshName);
+  let key = String(spec.plotNumber);
+  let label = spec.customLabel || `Plot ${spec.plotNumber}`;
+
+  if (normMesh === 'plane002') {
+    key = 'agriculture1';
+    label = 'Agriculture Land 1';
+  } else if (normMesh === 'plane001') {
+    key = 'agriculture2';
+    label = 'Agriculture Land 2';
+  }
+
+  return {
+    key,
+    label,
+    meshName: spec.meshName,
+    areaSqYds: spec.areaSqYds,
+    facing: spec.facing,
+    defaultStatus: spec.status,
+  };
+});
+
+export const VALID_ADMIN_PLOT_KEYS: Set<string> = new Set(ADMIN_PLOT_CATALOG.map((p) => p.key));

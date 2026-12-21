@@ -106,130 +106,54 @@ export function createCypressTreeGeometries(): {
 }
 
 /**
- * Builds a 3-blade crossed grass tuft with base-to-tip vertex shading
- * (dark emerald roots -> sunlit meadow green tips).
- */
-export function createGrassTuftGeometry(): THREE.BufferGeometry {
-  const bladeCount = 3;
-  const positions: number[] = [];
-  const normals: number[] = [];
-  const colors: number[] = [];
-
-  const rootColor = new THREE.Color('#2c521d');
-  const tipColor = new THREE.Color('#7db546');
-
-  for (let i = 0; i < bladeCount; i++) {
-    const angle = (i / bladeCount) * Math.PI;
-    const cos = Math.cos(angle);
-    const sin = Math.sin(angle);
-
-    const halfBase = 0.48;
-    const halfTop = 0.08;
-    const height = 1.25 + (i % 2) * 0.25;
-    const leanZ = 0.22;
-
-    const p0: [number, number, number] = [-halfBase * cos, 0, -halfBase * sin];
-    const p1: [number, number, number] = [halfBase * cos, 0, halfBase * sin];
-    const p2: [number, number, number] = [
-      halfTop * cos - leanZ * sin,
-      height,
-      halfTop * sin + leanZ * cos,
-    ];
-    const p3: [number, number, number] = [
-      -halfTop * cos - leanZ * sin,
-      height,
-      -halfTop * sin + leanZ * cos,
-    ];
-
-    const nx = -sin;
-    const ny = 0.3;
-    const nz = cos;
-    const nLen = Math.hypot(nx, ny, nz) || 1;
-    const n: [number, number, number] = [nx / nLen, ny / nLen, nz / nLen];
-
-    // Triangle 1: p0, p1, p2
-    positions.push(...p0, ...p1, ...p2);
-    normals.push(...n, ...n, ...n);
-    colors.push(
-      rootColor.r, rootColor.g, rootColor.b,
-      rootColor.r, rootColor.g, rootColor.b,
-      tipColor.r, tipColor.g, tipColor.b
-    );
-
-    // Triangle 2: p0, p2, p3
-    positions.push(...p0, ...p2, ...p3);
-    normals.push(...n, ...n, ...n);
-    colors.push(
-      rootColor.r, rootColor.g, rootColor.b,
-      tipColor.r, tipColor.g, tipColor.b,
-      tipColor.r, tipColor.g, tipColor.b
-    );
-  }
-
-  const geo = new THREE.BufferGeometry();
-  geo.setAttribute('position', new THREE.Float32BufferAttribute(positions, 3));
-  geo.setAttribute('normal', new THREE.Float32BufferAttribute(normals, 3));
-  geo.setAttribute('color', new THREE.Float32BufferAttribute(colors, 3));
-  return geo;
-}
-
-/**
- * Builds a tall, lush low-poly Date Palm trunk + 18-frond 3-tier V-ribbon crown
- * tailored for mobile instancing.
+ * Builds a tall, lush low-poly Date Palm trunk + 11-frond 2-tier V-ribbon crown
+ * tailored for fast mobile instancing.
  */
 export function createDatePalmGeometries(): {
   trunkGeo: THREE.BufferGeometry;
   crownGeo: THREE.BufferGeometry;
 } {
-  const height = 12.8;
-  const trunkCyl = new THREE.CylinderGeometry(0.2, 0.44, height, 6, 7);
+  const height = 12.2;
+  const trunkCyl = new THREE.CylinderGeometry(0.2, 0.44, height, 6, 6);
   trunkCyl.translate(0, height * 0.5, 0);
 
   const trunkPos = trunkCyl.getAttribute('position') as THREE.BufferAttribute;
   for (let i = 0; i < trunkPos.count; i++) {
     const y = trunkPos.getY(i);
     const t = Math.max(0, Math.min(1, y / height));
-    const archX = Math.sin(t * Math.PI * 0.72) * 1.05 + t * t * 0.65;
+    const archX = Math.sin(t * Math.PI * 0.72) * 0.98 + t * t * 0.6;
     trunkPos.setX(i, trunkPos.getX(i) + archX);
   }
   trunkCyl.computeVertexNormals();
 
-  const tipX = Math.sin(Math.PI * 0.72) * 1.05 + 0.65;
-  const heartBulb = new THREE.DodecahedronGeometry(0.58, 0);
-  heartBulb.translate(tipX, 12.65, 0);
+  const tipX = Math.sin(Math.PI * 0.72) * 0.98 + 0.6;
+  const heartBulb = new THREE.DodecahedronGeometry(0.56, 0);
+  heartBulb.translate(tipX, 12.05, 0);
 
   const trunkGeo = mergeClean([trunkCyl, heartBulb]);
 
-  // Build 18 lush arched V-folded palm fronds across 3 radiating tiers
+  // Build 11 fuller arched V-folded palm fronds across 2 balanced tiers
   const crownParts: THREE.BufferGeometry[] = [];
   const frondSpecs: Array<{ yaw: number; pitch: number; length: number; droop: number; width: number }> = [
-    // Lower skirt: 7 wide arching fronds
-    ...Array.from({ length: 7 }, (_, i) => ({
-      yaw: (i / 7) * Math.PI * 2 + 0.08,
-      pitch: 0.08 + (i % 2) * 0.08,
-      length: 4.7 + (i % 3) * 0.2,
-      droop: 2.35,
+    // Lower tier: 6 wide arching fronds
+    ...Array.from({ length: 6 }, (_, i) => ({
+      yaw: (i / 6) * Math.PI * 2 + 0.08,
+      pitch: 0.12 + (i % 2) * 0.08,
+      length: 4.85 + (i % 3) * 0.2,
+      droop: 2.25,
+      width: 0.88,
+    })),
+    // Upper/mid tier: 5 fuller sunlit fronds
+    ...Array.from({ length: 5 }, (_, i) => ({
+      yaw: (i / 5) * Math.PI * 2 + 0.38,
+      pitch: 0.58 + (i % 2) * 0.16,
+      length: 3.95 + (i % 2) * 0.28,
+      droop: 1.15,
       width: 0.78,
-    })),
-    // Mid crown: 7 balanced fronds
-    ...Array.from({ length: 7 }, (_, i) => ({
-      yaw: (i / 7) * Math.PI * 2 + 0.48,
-      pitch: 0.42 + (i % 2) * 0.1,
-      length: 4.2 + (i % 3) * 0.175,
-      droop: 1.45,
-      width: 0.72,
-    })),
-    // Upper tuft: 4 steep sunlit fronds
-    ...Array.from({ length: 4 }, (_, i) => ({
-      yaw: (i / 4) * Math.PI * 2 + 0.34,
-      pitch: 0.88 + (i % 2) * 0.1,
-      length: 3.2 + (i % 2) * 0.2,
-      droop: 0.68,
-      width: 0.58,
     })),
   ];
 
-  const origin = new THREE.Vector3(tipX, 12.7, 0);
+  const origin = new THREE.Vector3(tipX, 12.1, 0);
   const segCount = 3;
 
   for (const spec of frondSpecs) {

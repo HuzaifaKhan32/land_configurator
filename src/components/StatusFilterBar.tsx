@@ -33,12 +33,6 @@ const FILTER_OPTIONS: Array<{
     dotClass: 'bg-amber-600',
     activeClass: 'bg-amber-700 text-[#fbf8f2] shadow-sm',
   },
-  {
-    value: 'sold',
-    label: 'Sold',
-    dotClass: 'bg-[#8d806e]',
-    activeClass: 'bg-[#5c5144] text-[#fbf8f2] shadow-sm',
-  },
 ];
 
 export function StatusFilterBar({
@@ -58,7 +52,7 @@ export function StatusFilterBar({
     <div
       role="tablist"
       aria-label="Filter plots by availability status"
-      className={`custom-scrollbar inline-flex max-w-[calc(100vw-24px)] flex-nowrap items-center gap-0.5 overflow-x-auto rounded-full border border-[#c5b69d]/90 bg-[#f4ecdd]/95 p-1 shadow-glass backdrop-blur-2xl sm:gap-1 sm:p-1.5 ${
+      className={`custom-scrollbar inline-flex max-w-[calc(100vw-24px)] flex-nowrap items-center gap-0.5 overflow-x-auto rounded-full border border-[#c5b69d]/90 bg-[#f4ecdd]/95 p-1 shadow-glass sm:gap-1 sm:p-1.5 sm:backdrop-blur-xl ${
         disabled ? 'pointer-events-none' : 'pointer-events-auto'
       }`}
     >

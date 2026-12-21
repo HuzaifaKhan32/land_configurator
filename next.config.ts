@@ -2,6 +2,10 @@ import path from 'node:path';
 import type { NextConfig } from 'next';
 
 const isProd = process.env.NODE_ENV === 'production';
+const hasSheetFallback = Boolean(process.env.NEXT_PUBLIC_STATUS_SHEET_URL?.trim());
+const sheetConnectOrigins = hasSheetFallback
+  ? ' https://docs.google.com https://*.googleusercontent.com'
+  : '';
 
 const cspDirectives = [
   "default-src 'self'",
@@ -10,10 +14,10 @@ const cspDirectives = [
     : "script-src 'self' 'unsafe-inline' 'unsafe-eval' 'wasm-unsafe-eval' blob:",
   "style-src 'self' 'unsafe-inline'",
   "img-src 'self' data: blob:",
-  "font-src 'self' data: https://cdn.jsdelivr.net",
+  "font-src 'self' data:",
   isProd
-    ? "connect-src 'self' data: blob: https://cdn.jsdelivr.net"
-    : "connect-src 'self' data: blob: ws: wss: https://cdn.jsdelivr.net",
+    ? `connect-src 'self' data: blob:${sheetConnectOrigins}`
+    : `connect-src 'self' data: blob: ws: wss:${sheetConnectOrigins}`,
   "worker-src 'self' blob:",
   "child-src 'self' blob:",
   "object-src 'none'",
@@ -50,6 +54,14 @@ const nextConfig: NextConfig = {
       {
         source: '/(.*)',
         headers: securityHeaders,
+      },
+      {
+        source: '/admin/:path*',
+        headers: [{ key: 'X-Robots-Tag', value: 'noindex, nofollow' }],
+      },
+      {
+        source: '/api/:path*',
+        headers: [{ key: 'X-Robots-Tag', value: 'noindex, nofollow' }],
       },
     ];
   },

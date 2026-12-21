@@ -22,6 +22,20 @@ export default function RootLayout({
 }>) {
   return (
     <html lang="en" suppressHydrationWarning>
+      <head>
+        <link
+          rel="preload"
+          href="/models/land_4.glb"
+          as="fetch"
+          crossOrigin="anonymous"
+        />
+        <link
+          rel="preload"
+          href="/draco/draco_decoder.wasm"
+          as="fetch"
+          crossOrigin="anonymous"
+        />
+      </head>
       <body
         suppressHydrationWarning
         className="bg-[#ede6d8] font-sans text-[#262019] antialiased selection:bg-emerald-700/20"

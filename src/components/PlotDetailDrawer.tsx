@@ -159,7 +159,7 @@ export function PlotDetailDrawer({
       </div>
 
       <div
-        className={`flex flex-col overflow-hidden rounded-3xl border border-[#c9bda8]/90 bg-[#f6f1e7]/95 text-[#262019] shadow-glass backdrop-blur-2xl transition-all duration-300 ease-out md:h-full md:max-h-none ${
+        className={`flex flex-col overflow-hidden rounded-3xl border border-[#c9bda8]/90 bg-[#f6f1e7]/95 text-[#262019] shadow-glass transition-all duration-300 ease-out sm:backdrop-blur-xl md:h-full md:max-h-none ${
           isMobileExpanded ? 'max-h-[76vh]' : 'max-h-[34vh]'
         }`}
       >

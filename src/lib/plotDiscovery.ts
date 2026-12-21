@@ -447,19 +447,17 @@ export function computeOverviewCamera(
   const fovHalfRad = THREE.MathUtils.degToRad(24); // half of Canvas fov=48
   const tanHalfH = Math.tan(fovHalfRad) * safeAspect;
 
-  const effectiveWidth = Math.min(sceneBounds.size[2], 470);
-  const minDistForWidth = (effectiveWidth * 0.58) / tanHalfH;
-  const horizDist = Math.max(405, minDistForWidth * Math.cos(elevRad));
+  const effectiveWidth = Math.min(sceneBounds.size[2], 420);
+  const minDistForWidth = (effectiveWidth * 0.52) / tanHalfH;
+  const maxHorizDist = safeAspect < 1.0 ? 395 : 335;
+  const horizDist = Math.min(maxHorizDist, Math.max(315, minDistForWidth * Math.cos(elevRad)));
   const height = horizDist * Math.tan(elevRad);
 
   // Straight plot-side view (+X looking straight toward -X, position.z === target.z)
   const position = new THREE.Vector3(target.x + horizDist, target.y + height, target.z);
   const totalDist = Math.hypot(horizDist, height);
 
-  const maxDistance =
-    safeAspect < 1
-      ? Math.min(1850, Math.max(totalDist * 1.35, 1350))
-      : Math.min(1150, Math.max(totalDist * 1.65, 950));
+  const maxDistance = Math.round(totalDist + 20);
 
   return {
     position,
@@ -571,28 +569,4 @@ export function computeHotspotCamera(
   const position = new THREE.Vector3(target.x + 0.2, plotBounds.max[1] + height, target.z);
 
   return { position, target };
-}
-
-/**
- * Generates a TypeScript metadata stub for detected meshes so developers can
- * paste exact mesh names directly into src/data/plots.ts.
- */
-export function generatePlotsTsSnippet(records: MeshInspectionRecord[]): string {
-  const plotRecords = records.filter((r) => r.isPlot);
-  const entries = plotRecords.map((rec, idx) => {
-    const code = `P-${String(idx + 1).padStart(2, '0')}`;
-    return `  '${rec.name}': {
-    meshName: '${rec.name}',
-    code: '${code}',
-    title: '${rec.name.replace(/[_-]+/g, ' ')}',
-    type: 'Residential Parcel',
-    status: 'available',
-    price: 250000,
-    currency: 'USD',
-    tags: ['Utilities Ready', 'Paved Access'],
-    description: 'Update parcel description and hotspot pins here.',
-  },`;
-  });
-
-  return `// Paste into PLOT_METADATA in src/data/plots.ts\n{\n${entries.join('\n')}\n}`;
 }

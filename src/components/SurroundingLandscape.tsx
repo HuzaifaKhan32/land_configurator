@@ -5,6 +5,7 @@ import { useThree } from '@react-three/fiber';
 import * as THREE from 'three';
 import { NearbyFarmhouses } from '@/components/NearbyFarmhouses';
 import {
+  SOCIETY_CLEARANCE,
   buildRoadNetwork,
   createDirtTrackTexture,
   type RoadSegment2D,
@@ -26,6 +27,11 @@ interface SurroundingLandscapeProps {
 
 const noopRaycast = () => null;
 
+const TERRAIN_CENTER_X = -20;
+const TERRAIN_CENTER_Z = -95;
+const SARENA_CITY_X = 10;
+const SARENA_CITY_Z = 232;
+
 function smoothstep(edge0: number, edge1: number, x: number): number {
   const t = Math.max(0, Math.min(1, (x - edge0) / (edge1 - edge0)));
   return t * t * (3 - 2 * t);
@@ -45,12 +51,12 @@ function createRng(seed: number): () => number {
 let cachedDesertSandTexture: THREE.CanvasTexture | null = null;
 
 /**
- * Generates (once) a seamless 1024x1024 wind-rippled Gadap desert sand & gravel
- * texture so the terrain looks rich and tactile both at estate scale and up close.
+ * Generates (once) a compact, seamless 512x512 wind-rippled Gadap desert sand
+ * texture to keep mobile GPU memory and texture bandwidth lightweight.
  */
 function createDesertSandTexture(maxAnisotropy: number): THREE.CanvasTexture {
   if (cachedDesertSandTexture) {
-    const targetAniso = Math.min(maxAnisotropy, 16);
+    const targetAniso = Math.min(maxAnisotropy, 8);
     if (cachedDesertSandTexture.anisotropy !== targetAniso) {
       cachedDesertSandTexture.anisotropy = targetAniso;
       cachedDesertSandTexture.needsUpdate = true;
@@ -58,7 +64,7 @@ function createDesertSandTexture(maxAnisotropy: number): THREE.CanvasTexture {
     return cachedDesertSandTexture;
   }
 
-  const size = 1024;
+  const size = 512;
   const canvas = document.createElement('canvas');
   canvas.width = size;
   canvas.height = size;
@@ -69,18 +75,17 @@ function createDesertSandTexture(maxAnisotropy: number): THREE.CanvasTexture {
 
   const rng = createRng(741953);
 
-  // Broad warm sandy and dusty ochre patches wrapped across edges for seamless tiling
   const patchColors = [
     'rgba(204, 164, 110, 0.22)',
     'rgba(233, 207, 166, 0.24)',
     'rgba(195, 150, 96, 0.16)',
     'rgba(214, 177, 124, 0.20)',
   ];
-  for (let i = 0; i < 220; i++) {
+  for (let i = 0; i < 120; i++) {
     const x = rng() * size;
     const y = rng() * size;
-    const rx = 28 + rng() * 90;
-    const ry = 20 + rng() * 64;
+    const rx = 18 + rng() * 52;
+    const ry = 12 + rng() * 38;
     const rot = rng() * Math.PI;
     ctx.fillStyle = patchColors[Math.floor(rng() * patchColors.length)];
     for (const ox of [-size, 0, size]) {
@@ -100,17 +105,15 @@ function createDesertSandTexture(maxAnisotropy: number): THREE.CanvasTexture {
     }
   }
 
-  // Subtle wind-blown desert sand ripples (wrapped seamlessly along X)
-  const rippleRows = 78;
+  const rippleRows = 44;
   for (let r = 0; r < rippleRows; r++) {
-    const baseY = (r / rippleRows) * size + (rng() - 0.5) * 6;
-    const amp = 4 + rng() * 7;
+    const baseY = (r / rippleRows) * size + (rng() - 0.5) * 4;
+    const amp = 2.5 + rng() * 4.5;
     const freq = (2 + Math.floor(rng() * 3)) * ((Math.PI * 2) / size);
     const phase = rng() * Math.PI * 2;
 
-    // Sunlit ripple crest
     ctx.strokeStyle = `rgba(238, 216, 180, ${0.14 + rng() * 0.12})`;
-    ctx.lineWidth = 1.6 + rng() * 1.4;
+    ctx.lineWidth = 1.2 + rng() * 1.0;
     ctx.beginPath();
     for (let x = 0; x <= size; x += 16) {
       const y = baseY + Math.sin(x * freq + phase) * amp;
@@ -119,23 +122,21 @@ function createDesertSandTexture(maxAnisotropy: number): THREE.CanvasTexture {
     }
     ctx.stroke();
 
-    // Warm leeward ripple shadow
     ctx.strokeStyle = `rgba(184, 143, 91, ${0.12 + rng() * 0.1})`;
-    ctx.lineWidth = 1.2 + rng() * 1.0;
+    ctx.lineWidth = 1.0 + rng() * 0.8;
     ctx.beginPath();
     for (let x = 0; x <= size; x += 16) {
-      const y = baseY + 2.4 + Math.sin(x * freq + phase) * amp;
+      const y = baseY + 1.8 + Math.sin(x * freq + phase) * amp;
       if (x === 0) ctx.moveTo(x, y);
       else ctx.lineTo(x, y);
     }
     ctx.stroke();
   }
 
-  // Fine desert gravel, sandstone grains, and faint washes
-  for (let i = 0; i < 4200; i++) {
+  for (let i = 0; i < 1600; i++) {
     const x = rng() * size;
     const y = rng() * size;
-    const r = 0.7 + rng() * 1.9;
+    const r = 0.7 + rng() * 1.5;
     const tone = rng();
     ctx.fillStyle =
       tone < 0.45
@@ -150,7 +151,7 @@ function createDesertSandTexture(maxAnisotropy: number): THREE.CanvasTexture {
   tex.wrapS = THREE.RepeatWrapping;
   tex.wrapT = THREE.RepeatWrapping;
   tex.repeat.set(24, 24);
-  tex.anisotropy = Math.min(maxAnisotropy, 16);
+  tex.anisotropy = Math.min(maxAnisotropy, 8);
   tex.colorSpace = THREE.SRGBColorSpace;
   tex.minFilter = THREE.LinearMipmapLinearFilter;
   tex.magFilter = THREE.LinearFilter;
@@ -161,54 +162,54 @@ function createDesertSandTexture(maxAnisotropy: number): THREE.CanvasTexture {
   return tex;
 }
 
-let cachedSmokeTexture: THREE.CanvasTexture | null = null;
+let cachedSandstormPuffTexture: THREE.CanvasTexture | null = null;
 
 /**
- * Generates (once) a soft 256x256 multi-lobe radial smoke/dust puff texture
- * with fully transparent edges for lightweight atmospheric haze wisps.
+ * Generates (once) a soft, irregular 128x128 organic dust-cloud puff texture
+ * with 7 overlapping radial-gradient lobes fading to alpha=0 well inside edges.
  */
-function createSmokeWispTexture(): THREE.CanvasTexture {
-  if (cachedSmokeTexture) {
-    return cachedSmokeTexture;
+function createSandstormPuffTexture(): THREE.CanvasTexture {
+  if (cachedSandstormPuffTexture) {
+    return cachedSandstormPuffTexture;
   }
 
-  const size = 256;
+  const size = 128;
   const canvas = document.createElement('canvas');
   canvas.width = size;
   canvas.height = size;
   const ctx = canvas.getContext('2d')!;
   ctx.clearRect(0, 0, size, size);
 
-  const lobes: Array<[number, number, number, number]> = [
-    [128, 128, 92, 0.42],
-    [82, 134, 62, 0.34],
-    [174, 130, 66, 0.34],
-    [114, 104, 58, 0.26],
-    [152, 146, 54, 0.24],
-    [98, 152, 48, 0.22],
+  const lobes = [
+    { x: 64, y: 66, r: 44, a: 0.48 },
+    { x: 42, y: 60, r: 34, a: 0.36 },
+    { x: 86, y: 62, r: 35, a: 0.34 },
+    { x: 56, y: 48, r: 32, a: 0.3 },
+    { x: 76, y: 78, r: 32, a: 0.28 },
+    { x: 48, y: 78, r: 28, a: 0.26 },
+    { x: 74, y: 48, r: 28, a: 0.24 },
   ];
 
-  for (const [cx, cy, radius, alpha] of lobes) {
-    const grad = ctx.createRadialGradient(cx, cy, radius * 0.08, cx, cy, radius);
-    grad.addColorStop(0.0, `rgba(244, 230, 206, ${alpha})`);
-    grad.addColorStop(0.45, `rgba(240, 224, 196, ${alpha * 0.55})`);
+  for (const lobe of lobes) {
+    const grad = ctx.createRadialGradient(lobe.x, lobe.y, 0, lobe.x, lobe.y, lobe.r);
+    grad.addColorStop(0.0, `rgba(255, 250, 240, ${lobe.a})`);
+    grad.addColorStop(0.45, `rgba(248, 236, 214, ${lobe.a * 0.58})`);
+    grad.addColorStop(0.78, `rgba(240, 224, 196, ${lobe.a * 0.16})`);
     grad.addColorStop(1.0, 'rgba(240, 224, 196, 0.0)');
     ctx.fillStyle = grad;
     ctx.beginPath();
-    ctx.arc(cx, cy, radius, 0, Math.PI * 2);
+    ctx.arc(lobe.x, lobe.y, lobe.r, 0, Math.PI * 2);
     ctx.fill();
   }
 
   const tex = new THREE.CanvasTexture(canvas);
   tex.colorSpace = THREE.SRGBColorSpace;
-  tex.wrapS = THREE.ClampToEdgeWrapping;
-  tex.wrapT = THREE.ClampToEdgeWrapping;
-  tex.minFilter = THREE.LinearMipmapLinearFilter;
+  tex.minFilter = THREE.LinearFilter;
   tex.magFilter = THREE.LinearFilter;
-  tex.generateMipmaps = true;
+  tex.generateMipmaps = false;
   tex.needsUpdate = true;
 
-  cachedSmokeTexture = tex;
+  cachedSandstormPuffTexture = tex;
   return tex;
 }
 
@@ -217,19 +218,18 @@ interface ClearanceField {
 }
 
 /**
- * Builds a fast 256x256 2D Chamfer distance grid from every mesh in land_4.glb
- * plus all generated road & dirt track segments so dunes, palms, acacias, rocks,
- * shrubs, and houses strictly keep clear of roads, plots, and walls.
+ * Compact 128x128 2D Chamfer distance grid over [-520..360] x [-600..400]
+ * keeping roads, plots, Village & Olive strictly clear of desert props and dunes.
  */
 function buildSceneClearanceField(
   sceneRoot: THREE.Object3D,
   extraRoadSegments: RoadSegment2D[] = []
 ): ClearanceField {
-  const gridN = 256;
-  const minX = -1000;
-  const maxX = 1200;
-  const minZ = -1100;
-  const maxZ = 1100;
+  const gridN = 128;
+  const minX = -520;
+  const maxX = 360;
+  const minZ = -600;
+  const maxZ = 400;
   const spanX = maxX - minX;
   const spanZ = maxZ - minZ;
   const cellW = spanX / gridN;
@@ -265,114 +265,74 @@ function buildSceneClearanceField(
     }
   };
 
-  const markPointWorld = (wx: number, wz: number) => {
-    const gx = Math.floor(((wx - minX) / spanX) * gridN);
-    const gz = Math.floor(((wz - minZ) / spanZ) * gridN);
-    markCell(gx, gz);
-  };
-
-  const markSegmentWorld = (ax: number, az: number, bx: number, bz: number) => {
-    const dist = Math.hypot(bx - ax, bz - az);
-    const steps = Math.max(1, Math.ceil(dist / (avgCell * 0.5)));
-    for (let s = 0; s <= steps; s++) {
-      const t = s / steps;
-      markPointWorld(ax + (bx - ax) * t, az + (bz - az) * t);
+  const markRectWorld = (x0: number, z0: number, x1: number, z1: number) => {
+    const gx0 = Math.max(0, Math.floor(((x0 - minX) / spanX) * gridN));
+    const gx1 = Math.min(gridN - 1, Math.floor(((x1 - minX) / spanX) * gridN));
+    const gz0 = Math.max(0, Math.floor(((z0 - minZ) / spanZ) * gridN));
+    const gz1 = Math.min(gridN - 1, Math.floor(((z1 - minZ) / spanZ) * gridN));
+    for (let gz = gz0; gz <= gz1; gz++) {
+      for (let gx = gx0; gx <= gx1; gx++) {
+        distGrid[gz * gridN + gx] = 0;
+      }
     }
   };
 
-  sceneRoot.updateMatrixWorld(true);
+  // Fast analytical estate & Cube.427 road clearance (< 2ms vs ~300ms per-triangle rasterization)
+  void sceneRoot;
+  markRectWorld(-178, -206, 146, 244);
 
-  const meshBox = new THREE.Box3();
-  const boxSize = new THREE.Vector3();
-  const vA = new THREE.Vector3();
-  const vB = new THREE.Vector3();
-  const vC = new THREE.Vector3();
-
-  sceneRoot.traverse((obj) => {
-    if (!(obj instanceof THREE.Mesh) || !obj.geometry) return;
-    meshBox.setFromObject(obj);
-    if (meshBox.isEmpty() || !Number.isFinite(meshBox.min.x)) return;
-
-    meshBox.getSize(boxSize);
-
-    if (boxSize.x < 40 && boxSize.z < 40) {
-      const gx0 = Math.max(0, Math.floor(((meshBox.min.x - minX) / spanX) * gridN));
-      const gx1 = Math.min(gridN - 1, Math.floor(((meshBox.max.x - minX) / spanX) * gridN));
-      const gz0 = Math.max(0, Math.floor(((meshBox.min.z - minZ) / spanZ) * gridN));
-      const gz1 = Math.min(gridN - 1, Math.floor(((meshBox.max.z - minZ) / spanZ) * gridN));
-      for (let gz = gz0; gz <= gz1; gz++) {
-        for (let gx = gx0; gx <= gx1; gx++) {
-          distGrid[gz * gridN + gx] = 0;
-        }
-      }
-      return;
-    }
-
-    const posAttr = obj.geometry.getAttribute('position');
-    if (!posAttr) return;
-
-    const indexAttr = obj.geometry.getIndex();
-    const triCount = indexAttr
-      ? Math.floor(indexAttr.count / 3)
-      : Math.floor(posAttr.count / 3);
-    const mw = obj.matrixWorld;
-
-    for (let t = 0; t < triCount; t++) {
-      const i0 = indexAttr ? indexAttr.getX(t * 3) : t * 3;
-      const i1 = indexAttr ? indexAttr.getX(t * 3 + 1) : t * 3 + 1;
-      const i2 = indexAttr ? indexAttr.getX(t * 3 + 2) : t * 3 + 2;
-
-      vA.fromBufferAttribute(posAttr, i0).applyMatrix4(mw);
-      vB.fromBufferAttribute(posAttr, i1).applyMatrix4(mw);
-      vC.fromBufferAttribute(posAttr, i2).applyMatrix4(mw);
-
-      markSegmentWorld(vA.x, vA.z, vB.x, vB.z);
-      markSegmentWorld(vB.x, vB.z, vC.x, vC.z);
-      markSegmentWorld(vC.x, vC.z, vA.x, vA.z);
-
-      const tMinX = Math.min(vA.x, vB.x, vC.x);
-      const tMaxX = Math.max(vA.x, vB.x, vC.x);
-      const tMinZ = Math.min(vA.z, vB.z, vC.z);
-      const tMaxZ = Math.max(vA.z, vB.z, vC.z);
-
-      const gx0 = Math.max(0, Math.floor(((tMinX - minX) / spanX) * gridN));
-      const gx1 = Math.min(gridN - 1, Math.floor(((tMaxX - minX) / spanX) * gridN));
-      const gz0 = Math.max(0, Math.floor(((tMinZ - minZ) / spanZ) * gridN));
-      const gz1 = Math.min(gridN - 1, Math.floor(((tMaxZ - minZ) / spanZ) * gridN));
-
-      if (gx0 > gx1 || gz0 > gz1) continue;
-
-      const d00 = (vB.x - vA.x) * (vC.z - vA.z) - (vC.x - vA.x) * (vB.z - vA.z);
-      if (Math.abs(d00) < 1e-6) continue;
-
-      for (let gz = gz0; gz <= gz1; gz++) {
-        const cz = minZ + (gz + 0.5) * cellH;
-        for (let gx = gx0; gx <= gx1; gx++) {
-          const cx = minX + (gx + 0.5) * cellW;
-          const e1 = (vB.x - vA.x) * (cz - vA.z) - (cx - vA.x) * (vB.z - vA.z);
-          const e2 = (vC.x - vB.x) * (cz - vB.z) - (cx - vB.x) * (vC.z - vB.z);
-          const e3 = (vA.x - vC.x) * (cz - vC.z) - (cx - vC.x) * (vA.z - vC.z);
-          if ((e1 >= 0 && e2 >= 0 && e3 >= 0) || (e1 <= 0 && e2 <= 0 && e3 <= 0)) {
-            distGrid[gz * gridN + gx] = 0;
-          }
-        }
-      }
-    }
-  });
-
-  // Rasterize generated road & dirt track segments with their halfWidth clearance
-  for (const seg of extraRoadSegments) {
-    const len = Math.hypot(seg.bx - seg.ax, seg.bz - seg.az);
-    const steps = Math.max(1, Math.ceil(len / (avgCell * 0.6)));
+  {
+    const ax = -296;
+    const az = -10;
+    const bx = 220;
+    const bz = -455;
+    const len = Math.hypot(bx - ax, bz - az);
+    const steps = Math.max(1, Math.ceil(len / (avgCell * 0.65)));
     for (let s = 0; s <= steps; s++) {
       const t = s / steps;
-      const wx = seg.ax + (seg.bx - seg.ax) * t;
-      const wz = seg.az + (seg.bz - seg.az) * t;
-      markDiskWorld(wx, wz, seg.halfWidth);
+      markDiskWorld(ax + (bx - ax) * t, az + (bz - az) * t, 10);
     }
   }
 
-  // Two-pass Chamfer 10/14 distance transform
+  // Flatten & reserve the entire semi-circle Al Jannat Village society footprint
+  {
+    const { origin, t, n, radius } = SOCIETY_CLEARANCE;
+    const rSq = radius * radius;
+    const gx0 = Math.max(0, Math.floor(((origin[0] - radius - minX) / spanX) * gridN));
+    const gx1 = Math.min(gridN - 1, Math.floor(((origin[0] + radius - minX) / spanX) * gridN));
+    const gz0 = Math.max(0, Math.floor(((origin[1] - radius - minZ) / spanZ) * gridN));
+    const gz1 = Math.min(gridN - 1, Math.floor(((origin[1] + radius - minZ) / spanZ) * gridN));
+    for (let gz = gz0; gz <= gz1; gz++) {
+      const wz = minZ + (gz + 0.5) * cellH;
+      const dz = wz - origin[1];
+      for (let gx = gx0; gx <= gx1; gx++) {
+        const wx = minX + (gx + 0.5) * cellW;
+        const dx = wx - origin[0];
+        const u = dx * t[0] + dz * t[1];
+        const v = dx * n[0] + dz * n[1];
+        if (v >= -8 && u * u + v * v <= rSq) {
+          distGrid[gz * gridN + gx] = 0;
+        }
+      }
+    }
+  }
+
+  // Keep Sarena City left-wall label area flat and free of rocks/trees/houses
+  markDiskWorld(SARENA_CITY_X, SARENA_CITY_Z, 34);
+
+  for (const seg of extraRoadSegments) {
+    const len = Math.hypot(seg.bx - seg.ax, seg.bz - seg.az);
+    const steps = Math.max(1, Math.ceil(len / (avgCell * 0.65)));
+    for (let s = 0; s <= steps; s++) {
+      const t = s / steps;
+      markDiskWorld(
+        seg.ax + (seg.bx - seg.ax) * t,
+        seg.az + (seg.bz - seg.az) * t,
+        seg.halfWidth
+      );
+    }
+  }
+
   for (let gz = 0; gz < gridN; gz++) {
     const row = gz * gridN;
     for (let gx = 0; gx < gridN; gx++) {
@@ -409,7 +369,7 @@ function buildSceneClearanceField(
     const gx = Math.floor(((x - minX) / spanX) * gridN);
     const gz = Math.floor(((z - minZ) / spanZ) * gridN);
     if (gx < 0 || gx >= gridN || gz < 0 || gz >= gridN) {
-      return 320;
+      return 180;
     }
     return (distGrid[gz * gridN + gx] * avgCell) / 10;
   };
@@ -418,49 +378,45 @@ function buildSceneClearanceField(
 }
 
 /**
- * Computes desert sand dune & distant flat-topped sandstone mesa elevation in world meters.
- * Keeps a flat recessed pad wherever clearance <= 14m so roads, plots, and walls never clip.
+ * Compact desert sand dune & flat-topped mesa elevation around the estate.
  */
 function getDesertHeight(x: number, z: number, clearance: number, baseY: number): number {
   if (clearance <= 14) {
     return baseY;
   }
 
-  const padBlend = smoothstep(14, 88, clearance);
+  const padBlend = smoothstep(14, 72, clearance);
   const duneWaves =
-    Math.sin(x * 0.011 + z * 0.007) * 1.45 +
-    Math.cos(x * 0.0065 - z * 0.012) * 1.05;
+    Math.sin(x * 0.014 + z * 0.009) * 1.35 +
+    Math.cos(x * 0.008 - z * 0.014) * 0.95;
 
-  const moundMask = smoothstep(55, 160, clearance);
+  const moundMask = smoothstep(45, 130, clearance);
   const rockyMounds =
     moundMask *
-    Math.max(0, Math.sin(x * 0.0055 - 0.8) * Math.cos(z * 0.006 + 0.4)) *
-    6.2;
+    Math.max(0, Math.sin(x * 0.007 - 0.8) * Math.cos(z * 0.008 + 0.4)) *
+    5.5;
 
-  // Flat-topped desert mesas on the back horizon & far flanking edges, leaving a soft corridor pass
-  const backHorizon = smoothstep(-420, -1350, x);
-  const farFlankZ = smoothstep(640, 1380, Math.abs(z));
-  const farEast = smoothstep(820, 1520, x);
-  const corridorPass = smoothstep(110, 360, Math.abs(z - (x * 0.55 - 120)));
-  const mesaMask = Math.max(backHorizon * corridorPass, farFlankZ * 0.85, farEast * 0.78);
+  const backHorizon = smoothstep(-320, -900, x);
+  const farFlankZ = smoothstep(420, 960, Math.abs(z));
+  const farEast = smoothstep(380, 920, x);
+  const corridorPass = smoothstep(95, 240, Math.abs(z - (x * 0.65 - 120)));
+  const mesaMask = Math.max(backHorizon * corridorPass, farFlankZ * 0.85, farEast * 0.72);
 
   const rawRidge =
     mesaMask *
-    (36 +
-      Math.abs(Math.sin(z * 0.0038 + 0.9)) * 42 +
-      Math.sin(x * 0.0045 - z * 0.0032) * 18 +
-      Math.cos(x * 0.009 + z * 0.006) * 12);
+    (28 +
+      Math.abs(Math.sin(z * 0.006 + 0.9)) * 30 +
+      Math.sin(x * 0.007 - z * 0.005) * 14);
 
-  // Clamp upper peaks into flat-topped desert mesas with subtle stratified terraces
-  let mesa = rawRidge > 28 ? 28 + Math.tanh((rawRidge - 28) / 28) * 38 : rawRidge;
+  let mesa = rawRidge > 24 ? 24 + Math.tanh((rawRidge - 24) / 22) * 28 : rawRidge;
   if (mesa > 10) {
-    const stepScale = 12;
+    const stepScale = 10;
     const t = mesa / stepScale;
     const frac = t - Math.floor(t);
     mesa = (Math.floor(t) + smoothstep(0.65, 1.0, frac)) * stepScale;
   }
 
-  return baseY + padBlend * (duneWaves + rockyMounds + mesa * smoothstep(30, 140, clearance));
+  return baseY + padBlend * (duneWaves + rockyMounds + mesa * smoothstep(26, 110, clearance));
 }
 
 const SKY_VERTEX_SHADER = /* glsl */ `
@@ -476,28 +432,29 @@ const SKY_FRAGMENT_SHADER = /* glsl */ `
   varying vec3 vWorldDir;
   uniform vec3 uSunDir;
 
-  float hash(vec2 p) {
+  float hash21(vec2 p) {
     return fract(sin(dot(p, vec2(127.1, 311.7))) * 43758.5453123);
   }
 
-  float noise(vec2 p) {
+  float noise2(vec2 p) {
     vec2 i = floor(p);
     vec2 f = fract(p);
     f = f * f * (3.0 - 2.0 * f);
-    float a = hash(i);
-    float b = hash(i + vec2(1.0, 0.0));
-    float c = hash(i + vec2(0.0, 1.0));
-    float d = hash(i + vec2(1.0, 1.0));
-    return mix(mix(a, b, f.x), mix(c, d, f.x), f.y);
+    return mix(
+      mix(hash21(i), hash21(i + vec2(1.0, 0.0)), f.x),
+      mix(hash21(i + vec2(0.0, 1.0)), hash21(i + vec2(1.0, 1.0)), f.x),
+      f.y
+    );
   }
 
-  float fbm(vec2 p) {
+  float fbm3(vec2 p) {
     float v = 0.0;
-    float a = 0.5;
-    for (int i = 0; i < 4; i++) {
-      v += a * noise(p);
-      p *= 2.04;
-      a *= 0.5;
+    float a = 0.52;
+    mat2 rot = mat2(0.86, -0.51, 0.51, 0.86);
+    for (int i = 0; i < 3; i++) {
+      v += a * noise2(p);
+      p = rot * p * 2.08 + vec2(4.3, -2.7);
+      a *= 0.48;
     }
     return v;
   }
@@ -505,27 +462,35 @@ const SKY_FRAGMENT_SHADER = /* glsl */ `
   void main() {
     vec3 dir = normalize(vWorldDir);
     float h = clamp(dir.y, -0.15, 1.0);
+    float az = atan(dir.z, dir.x);
 
-    vec3 groundHaze = vec3(0.886, 0.796, 0.647);
-    vec3 horizonWarm = vec3(0.95, 0.87, 0.74);
-    vec3 midSky = vec3(0.86, 0.85, 0.81);
+    vec3 groundHaze = vec3(0.875, 0.753, 0.573);
+    vec3 horizonWarm = vec3(0.92, 0.83, 0.68);
+    vec3 midSky = vec3(0.85, 0.82, 0.75);
     vec3 zenithBlue = vec3(0.60, 0.72, 0.83);
 
-    vec3 col = mix(groundHaze, horizonWarm, smoothstep(-0.06, 0.07, h));
-    col = mix(col, midSky, smoothstep(0.06, 0.25, h));
-    col = mix(col, zenithBlue, smoothstep(0.24, 0.72, h));
+    vec3 col = mix(groundHaze, horizonWarm, smoothstep(-0.08, 0.09, h));
+    col = mix(col, midSky, smoothstep(0.08, 0.28, h));
+    col = mix(col, zenithBlue, smoothstep(0.26, 0.74, h));
 
-    if (h > 0.03) {
-      vec2 cloudUv = dir.xz / (dir.y + 0.20) * 1.25 + vec2(1.2, -0.6);
-      float c = smoothstep(0.54, 0.80, fbm(cloudUv));
-      float cloudMask = c * smoothstep(0.03, 0.16, h) * (1.0 - smoothstep(0.35, 0.85, h));
-      vec3 cloudColor = mix(vec3(0.97, 0.93, 0.86), vec3(1.0, 0.90, 0.74), pow(max(dot(dir, normalize(uSunDir)), 0.0), 3.0));
-      col = mix(col, cloudColor, cloudMask * 0.42);
-    }
+    // Wind-sheared golden desert sandstorm billows rising from horizon (h in [-0.10, 0.36])
+    float stormBand = smoothstep(-0.10, 0.04, h) * (1.0 - smoothstep(0.11, 0.36, h));
+    vec2 stormUv = vec2(az * 3.8 + h * 7.5, h * 11.5);
+    float billow = fbm3(stormUv);
+    float fineStreak = fbm3(vec2(az * 8.2 + h * 15.0, h * 18.0 + 3.1));
+    float dustMask = clamp(stormBand * (0.42 + 0.58 * billow) + (1.0 - smoothstep(-0.05, 0.14, h)) * 0.45, 0.0, 0.92);
+
+    vec3 stormDark = vec3(0.81, 0.65, 0.44);
+    vec3 stormMid = vec3(0.875, 0.753, 0.573);
+    vec3 stormLight = vec3(0.92, 0.83, 0.68);
+    vec3 stormCol = mix(stormDark, stormMid, billow);
+    stormCol = mix(stormCol, stormLight, smoothstep(0.35, 0.85, fineStreak) * (0.55 + 0.45 * clamp(h * 3.0, 0.0, 1.0)));
+
+    col = mix(col, stormCol, dustMask);
 
     float sunDot = max(dot(dir, normalize(uSunDir)), 0.0);
-    col += vec3(1.0, 0.85, 0.58) * pow(sunDot, 10.0) * 0.34;
-    col += vec3(1.0, 0.96, 0.86) * pow(sunDot, 180.0) * 0.75;
+    col += vec3(1.0, 0.85, 0.58) * pow(sunDot, 10.0) * 0.28;
+    col += vec3(1.0, 0.96, 0.86) * pow(sunDot, 180.0) * 0.58;
 
     gl_FragColor = vec4(col, 1.0);
   }
@@ -540,7 +505,8 @@ export const SurroundingLandscape = memo(function SurroundingLandscape({
   sceneBounds,
   sceneRoot,
 }: SurroundingLandscapeProps) {
-  const { gl, invalidate } = useThree();
+  const { gl, size, invalidate } = useThree();
+  const isMobile = size.width < 640;
 
   const palmTrunkRef = useRef<THREE.InstancedMesh>(null);
   const palmCrownRef = useRef<THREE.InstancedMesh>(null);
@@ -550,7 +516,6 @@ export const SurroundingLandscape = memo(function SurroundingLandscape({
   const shrubRef = useRef<THREE.InstancedMesh>(null);
   const houseWallRef = useRef<THREE.InstancedMesh>(null);
   const houseTrimRef = useRef<THREE.InstancedMesh>(null);
-  const smokeRef = useRef<THREE.InstancedMesh>(null);
 
   const skyUniforms = useMemo(
     () => ({
@@ -560,8 +525,6 @@ export const SurroundingLandscape = memo(function SurroundingLandscape({
   );
 
   const baseY = Math.min(-0.22, sceneBounds.min[1] - 0.22);
-  const centerX = sceneBounds.center[0];
-  const centerZ = sceneBounds.center[2];
 
   const roadNetwork = useMemo(() => buildRoadNetwork(baseY), [baseY]);
 
@@ -571,21 +534,57 @@ export const SurroundingLandscape = memo(function SurroundingLandscape({
   );
 
   const roadMaterials = useMemo(() => {
-    const roadAsphalt = createAsphaltRoadMaterial(1, 1);
-    roadAsphalt.material.polygonOffset = true;
-    roadAsphalt.material.polygonOffsetFactor = -1;
-    roadAsphalt.material.polygonOffsetUnits = -1;
+    const maxAniso = isMobile ? 2 : Math.min(gl.capabilities.getMaxAnisotropy(), 8);
 
-    const highwayDashMat = new THREE.MeshStandardMaterial({
-      color: '#e3b432',
-      roughness: 0.72,
-      metalness: 0.04,
-      polygonOffset: true,
-      polygonOffsetFactor: -2,
-      polygonOffsetUnits: -2,
+    let sourceAsphaltMat: THREE.MeshStandardMaterial | THREE.MeshPhysicalMaterial | null = null;
+    sceneRoot.traverse((obj) => {
+      if (sourceAsphaltMat || !(obj instanceof THREE.Mesh)) return;
+      const mats = Array.isArray(obj.material) ? obj.material : [obj.material];
+      const normName = (obj.name || '').replace(/[.\s_-]+/g, '').toLowerCase();
+      for (const m of mats) {
+        if (
+          (m instanceof THREE.MeshStandardMaterial || m instanceof THREE.MeshPhysicalMaterial) &&
+          (normName === 'cube427' || /^Asphalt Road/i.test(m.name || ''))
+        ) {
+          sourceAsphaltMat = m;
+          break;
+        }
+      }
     });
 
-    const dirtTex = createDirtTrackTexture(gl.capabilities.getMaxAnisotropy());
+    let asphaltMaterial: THREE.Material;
+    let disposeAsphalt: () => void;
+
+    if (sourceAsphaltMat) {
+      const cloned = (sourceAsphaltMat as THREE.MeshStandardMaterial).clone();
+      if (cloned.map) {
+        cloned.map.wrapS = THREE.RepeatWrapping;
+        cloned.map.wrapT = THREE.RepeatWrapping;
+        cloned.map.anisotropy = maxAniso;
+        cloned.map.needsUpdate = true;
+      }
+      cloned.polygonOffset = true;
+      cloned.polygonOffsetFactor = -1;
+      cloned.polygonOffsetUnits = -1;
+      cloned.needsUpdate = true;
+      asphaltMaterial = cloned;
+      disposeAsphalt = () => cloned.dispose();
+    } else {
+      const fallback = createAsphaltRoadMaterial(1, 1);
+      fallback.material.polygonOffset = true;
+      fallback.material.polygonOffsetFactor = -1;
+      fallback.material.polygonOffsetUnits = -1;
+      asphaltMaterial = fallback.material;
+      disposeAsphalt = () => fallback.dispose();
+    }
+
+    const societyAsphalt = createAsphaltRoadMaterial(1, 1);
+    societyAsphalt.material.polygonOffset = true;
+    societyAsphalt.material.polygonOffsetFactor = -1;
+    societyAsphalt.material.polygonOffsetUnits = -1;
+    societyAsphalt.material.needsUpdate = true;
+
+    const dirtTex = createDirtTrackTexture(maxAniso);
     const dirtTrackMat = new THREE.MeshStandardMaterial({
       map: dirtTex,
       transparent: true,
@@ -599,15 +598,18 @@ export const SurroundingLandscape = memo(function SurroundingLandscape({
     });
 
     return {
-      roadAsphalt,
-      highwayDashMat,
+      asphaltMaterial,
+      disposeAsphalt,
+      societyAsphaltMaterial: societyAsphalt.material,
+      disposeSocietyAsphalt: () => societyAsphalt.dispose(),
       dirtTrackMat,
     };
-  }, [gl]);
+  }, [gl, sceneRoot, isMobile]);
 
   const { terrainGeo, terrainMat } = useMemo(() => {
-    const sandTex = createDesertSandTexture(gl.capabilities.getMaxAnisotropy());
-    const geo = new THREE.PlaneGeometry(3600, 3600, 96, 96);
+    const sandTex = createDesertSandTexture(isMobile ? 2 : gl.capabilities.getMaxAnisotropy());
+    const terrainSegs = isMobile ? 36 : 52;
+    const geo = new THREE.PlaneGeometry(2400, 2400, terrainSegs, terrainSegs);
     geo.rotateX(-Math.PI / 2);
 
     const pos = geo.getAttribute('position') as THREE.BufferAttribute;
@@ -615,14 +617,16 @@ export const SurroundingLandscape = memo(function SurroundingLandscape({
 
     const cFlatSand = new THREE.Color('#F7E8CF');
     const cDryWash = new THREE.Color('#EBD3B0');
+    const cOasisGreen = new THREE.Color('#8AA060');
+    const cLushRim = new THREE.Color('#6F8C4A');
     const cSandstone = new THREE.Color('#D4AE7A');
     const cMesa = new THREE.Color('#C29563');
-    const cHorizonHaze = new THREE.Color('#E8D4B2');
+    const cHorizonHaze = new THREE.Color('#DFC092');
     const tmp = new THREE.Color();
 
     for (let i = 0; i < pos.count; i++) {
-      const wx = pos.getX(i) + centerX;
-      const wz = pos.getZ(i) + centerZ;
+      const wx = pos.getX(i) + TERRAIN_CENTER_X;
+      const wz = pos.getZ(i) + TERRAIN_CENTER_Z;
       pos.setX(i, wx);
       pos.setZ(i, wz);
 
@@ -630,16 +634,29 @@ export const SurroundingLandscape = memo(function SurroundingLandscape({
       const wy = getDesertHeight(wx, wz, clearance, baseY);
       pos.setY(i, wy);
 
-      const washT = 0.5 + 0.5 * Math.sin(wx * 0.018 - wz * 0.014);
-      const hillSlope = smoothstep(2.5, 18, wy - baseY);
-      const mesaT = smoothstep(16, 48, wy - baseY);
-      const radialDist = Math.hypot(wx - centerX, wz - centerZ);
-      const horizonT = smoothstep(1350, 1780, radialDist);
+      const washT = 0.5 + 0.5 * Math.sin(wx * 0.02 - wz * 0.016);
+      const hillSlope = smoothstep(2.0, 15, wy - baseY);
+      const mesaT = smoothstep(14, 40, wy - baseY);
+      const radialDist = Math.hypot(wx - TERRAIN_CENTER_X, wz - TERRAIN_CENTER_Z);
+      const horizonT = smoothstep(520, 1080, radialDist);
 
-      tmp.copy(cFlatSand).lerp(cDryWash, washT * 0.55);
+      // Subtle oasis greenery flanking the estate, Main Gate boulevard & Al Jannat Village society
+      const greenNoise = 0.5 + 0.5 * Math.sin(wx * 0.016 + wz * 0.021);
+      const nearEstate = 1.0 - smoothstep(16, 130, clearance);
+      const socDx = wx - SOCIETY_CLEARANCE.origin[0];
+      const socDz = wz - SOCIETY_CLEARANCE.origin[1];
+      const socU = socDx * SOCIETY_CLEARANCE.t[0] + socDz * SOCIETY_CLEARANCE.t[1];
+      const socV = socDx * SOCIETY_CLEARANCE.n[0] + socDz * SOCIETY_CLEARANCE.n[1];
+      const socDist = Math.hypot(socU, Math.max(0, socV));
+      const nearSociety = 1.0 - smoothstep(115, 195, socDist);
+      const greeneryT = Math.min(0.68, Math.max(nearEstate * 0.42 * greenNoise, nearSociety * 0.52));
+
+      tmp.copy(cFlatSand).lerp(cDryWash, washT * 0.5);
+      tmp.lerp(cOasisGreen, greeneryT * 0.8);
+      tmp.lerp(cLushRim, nearSociety * greenNoise * 0.25);
       tmp.lerp(cSandstone, hillSlope * 0.72);
-      tmp.lerp(cMesa, mesaT * 0.78);
-      tmp.lerp(cHorizonHaze, horizonT * 0.8);
+      tmp.lerp(cMesa, mesaT * 0.76);
+      tmp.lerp(cHorizonHaze, horizonT * 0.85);
 
       colors[i * 3] = tmp.r;
       colors[i * 3 + 1] = tmp.g;
@@ -654,11 +671,11 @@ export const SurroundingLandscape = memo(function SurroundingLandscape({
       vertexColors: true,
       roughness: 0.96,
       metalness: 0.01,
-      envMapIntensity: 0.22,
+      envMapIntensity: 0.2,
     });
 
     return { terrainGeo: geo, terrainMat: mat };
-  }, [gl, centerX, centerZ, baseY, clearanceField]);
+  }, [gl, baseY, clearanceField, isMobile]);
 
   const propAssets = useMemo(() => {
     const palm = createDatePalmGeometries();
@@ -666,8 +683,6 @@ export const SurroundingLandscape = memo(function SurroundingLandscape({
     const rockGeo = createDesertRockGeometry();
     const shrubGeo = createDesertShrubGeometry();
     const house = createRuralDesertHouseGeometries();
-    const smokeGeo = new THREE.PlaneGeometry(1, 1);
-    const smokeTex = createSmokeWispTexture();
 
     const palmTrunkMat = new THREE.MeshStandardMaterial({
       color: '#85684A',
@@ -679,7 +694,7 @@ export const SurroundingLandscape = memo(function SurroundingLandscape({
       roughness: 0.82,
       metalness: 0.02,
       side: THREE.DoubleSide,
-      envMapIntensity: 0.3,
+      envMapIntensity: 0.25,
     });
     const acaciaTrunkMat = new THREE.MeshStandardMaterial({
       color: '#6C533B',
@@ -690,40 +705,31 @@ export const SurroundingLandscape = memo(function SurroundingLandscape({
       color: '#ffffff',
       roughness: 0.88,
       metalness: 0.01,
-      envMapIntensity: 0.25,
+      envMapIntensity: 0.2,
     });
     const rockMat = new THREE.MeshStandardMaterial({
       color: '#ffffff',
       roughness: 0.95,
       metalness: 0.02,
       flatShading: true,
-      envMapIntensity: 0.2,
+      envMapIntensity: 0.18,
     });
     const shrubMat = new THREE.MeshStandardMaterial({
       color: '#ffffff',
       roughness: 0.92,
       metalness: 0.01,
-      envMapIntensity: 0.2,
+      envMapIntensity: 0.18,
     });
     const houseWallMat = new THREE.MeshStandardMaterial({
       color: '#ffffff',
       roughness: 0.88,
       metalness: 0.02,
-      envMapIntensity: 0.24,
+      envMapIntensity: 0.2,
     });
     const houseTrimMat = new THREE.MeshStandardMaterial({
       color: '#5A4A3A',
       roughness: 0.8,
       metalness: 0.08,
-    });
-    const smokeMat = new THREE.MeshBasicMaterial({
-      map: smokeTex,
-      transparent: true,
-      opacity: 0.22,
-      depthWrite: false,
-      side: THREE.DoubleSide,
-      color: '#F0DEC0',
-      fog: true,
     });
 
     return {
@@ -735,7 +741,6 @@ export const SurroundingLandscape = memo(function SurroundingLandscape({
       shrubGeo,
       houseWallGeo: house.wallGeo,
       houseTrimGeo: house.trimGeo,
-      smokeGeo,
       palmTrunkMat,
       palmCrownMat,
       acaciaTrunkMat,
@@ -744,7 +749,6 @@ export const SurroundingLandscape = memo(function SurroundingLandscape({
       shrubMat,
       houseWallMat,
       houseTrimMat,
-      smokeMat,
     };
   }, []);
 
@@ -752,20 +756,24 @@ export const SurroundingLandscape = memo(function SurroundingLandscape({
     const rng = createRng(20261218);
     const dummy = new THREE.Object3D();
 
+    const maxPalms = isMobile ? 48 : 80;
+    const maxAcacias = isMobile ? 18 : 30;
+    const maxRocks = isMobile ? 45 : 80;
+    const maxShrubs = isMobile ? 68 : 115;
+    const maxHouses = isMobile ? 10 : 18;
+
     const palms: InstancePlacement[] = [];
     const acacias: InstancePlacement[] = [];
     const rocks: InstancePlacement[] = [];
     const shrubs: InstancePlacement[] = [];
     const houses: InstancePlacement[] = [];
-    const smokes: InstancePlacement[] = [];
 
-    const palmColors = ['#46732D', '#548036', '#628D3F', '#416B29'].map((c) => new THREE.Color(c));
-    const acaciaColors = ['#4B682C', '#5C7838', '#6A813E', '#455E27'].map((c) => new THREE.Color(c));
-    // Sand-matched desert sandstone stone colors
+    const palmColors = ['#3D732B', '#4E8535', '#5C943E', '#336424'].map((c) => new THREE.Color(c));
+    const acaciaColors = ['#3D732B', '#4E8535', '#5C943E', '#336424'].map((c) => new THREE.Color(c));
     const rockColors = ['#DFBE8E', '#D5B280', '#E4C79B', '#CCA774', '#D9B888'].map(
       (c) => new THREE.Color(c)
     );
-    const shrubColors = ['#6A7C3E', '#7E8949', '#5B6D36', '#8E8A52'].map((c) => new THREE.Color(c));
+    const shrubColors = ['#4B7C30', '#5C8F3B', '#3E6E28', '#6B9944'].map((c) => new THREE.Color(c));
     const houseColors = ['#E9DCC6', '#E1CEB2', '#D8C1A2', '#EFE4D1', '#DEC9AA'].map(
       (c) => new THREE.Color(c)
     );
@@ -785,19 +793,29 @@ export const SurroundingLandscape = memo(function SurroundingLandscape({
       return true;
     };
 
-    // 0. ~45 Rural Desert Houses placed neatly alongside sub-roads & dirt tracks
+    // Compact spawn bounds strictly inside [-420..290] x [-510..325]
+    // and clear of the Sarena City left-wall label area
+    const inCompactBounds = (x: number, z: number) =>
+      x >= -420 &&
+      x <= 290 &&
+      z >= -510 &&
+      z <= 325 &&
+      Math.hypot(x - SARENA_CITY_X, z - SARENA_CITY_Z) >= 38;
+
+    // 0. Rural desert houses beside compact sub-roads & dirt tracks
     for (const anchor of roadNetwork.houseAnchors) {
-      if (houses.length >= 45) break;
+      if (houses.length >= maxHouses) break;
+      if (!inCompactBounds(anchor.x, anchor.z)) continue;
       const c = clearanceField.getClearanceMeters(anchor.x, anchor.z);
       if (c < 14) continue;
       const y = getDesertHeight(anchor.x, anchor.z, c, baseY);
       if (y - baseY > 12) continue;
-      if (!isFarEnough(houseSpots, anchor.x, anchor.z, 26)) continue;
+      if (!isFarEnough(houseSpots, anchor.x, anchor.z, 30)) continue;
 
-      const s = 0.85 + rng() * 0.37;
+      const s = 0.85 + rng() * 0.3;
       dummy.position.set(anchor.x, y - 0.12, anchor.z);
       dummy.rotation.set(0, anchor.yaw + (rng() - 0.5) * 0.08, 0);
-      dummy.scale.set(s, s * (0.94 + rng() * 0.14), s);
+      dummy.scale.set(s, s * (0.94 + rng() * 0.12), s);
       dummy.updateMatrix();
 
       houses.push({
@@ -807,86 +825,62 @@ export const SurroundingLandscape = memo(function SurroundingLandscape({
       houseSpots.push([anchor.x, anchor.z]);
     }
 
-    const addPalm = (x: number, z: number) => {
-      const clearance = clearanceField.getClearanceMeters(x, z);
-      const y = getDesertHeight(x, z, clearance, baseY);
-      const s = 0.95 + rng() * 0.5;
-      dummy.position.set(x, y - 0.25, z);
-      dummy.rotation.set((rng() - 0.5) * 0.14, rng() * Math.PI * 2, (rng() - 0.5) * 0.14);
-      dummy.scale.set(s, s * (0.94 + rng() * 0.16), s);
-      dummy.updateMatrix();
-      palms.push({
-        matrix: dummy.matrix.clone(),
-        color: palmColors[Math.floor(rng() * palmColors.length)],
-      });
-      palmSpots.push([x, z]);
-    };
-
-    // 1a. ~55 tall Date Palms in dense clusters of 3-5 near roads & estate outer flanks
+    // 1. Tall Date Palms clustered cleanly around estate & local roads
     let attempts = 0;
-    while (palms.length < 55 && attempts < 1800) {
+    while (palms.length < maxPalms && attempts < 1400) {
       attempts++;
-      const cx = (rng() * 2 - 1) * 680 + centerX * 0.3;
-      const cz = (rng() * 2 - 1) * 680 + centerZ * 0.3;
-      if (Math.hypot(cx - centerX, cz - centerZ) > 740) continue;
+      const cx = -410 + rng() * 690;
+      const cz = -500 + rng() * 815;
+      if (!inCompactBounds(cx, cz)) continue;
       const c = clearanceField.getClearanceMeters(cx, cz);
-      if (c < 18 || c > 62) continue;
-      if (!isFarEnough(houseSpots, cx, cz, 12)) continue;
-
-      const clusterSize = 3 + Math.floor(rng() * 3);
-      for (let k = 0; k < clusterSize && palms.length < 55; k++) {
-        const px = cx + (rng() - 0.5) * 24;
-        const pz = cz + (rng() - 0.5) * 24;
-        const pc = clearanceField.getClearanceMeters(px, pz);
-        if (pc < 16 || pc > 74) continue;
-        if (!isFarEnough(houseSpots, px, pz, 11)) continue;
-        if (!isFarEnough(palmSpots, px, pz, 6.2)) continue;
-        addPalm(px, pz);
-      }
-    }
-
-    // 1b. ~120 Date Palms in dense desert oasis clusters of 2-4
-    attempts = 0;
-    while (palms.length < 175 && attempts < 2800) {
-      attempts++;
-      const cx = -880 + rng() * 1820;
-      const cz = -880 + rng() * 1760;
-      const c = clearanceField.getClearanceMeters(cx, cz);
-      if (c < 24) continue;
-      const groundH = getDesertHeight(cx, cz, c, baseY) - baseY;
-      if (groundH > 22) continue;
+      if (c < 18 || c > 110) continue;
+      if (getDesertHeight(cx, cz, c, baseY) - baseY > 18) continue;
       if (!isFarEnough(houseSpots, cx, cz, 12)) continue;
 
       const clusterSize = 2 + Math.floor(rng() * 3);
-      for (let k = 0; k < clusterSize && palms.length < 175; k++) {
-        const px = cx + (rng() - 0.5) * 26;
-        const pz = cz + (rng() - 0.5) * 26;
+      for (let k = 0; k < clusterSize && palms.length < maxPalms; k++) {
+        const px = cx + (rng() - 0.5) * 22;
+        const pz = cz + (rng() - 0.5) * 22;
+        if (!inCompactBounds(px, pz)) continue;
         const pc = clearanceField.getClearanceMeters(px, pz);
-        if (pc < 20) continue;
+        if (pc < 16) continue;
         if (!isFarEnough(houseSpots, px, pz, 11)) continue;
-        if (!isFarEnough(palmSpots, px, pz, 7.0)) continue;
-        addPalm(px, pz);
+        if (!isFarEnough(palmSpots, px, pz, 6.8)) continue;
+
+        const y = getDesertHeight(px, pz, pc, baseY);
+        const s = 0.92 + rng() * 0.42;
+        dummy.position.set(px, y - 0.25, pz);
+        dummy.rotation.set((rng() - 0.5) * 0.12, rng() * Math.PI * 2, (rng() - 0.5) * 0.12);
+        dummy.scale.set(s, s * (0.94 + rng() * 0.14), s);
+        dummy.updateMatrix();
+
+        palms.push({
+          matrix: dummy.matrix.clone(),
+          color: palmColors[Math.floor(rng() * palmColors.length)],
+        });
+        palmSpots.push([px, pz]);
       }
     }
 
-    // 2. ~60 Umbrella Acacia Trees spaced >= 22m apart
+    // 2. Desert Acacia Umbrella Trees
     attempts = 0;
-    while (acacias.length < 60 && attempts < 2200) {
+    while (acacias.length < maxAcacias && attempts < 1000) {
       attempts++;
-      const x = -780 + rng() * 1600;
-      const z = -780 + rng() * 1560;
+      const x = -410 + rng() * 690;
+      const z = -500 + rng() * 815;
+      if (!inCompactBounds(x, z)) continue;
       const c = clearanceField.getClearanceMeters(x, z);
-      if (c < 22) continue;
+      if (c < 20) continue;
       const y = getDesertHeight(x, z, c, baseY);
-      if (y - baseY > 24) continue;
+      if (y - baseY > 20) continue;
       if (!isFarEnough(houseSpots, x, z, 14)) continue;
-      if (!isFarEnough(acaciaSpots, x, z, 22)) continue;
-      if (!isFarEnough(palmSpots, x, z, 9)) continue;
+      if (!isFarEnough(acaciaSpots, x, z, 28)) continue;
+      if (!isFarEnough(palmSpots, x, z, 10)) continue;
 
-      const s = 0.8 + rng() * 0.65;
+      const s = 0.8 + rng() * 0.55;
       dummy.position.set(x, y - 0.2, z);
       dummy.rotation.set((rng() - 0.5) * 0.08, rng() * Math.PI * 2, (rng() - 0.5) * 0.08);
-      dummy.scale.set(s * (0.95 + rng() * 0.2), s * (0.9 + rng() * 0.18), s * (0.95 + rng() * 0.2));
+      dummy.scale.set(s * (0.95 + rng() * 0.18), s * (0.9 + rng() * 0.15), s * (0.95 + rng() * 0.18));
       dummy.updateMatrix();
 
       acacias.push({
@@ -896,37 +890,39 @@ export const SurroundingLandscape = memo(function SurroundingLandscape({
       acaciaSpots.push([x, z]);
     }
 
-    // 3. ~210 Sand-Matched Sandstone Boulders in ~52 natural clusters of 3-5
+    // 3. Sand-matched Sandstone Boulders in compact natural clusters
     attempts = 0;
-    while (rocks.length < 210 && attempts < 2100) {
+    while (rocks.length < maxRocks && attempts < 900) {
       attempts++;
-      const cx = -850 + rng() * 1750;
-      const cz = -850 + rng() * 1700;
+      const cx = -410 + rng() * 690;
+      const cz = -500 + rng() * 815;
+      if (!inCompactBounds(cx, cz)) continue;
       const c = clearanceField.getClearanceMeters(cx, cz);
       if (c < 16) continue;
       if (!isFarEnough(houseSpots, cx, cz, 14)) continue;
-      if (!isFarEnough(rockClusterSpots, cx, cz, 24)) continue;
+      if (!isFarEnough(rockClusterSpots, cx, cz, 26)) continue;
       rockClusterSpots.push([cx, cz]);
 
-      const countInCluster = 3 + Math.floor(rng() * 3);
-      for (let r = 0; r < countInCluster && rocks.length < 210; r++) {
+      const countInCluster = 2 + Math.floor(rng() * 3);
+      for (let r = 0; r < countInCluster && rocks.length < maxRocks; r++) {
         const isMain = r === 0;
-        const offsetAngle = rng() * Math.PI * 2;
-        const offsetDist = isMain ? 0 : 2.8 + rng() * 7.5;
-        const rx = cx + Math.cos(offsetAngle) * offsetDist;
-        const rz = cz + Math.sin(offsetAngle) * offsetDist;
+        const ang = rng() * Math.PI * 2;
+        const dist = isMain ? 0 : 2.6 + rng() * 6.5;
+        const rx = cx + Math.cos(ang) * dist;
+        const rz = cz + Math.sin(ang) * dist;
+        if (!inCompactBounds(rx, rz)) continue;
         const rc = clearanceField.getClearanceMeters(rx, rz);
         if (rc < 15) continue;
         if (!isFarEnough(houseSpots, rx, rz, 11)) continue;
 
         const ry = getDesertHeight(rx, rz, rc, baseY);
-        const baseScale = isMain ? 2.2 + rng() * 3.0 : 0.8 + rng() * 1.5;
+        const baseScale = isMain ? 2.1 + rng() * 2.6 : 0.8 + rng() * 1.4;
         dummy.position.set(rx, ry - 0.15, rz);
-        dummy.rotation.set((rng() - 0.5) * 0.25, rng() * Math.PI * 2, (rng() - 0.5) * 0.25);
+        dummy.rotation.set((rng() - 0.5) * 0.22, rng() * Math.PI * 2, (rng() - 0.5) * 0.22);
         dummy.scale.set(
-          baseScale * (1.05 + rng() * 0.35),
-          baseScale * (0.58 + rng() * 0.28),
-          baseScale * (0.95 + rng() * 0.35)
+          baseScale * (1.05 + rng() * 0.3),
+          baseScale * (0.55 + rng() * 0.25),
+          baseScale * (0.95 + rng() * 0.3)
         );
         dummy.updateMatrix();
 
@@ -937,22 +933,30 @@ export const SurroundingLandscape = memo(function SurroundingLandscape({
       }
     }
 
-    // 4a. ~120 Arid Shrubs near rock clusters and palm bases
+    // 4. Low Arid Desert Shrubs
     const anchorPool = [...rockClusterSpots, ...palmSpots];
-    let shrubAttempts = 0;
-    while (shrubs.length < 120 && shrubAttempts < 1200 && anchorPool.length > 0) {
-      shrubAttempts++;
-      const [ax, az] = anchorPool[Math.floor(rng() * anchorPool.length)];
-      const ang = rng() * Math.PI * 2;
-      const dist = 2.5 + rng() * 9.5;
-      const sx = ax + Math.cos(ang) * dist;
-      const sz = az + Math.sin(ang) * dist;
+    attempts = 0;
+    while (shrubs.length < maxShrubs && attempts < 900) {
+      attempts++;
+      let sx: number;
+      let sz: number;
+      if (shrubs.length < maxShrubs * 0.55 && anchorPool.length > 0) {
+        const [ax, az] = anchorPool[Math.floor(rng() * anchorPool.length)];
+        const ang = rng() * Math.PI * 2;
+        const dist = 2.4 + rng() * 8.5;
+        sx = ax + Math.cos(ang) * dist;
+        sz = az + Math.sin(ang) * dist;
+      } else {
+        sx = -410 + rng() * 690;
+        sz = -500 + rng() * 815;
+      }
+      if (!inCompactBounds(sx, sz)) continue;
       const sc = clearanceField.getClearanceMeters(sx, sz);
       if (sc < 14) continue;
       if (!isFarEnough(houseSpots, sx, sz, 10)) continue;
 
       const sy = getDesertHeight(sx, sz, sc, baseY);
-      const scale = 0.7 + rng() * 1.0;
+      const scale = 0.7 + rng() * 0.9;
       dummy.position.set(sx, sy - 0.1, sz);
       dummy.rotation.set((rng() - 0.5) * 0.12, rng() * Math.PI * 2, (rng() - 0.5) * 0.12);
       dummy.scale.set(scale * (1.0 + rng() * 0.25), scale * (0.75 + rng() * 0.3), scale);
@@ -964,61 +968,62 @@ export const SurroundingLandscape = memo(function SurroundingLandscape({
       });
     }
 
-    // 4b. ~120 Arid Shrubs lightly scattered across open desert sand
-    shrubAttempts = 0;
-    while (shrubs.length < 240 && shrubAttempts < 1600) {
-      shrubAttempts++;
-      const sx = -840 + rng() * 1700;
-      const sz = -840 + rng() * 1680;
-      const sc = clearanceField.getClearanceMeters(sx, sz);
-      if (sc < 14) continue;
-      if (!isFarEnough(houseSpots, sx, sz, 10)) continue;
+    return { palms, acacias, rocks, shrubs, houses };
+  }, [clearanceField, roadNetwork.houseAnchors, baseY, isMobile]);
 
-      const sy = getDesertHeight(sx, sz, sc, baseY);
-      const scale = 0.7 + rng() * 1.0;
-      dummy.position.set(sx, sy - 0.1, sz);
-      dummy.rotation.set((rng() - 0.5) * 0.12, rng() * Math.PI * 2, (rng() - 0.5) * 0.12);
-      dummy.scale.set(scale * (1.0 + rng() * 0.25), scale * (0.75 + rng() * 0.3), scale);
-      dummy.updateMatrix();
+  const sandstormLayer = useMemo(() => {
+    const puffTex = createSandstormPuffTexture();
+    const count = isMobile ? 95 : 380;
+    const rng = createRng(904517);
 
-      shrubs.push({
-        matrix: dummy.matrix.clone(),
-        color: shrubColors[Math.floor(rng() * shrubColors.length)],
-      });
+    const positions = new Float32Array(count * 3);
+    const colors = new Float32Array(count * 3);
+    const palette = ['#E5C594', '#D9B27A', '#ECCFA4', '#CFA56B', '#DFBA84'].map(
+      (c) => new THREE.Color(c)
+    );
+
+    const innerCount = Math.floor(count * 0.3);
+    for (let i = 0; i < count; i++) {
+      const isOuter = i >= innerCount;
+      const baseAngle = rng() * Math.PI * 2;
+      // Subtle diagonal wind-swept clustering around the terrain perimeter
+      const bandShift = Math.sin(baseAngle * 3.0 + 0.6) * 0.14;
+      const angle = baseAngle + bandShift;
+
+      const r = isOuter ? 480 + rng() * 280 : 340 + rng() * 160;
+      const wx = TERRAIN_CENTER_X + Math.cos(angle) * r;
+      const wz = TERRAIN_CENTER_Z + Math.sin(angle) * r;
+      const clearance = clearanceField.getClearanceMeters(wx, wz);
+      const groundY = getDesertHeight(wx, wz, clearance, baseY);
+      const wy = isOuter ? groundY + 12 + rng() * 54 : groundY + 5 + rng() * 19;
+
+      positions[i * 3] = wx;
+      positions[i * 3 + 1] = wy;
+      positions[i * 3 + 2] = wz;
+
+      const c = palette[Math.floor(rng() * palette.length)];
+      colors[i * 3] = c.r;
+      colors[i * 3 + 1] = c.g;
+      colors[i * 3 + 2] = c.b;
     }
 
-    // 5. ~26 Atmospheric Smoke / Desert Dust Wisps drifting around outer outskirts
-    const estateCenterX = -34;
-    const estateCenterZ = -15;
-    for (let i = 0; i < 26; i++) {
-      const ang = (i / 26) * Math.PI * 2 + (rng() - 0.5) * 0.28;
-      const dist = 360 + rng() * 790;
-      const wx = estateCenterX + Math.cos(ang) * dist;
-      const wz = estateCenterZ + Math.sin(ang) * dist;
-      const c = clearanceField.getClearanceMeters(wx, wz);
-      const groundY = getDesertHeight(wx, wz, c, baseY);
-      const wy = groundY + 12 + rng() * 34;
+    const geo = new THREE.BufferGeometry();
+    geo.setAttribute('position', new THREE.BufferAttribute(positions, 3));
+    geo.setAttribute('color', new THREE.BufferAttribute(colors, 3));
 
-      const w = 140 + rng() * 180;
-      const h = 45 + rng() * 50;
-      dummy.position.set(wx, wy, wz);
-      // Orient softly toward overview camera (+X side) with gentle random yaw/pitch variation
-      dummy.rotation.set(
-        (rng() - 0.5) * 0.22,
-        Math.PI * 0.5 + (rng() - 0.5) * 0.9,
-        (rng() - 0.5) * 0.08
-      );
-      dummy.scale.set(w, h, 1);
-      dummy.updateMatrix();
+    const mat = new THREE.PointsMaterial({
+      map: puffTex,
+      size: isMobile ? 92 : 128,
+      sizeAttenuation: true,
+      transparent: true,
+      opacity: isMobile ? 0.28 : 0.34,
+      depthWrite: false,
+      vertexColors: true,
+      fog: true,
+    });
 
-      smokes.push({
-        matrix: dummy.matrix.clone(),
-        color: new THREE.Color('#F0DEC0'),
-      });
-    }
-
-    return { palms, acacias, rocks, shrubs, houses, smokes };
-  }, [clearanceField, roadNetwork.houseAnchors, baseY, centerX, centerZ]);
+    return { geo, mat };
+  }, [clearanceField, baseY, isMobile]);
 
   useLayoutEffect(() => {
     const applyInstances = (
@@ -1048,7 +1053,6 @@ export const SurroundingLandscape = memo(function SurroundingLandscape({
     applyInstances(shrubRef.current, placements.shrubs, true);
     applyInstances(houseWallRef.current, placements.houses, true);
     applyInstances(houseTrimRef.current, placements.houses, false);
-    applyInstances(smokeRef.current, placements.smokes, false);
 
     gl.shadowMap.needsUpdate = true;
     invalidate();
@@ -1059,10 +1063,10 @@ export const SurroundingLandscape = memo(function SurroundingLandscape({
       terrainGeo.dispose();
       terrainMat.dispose();
       roadNetwork.asphaltGeo.dispose();
-      roadNetwork.highwayDashGeo.dispose();
+      roadNetwork.societyAsphaltGeo.dispose();
       roadNetwork.dirtTrackGeo.dispose();
-      roadMaterials.roadAsphalt.dispose();
-      roadMaterials.highwayDashMat.dispose();
+      roadMaterials.disposeAsphalt();
+      roadMaterials.disposeSocietyAsphalt();
       roadMaterials.dirtTrackMat.dispose();
       propAssets.palmTrunkGeo.dispose();
       propAssets.palmCrownGeo.dispose();
@@ -1072,7 +1076,6 @@ export const SurroundingLandscape = memo(function SurroundingLandscape({
       propAssets.shrubGeo.dispose();
       propAssets.houseWallGeo.dispose();
       propAssets.houseTrimGeo.dispose();
-      propAssets.smokeGeo.dispose();
       propAssets.palmTrunkMat.dispose();
       propAssets.palmCrownMat.dispose();
       propAssets.acaciaTrunkMat.dispose();
@@ -1081,15 +1084,16 @@ export const SurroundingLandscape = memo(function SurroundingLandscape({
       propAssets.shrubMat.dispose();
       propAssets.houseWallMat.dispose();
       propAssets.houseTrimMat.dispose();
-      propAssets.smokeMat.dispose();
+      sandstormLayer.geo.dispose();
+      sandstormLayer.mat.dispose();
     };
-  }, [terrainGeo, terrainMat, roadNetwork, roadMaterials, propAssets]);
+  }, [terrainGeo, terrainMat, roadNetwork, roadMaterials, propAssets, sandstormLayer]);
 
   return (
     <group name="SurroundingLandscape">
-      {/* Golden Desert Sky Dome */}
+      {/* Golden Desert Sky Dome with Sandstorm Horizon */}
       <mesh renderOrder={-10} raycast={noopRaycast}>
-        <sphereGeometry args={[3800, 24, 16]} />
+        <sphereGeometry args={[2200, 18, 12]} />
         <shaderMaterial
           side={THREE.BackSide}
           depthWrite={false}
@@ -1099,19 +1103,21 @@ export const SurroundingLandscape = memo(function SurroundingLandscape({
         />
       </mesh>
 
-      {/* Sculpted Gadap Desert Sand, Dunes & Flat-Topped Mesas */}
+      {/* Wide Sculpted Gadap Desert Sand, Dunes & Mesas */}
       <mesh geometry={terrainGeo} material={terrainMat} receiveShadow raycast={noopRaycast} />
 
-      {/* Extended Interconnected Road Network (Same texture as main road) */}
+      {/* Outer Road Network (reusing Cube.427's exact Asphalt Road material) */}
       <mesh
         geometry={roadNetwork.asphaltGeo}
-        material={roadMaterials.roadAsphalt.material}
+        material={roadMaterials.asphaltMaterial}
         receiveShadow
         raycast={noopRaycast}
       />
+      {/* Seamless Mitered Society Roads (world-planar UVs, zero Z-fighting) */}
       <mesh
-        geometry={roadNetwork.highwayDashGeo}
-        material={roadMaterials.highwayDashMat}
+        geometry={roadNetwork.societyAsphaltGeo}
+        material={roadMaterials.societyAsphaltMaterial}
+        receiveShadow
         raycast={noopRaycast}
       />
       <mesh
@@ -1121,14 +1127,14 @@ export const SurroundingLandscape = memo(function SurroundingLandscape({
         raycast={noopRaycast}
       />
 
-      {/* Full Farmhouse & Swimming Pool Oasis Layouts on the 3 Pointed Sites */}
+      {/* Merged Farmhouse Oasis Compounds (Al Jannat Village & Olive Farmhouse only) */}
       <NearbyFarmhouses />
 
-      {/* Rural Desert Houses & Walled Compounds along Sub-Roads */}
+      {/* Compact Rural Desert Houses */}
       <instancedMesh
         ref={houseWallRef}
         args={[propAssets.houseWallGeo, propAssets.houseWallMat, Math.max(1, placements.houses.length)]}
-        castShadow
+        castShadow={!isMobile}
         receiveShadow
         frustumCulled={false}
         raycast={noopRaycast}
@@ -1136,17 +1142,17 @@ export const SurroundingLandscape = memo(function SurroundingLandscape({
       <instancedMesh
         ref={houseTrimRef}
         args={[propAssets.houseTrimGeo, propAssets.houseTrimMat, Math.max(1, placements.houses.length)]}
-        castShadow
+        castShadow={!isMobile}
         receiveShadow
         frustumCulled={false}
         raycast={noopRaycast}
       />
 
-      {/* Tall Dense Date Palm Trees */}
+      {/* Tall Date Palm Trees */}
       <instancedMesh
         ref={palmTrunkRef}
         args={[propAssets.palmTrunkGeo, propAssets.palmTrunkMat, Math.max(1, placements.palms.length)]}
-        castShadow
+        castShadow={!isMobile}
         receiveShadow
         frustumCulled={false}
         raycast={noopRaycast}
@@ -1154,7 +1160,7 @@ export const SurroundingLandscape = memo(function SurroundingLandscape({
       <instancedMesh
         ref={palmCrownRef}
         args={[propAssets.palmCrownGeo, propAssets.palmCrownMat, Math.max(1, placements.palms.length)]}
-        castShadow
+        castShadow={!isMobile}
         receiveShadow
         frustumCulled={false}
         raycast={noopRaycast}
@@ -1164,7 +1170,7 @@ export const SurroundingLandscape = memo(function SurroundingLandscape({
       <instancedMesh
         ref={acaciaTrunkRef}
         args={[propAssets.acaciaTrunkGeo, propAssets.acaciaTrunkMat, Math.max(1, placements.acacias.length)]}
-        castShadow
+        castShadow={!isMobile}
         receiveShadow
         frustumCulled={false}
         raycast={noopRaycast}
@@ -1172,17 +1178,16 @@ export const SurroundingLandscape = memo(function SurroundingLandscape({
       <instancedMesh
         ref={acaciaCrownRef}
         args={[propAssets.acaciaCrownGeo, propAssets.acaciaCrownMat, Math.max(1, placements.acacias.length)]}
-        castShadow
+        castShadow={!isMobile}
         receiveShadow
         frustumCulled={false}
         raycast={noopRaycast}
       />
 
-      {/* Sand-Matched Weathered Sandstone Rocks & Boulders */}
+      {/* Sand-Matched Sandstone Rocks & Boulders */}
       <instancedMesh
         ref={rockRef}
         args={[propAssets.rockGeo, propAssets.rockMat, Math.max(1, placements.rocks.length)]}
-        castShadow
         receiveShadow
         frustumCulled={false}
         raycast={noopRaycast}
@@ -1197,11 +1202,11 @@ export const SurroundingLandscape = memo(function SurroundingLandscape({
         raycast={noopRaycast}
       />
 
-      {/* Soft Atmospheric Smoke / Desert Dust Wisps */}
-      <instancedMesh
-        ref={smokeRef}
-        args={[propAssets.smokeGeo, propAssets.smokeMat, Math.max(1, placements.smokes.length)]}
-        renderOrder={2}
+      {/* Volumetric 1-Draw-Call Desert Sandstorm Dust Clouds */}
+      <points
+        geometry={sandstormLayer.geo}
+        material={sandstormLayer.mat}
+        renderOrder={4}
         frustumCulled={false}
         raycast={noopRaycast}
       />

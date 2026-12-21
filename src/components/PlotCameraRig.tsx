@@ -15,7 +15,6 @@ interface PlotCameraRigProps {
   sceneBounds: SceneBoundsInfo | null;
   plots: DiscoveredPlot[];
   cameraCommand: CameraCommand;
-  onDragStateChange: (isDragging: boolean) => void;
 }
 
 interface ActiveTransition {
@@ -35,7 +34,6 @@ export function PlotCameraRig({
   sceneBounds,
   plots,
   cameraCommand,
-  onDragStateChange,
 }: PlotCameraRigProps) {
   const controlsRef = useRef<ComponentRef<typeof OrbitControls>>(null);
   const transitionRef = useRef<ActiveTransition | null>(null);
@@ -49,10 +47,10 @@ export function PlotCameraRig({
   const overviewPose = useMemo(() => {
     if (!sceneBounds) {
       return {
-        position: new THREE.Vector3(370, 344, 19),
-        target: new THREE.Vector3(-34, 4, 19),
+        position: new THREE.Vector3(291, 248, -15),
+        target: new THREE.Vector3(-34, 4, -15),
         minDistance: 55,
-        maxDistance: 950,
+        maxDistance: 445,
       };
     }
     return computeOverviewCamera(sceneBounds, aspect);
@@ -157,9 +155,9 @@ export function PlotCameraRig({
     if (!sceneBounds || !controlsRef.current || transitionRef.current) return;
     const t = controlsRef.current.target;
 
-    const clampedX = THREE.MathUtils.clamp(t.x, sceneBounds.min[0] - 40, sceneBounds.max[0] + 40);
+    const clampedX = THREE.MathUtils.clamp(t.x, -135, 105);
     const clampedY = THREE.MathUtils.clamp(t.y, sceneBounds.min[1], sceneBounds.max[1]);
-    const clampedZ = THREE.MathUtils.clamp(t.z, sceneBounds.min[2] - 40, sceneBounds.max[2] + 40);
+    const clampedZ = THREE.MathUtils.clamp(t.z, -385, 185);
 
     const dx = clampedX - t.x;
     const dy = clampedY - t.y;
@@ -203,10 +201,8 @@ export function PlotCameraRig({
       onStart={() => {
         transitionRef.current = null;
         userInteractedRef.current = true;
-        onDragStateChange(true);
       }}
       onEnd={() => {
-        onDragStateChange(false);
         invalidate();
       }}
       onChange={() => {
