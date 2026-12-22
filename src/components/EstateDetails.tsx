@@ -3,7 +3,7 @@
 import { memo, useEffect, useMemo, useRef } from 'react';
 import { useThree } from '@react-three/fiber';
 import * as THREE from 'three';
-import { createCypressTreeGeometries } from '@/lib/foliageGeometries';
+import { createDatePalmGeometries, createOliveTreeGeometries } from '@/lib/foliageGeometries';
 import { buildLabelAtlas, type LabelQuadSpec } from '@/lib/labelAtlas';
 import { expandPolygonXZ } from '@/lib/plotDiscovery';
 import type { DiscoveredPlot, StatusFilter } from '@/types/plot';
@@ -175,16 +175,16 @@ export const LANDMARK_PINS: LandmarkPinSpec[] = [
   {
     id: 'village',
     label: 'Al Jannat Village',
-    base: [23.8, 0.4, -386.4],
-    stemHeight: 22.0,
+    base: [-8.7, 0.4, -329.2],
+    stemHeight: 17.5,
     accent: '#0f766e',
     isParent: true,
   },
   {
     id: 'olive',
     label: 'Olive Farmhouse',
-    base: [64.2, 0.4, -405.0],
-    stemHeight: 12.0,
+    base: [15.3, 0.4, -327.4],
+    stemHeight: 10.5,
     accent: '#4d7c0f',
   },
 ];
@@ -198,19 +198,31 @@ export const EstateDetails = memo(function EstateDetails({
   const { gl, size, invalidate } = useThree();
   const isMobile = size.width < 640;
 
-  const postRef = useRef<THREE.InstancedMesh>(null);
-  const railRef = useRef<THREE.InstancedMesh>(null);
+  const wallRef = useRef<THREE.InstancedMesh>(null);
+  const pillarRef = useRef<THREE.InstancedMesh>(null);
   const avenueTrunkRef = useRef<THREE.InstancedMesh>(null);
   const avenueCrownRef = useRef<THREE.InstancedMesh>(null);
   const dashRef = useRef<THREE.InstancedMesh>(null);
+  const seedbedRef = useRef<THREE.InstancedMesh>(null);
+  const borderTrunkRef = useRef<THREE.InstancedMesh>(null);
+  const borderCrownRef = useRef<THREE.InstancedMesh>(null);
 
   const assets = useMemo(() => {
-    const postGeo = new THREE.BoxGeometry(0.32, 1.05, 0.32);
-    const railGeo = new THREE.BoxGeometry(1, 0.12, 0.12);
-    const fenceMat = new THREE.MeshStandardMaterial({
-      color: '#f1f5ef',
-      roughness: 0.78,
-      metalness: 0.02,
+    // Solid thick low-poly plot boundary walls & corner pillars (zero mobile shivering/aliasing)
+    const wallGeo = new THREE.BoxGeometry(1, 1.15, 0.68);
+    const pillarGeo = new THREE.BoxGeometry(0.88, 1.38, 0.88);
+    const wallMat = new THREE.MeshStandardMaterial({
+      color: '#e6dcc8',
+      roughness: 0.92,
+      metalness: 0.01,
+      polygonOffset: true,
+      polygonOffsetFactor: -1,
+      polygonOffsetUnits: -1,
+    });
+    const pillarMat = new THREE.MeshStandardMaterial({
+      color: '#bda382',
+      roughness: 0.88,
+      metalness: 0.01,
     });
 
     const dashGeo = new THREE.BoxGeometry(3.4, 0.025, 0.24);
@@ -253,27 +265,50 @@ export const EstateDetails = memo(function EstateDetails({
       roughness: 0.35,
       metalness: 0.15,
     });
-    const pinSoldMat = new THREE.MeshStandardMaterial({
-      color: '#6d6152',
-      roughness: 0.35,
-      metalness: 0.15,
-    });
 
-    const cypress = createCypressTreeGeometries();
+    const palm = createDatePalmGeometries();
+    const olive = createOliveTreeGeometries();
 
-    const trunkMat = new THREE.MeshStandardMaterial({
-      color: '#5a4330',
+    const seedbedGeo = new THREE.BoxGeometry(1, 0.36, 1);
+    const seedbedMat = new THREE.MeshStandardMaterial({
+      color: '#4c7e34',
       roughness: 0.92,
+      metalness: 0.0,
+      envMapIntensity: 0.2,
+      polygonOffset: true,
+      polygonOffsetFactor: -1,
+      polygonOffsetUnits: -1,
     });
-    const avenueFoliageMat = new THREE.MeshStandardMaterial({
-      color: '#346328',
-      roughness: 0.85,
+
+    const palmTrunkMat = new THREE.MeshStandardMaterial({
+      color: '#85684A',
+      roughness: 0.94,
+      metalness: 0.01,
+    });
+    const palmCrownMat = new THREE.MeshStandardMaterial({
+      color: '#4b7e31',
+      roughness: 0.82,
+      metalness: 0.02,
+      side: THREE.DoubleSide,
+      envMapIntensity: 0.25,
+    });
+    const oliveTrunkMat = new THREE.MeshStandardMaterial({
+      color: '#6c533c',
+      roughness: 0.94,
+      metalness: 0.01,
+    });
+    const oliveCrownMat = new THREE.MeshStandardMaterial({
+      color: '#4e7f34',
+      roughness: 0.86,
+      metalness: 0.01,
+      envMapIntensity: 0.22,
     });
 
     return {
-      postGeo,
-      railGeo,
-      fenceMat,
+      wallGeo,
+      pillarGeo,
+      wallMat,
+      pillarMat,
       dashGeo,
       dashMat,
       pinDiscGeo,
@@ -285,44 +320,75 @@ export const EstateDetails = memo(function EstateDetails({
       pinAdminMat,
       pinVillageMat,
       pinOliveMat,
-      pinSoldMat,
-      cypressTrunkGeo: cypress.trunkGeo,
-      cypressCrownGeo: cypress.crownGeo,
-      trunkMat,
-      avenueFoliageMat,
+      seedbedGeo,
+      seedbedMat,
+      palmTrunkGeo: palm.trunkGeo,
+      palmCrownGeo: palm.crownGeo,
+      palmTrunkMat,
+      palmCrownMat,
+      oliveTrunkGeo: olive.trunkGeo,
+      oliveCrownGeo: olive.crownGeo,
+      oliveTrunkMat,
+      oliveCrownMat,
     };
   }, []);
 
-  // Central Spine Avenue Cypress Trees
+  // Spaced Date Palm Trees along the main boulevard corner seedbeds & central spine avenue
   const treeTransforms = useMemo(() => {
-    const avenue: THREE.Matrix4[] = [];
+    const palms: THREE.Matrix4[] = [];
     const dummy = new THREE.Object3D();
 
-    // Twin rows lining the central spine road (x = 39.8 & x = 46.4)
-    for (let z = -56; z <= 178; z += 18) {
-      for (const ax of [39.8, 46.4]) {
-        dummy.position.set(ax, 0.24, z);
-        dummy.rotation.set(0, (z + ax) * 0.35, 0);
-        dummy.scale.set(0.75, 0.82, 0.75);
-        dummy.updateMatrix();
-        avenue.push(dummy.matrix.clone());
-      }
+    const addPalm = (x: number, y: number, z: number, scale: number, yaw: number) => {
+      dummy.position.set(x, y, z);
+      dummy.rotation.set(0, yaw, 0);
+      dummy.scale.set(scale, scale, scale);
+      dummy.updateMatrix();
+      palms.push(dummy.matrix.clone());
+    };
+
+    const addAlongLine = (
+      x0: number,
+      z0: number,
+      x1: number,
+      z1: number,
+      y: number,
+      ts: number[],
+      baseScale: number,
+      phase: number
+    ) => {
+      ts.forEach((t, idx) => {
+        const px = x0 + (x1 - x0) * t;
+        const pz = z0 + (z1 - z0) * t;
+        addPalm(px, y, pz, baseScale + (idx % 2) * 0.06, phase + idx * 1.9);
+      });
+    };
+
+    // 4 Main-plan corner/boulevard seedbeds (Plane.914 & Plane.022)
+    addAlongLine(-89.3, -155.1, -64.6, -140.0, 0.34, [0.18, 0.5, 0.82], 0.58, 0.4);
+    addAlongLine(-55.5, -133.8, -30.9, -118.7, 0.34, [0.18, 0.5, 0.82], 0.58, 1.3);
+    addAlongLine(-2.2, -104.8, 35.6, -108.4, 0.34, [0.16, 0.5, 0.84], 0.6, 2.2);
+    addAlongLine(49.8, -109.7, 79.2, -113.2, 0.34, [0.18, 0.5, 0.82], 0.58, 3.1);
+
+    // Central spine avenue (replacing former cypress/Christmas trees with spaced palms)
+    for (let z = -50; z <= 158; z += 26) {
+      addPalm(39.8, 0.24, z, 0.56 + ((Math.abs(z) % 52) === 0 ? 0.05 : 0), z * 0.23);
+      addPalm(46.4, 0.24, z + 13 <= 171 ? z + 13 : z, 0.58, z * 0.37 + 1.4);
     }
 
-    return { avenue };
+    return { palms };
   }, []);
 
-  // Low-poly shape-conforming white perimeter fence posts & double rails from each plot's top-cap footprint
-  const fenceTransforms = useMemo(() => {
-    const posts: THREE.Matrix4[] = [];
-    const rails: THREE.Matrix4[] = [];
+  // Solid low-poly shape-conforming plot boundary walls & corner pillars (rock-steady on mobile)
+  const wallTransforms = useMemo(() => {
+    const walls: THREE.Matrix4[] = [];
+    const pillars: THREE.Matrix4[] = [];
     const dummy = new THREE.Object3D();
 
     for (const plot of plots) {
       const footprint = plot.bounds.footprint;
       if (!footprint || footprint.length < 3) continue;
 
-      const loop = expandPolygonXZ(footprint, -0.3);
+      const loop = expandPolygonXZ(footprint, -0.45);
       const baseY = plot.bounds.max[1];
       const count = loop.length;
 
@@ -335,31 +401,101 @@ export const EstateDetails = memo(function EstateDetails({
         if (edgeLen < 0.5) continue;
 
         const yaw = -Math.atan2(dz, dx);
-        const steps = Math.max(1, Math.round(edgeLen / 11));
 
-        for (let s = 0; s < steps; s++) {
-          const t = s / steps;
-          dummy.position.set(x0 + dx * t, baseY + 0.525, z0 + dz * t);
-          dummy.rotation.set(0, yaw, 0);
-          dummy.scale.set(1, 1, 1);
-          dummy.updateMatrix();
-          posts.push(dummy.matrix.clone());
-        }
+        // Corner pillar at vertex i
+        dummy.position.set(x0, baseY + 0.69, z0);
+        dummy.rotation.set(0, yaw, 0);
+        dummy.scale.set(1, 1, 1);
+        dummy.updateMatrix();
+        pillars.push(dummy.matrix.clone());
 
+        // Single continuous solid wall segment per edge
         const midX = (x0 + x1) * 0.5;
         const midZ = (z0 + z1) * 0.5;
-        for (const railY of [baseY + 0.38, baseY + 0.78]) {
-          dummy.position.set(midX, railY, midZ);
-          dummy.rotation.set(0, yaw, 0);
-          dummy.scale.set(edgeLen, 1, 1);
-          dummy.updateMatrix();
-          rails.push(dummy.matrix.clone());
-        }
+        dummy.position.set(midX, baseY + 0.575, midZ);
+        dummy.rotation.set(0, yaw, 0);
+        dummy.scale.set(edgeLen + 0.12, 1, 1);
+        dummy.updateMatrix();
+        walls.push(dummy.matrix.clone());
       }
     }
 
-    return { posts, rails };
+    return { walls, pillars };
   }, [plots]);
+
+  // Green perimeter seedbeds & small ornamental trees filling the empty wall-to-road strips
+  const perimeterLandscaping = useMemo(() => {
+    const BOUNDARY_STRIPS: Array<{
+      a: [number, number];
+      b: [number, number];
+      inN: [number, number];
+      width: number;
+      trimStart: number;
+      trimEnd: number;
+      treeScale: number;
+      treeSpacing: number;
+      treeInsetEnd?: number;
+    }> = [
+      // East boundary wall (1.0m wall-to-road gap)
+      { a: [141.2, -90.0], b: [141.2, 174.0], inN: [-1, 0], width: 1.05, trimStart: 0.6, trimEnd: 0.6, treeScale: 0.38, treeSpacing: 19 },
+      // Continuous NE boundary wall along Agri 1 & NE corner road (1.5m gap)
+      { a: [-58.1, -203.5], b: [141.2, -90.0], inN: [-0.495, 0.869], width: 1.5, trimStart: 0.8, trimEnd: 0.8, treeScale: 0.44, treeSpacing: 19 },
+      // South-East boundary wall (1.5m gap)
+      { a: [141.2, 174.0], b: [1.0, 204.2], inN: [-0.211, -0.978], width: 1.5, trimStart: 0.8, trimEnd: 0.8, treeScale: 0.44, treeSpacing: 19 },
+      // South-West boundary wall (1.5m gap)
+      { a: [1.0, 204.2], b: [-94.2, 241.7], inN: [-0.366, -0.931], width: 1.5, trimStart: 0.8, trimEnd: 0.8, treeScale: 0.44, treeSpacing: 19 },
+      // SW wing outer boundary wall (1.4-1.8m gap)
+      { a: [-94.2, 241.7], b: [-142.3, 118.6], inN: [0.931, -0.366], width: 1.45, trimStart: 0.8, trimEnd: 0.8, treeScale: 0.43, treeSpacing: 19 },
+      // SW notch boundary wall (1.7-2.1m gap)
+      { a: [-142.3, 118.6], b: [-70.2, 131.3], inN: [0.174, 0.985], width: 1.65, trimStart: 0.8, trimEnd: 0.8, treeScale: 0.44, treeSpacing: 18 },
+      // West main boundary wall up to Admin Office (1.6m gap; extra north trim for Admin Office clearance)
+      { a: [-70.2, 131.3], b: [-33.8, -94.6], inN: [0.987, 0.159], width: 1.55, trimStart: 0.8, trimEnd: 3.5, treeScale: 0.44, treeSpacing: 19, treeInsetEnd: 10 },
+    ];
+
+    const seedbeds: THREE.Matrix4[] = [];
+    const trees: THREE.Matrix4[] = [];
+    const dummy = new THREE.Object3D();
+
+    BOUNDARY_STRIPS.forEach((strip, stripIdx) => {
+      const dx = strip.b[0] - strip.a[0];
+      const dz = strip.b[1] - strip.a[1];
+      const len = Math.hypot(dx, dz);
+      if (len <= strip.trimStart + strip.trimEnd + 1) return;
+
+      const tx = dx / len;
+      const tz = dz / len;
+      const yaw = -Math.atan2(dz, dx);
+      const halfW = strip.width * 0.5;
+      const sx0 = strip.a[0] + tx * strip.trimStart + strip.inN[0] * halfW;
+      const sz0 = strip.a[1] + tz * strip.trimStart + strip.inN[1] * halfW;
+      const trimmedLen = len - strip.trimStart - strip.trimEnd;
+
+      const midX = sx0 + tx * (trimmedLen * 0.5);
+      const midZ = sz0 + tz * (trimmedLen * 0.5);
+      dummy.position.set(midX, 0.16, midZ);
+      dummy.rotation.set(0, yaw, 0);
+      dummy.scale.set(trimmedLen, 1, strip.width);
+      dummy.updateMatrix();
+      seedbeds.push(dummy.matrix.clone());
+
+      const startInset = 7;
+      const endInset = strip.treeInsetEnd ?? 7;
+      let k = 0;
+      for (let d = startInset; d <= len - endInset; d += strip.treeSpacing) {
+        const px = strip.a[0] + tx * d + strip.inN[0] * halfW;
+        const pz = strip.a[1] + tz * d + strip.inN[1] * halfW;
+        const sc = strip.treeScale + ((k % 3) - 1) * 0.03;
+        dummy.position.set(px, 0.32, pz);
+        dummy.rotation.set(0, k * 1.67 + stripIdx * 0.9, 0);
+        dummy.scale.set(sc, sc, sc);
+        dummy.updateMatrix();
+        trees.push(dummy.matrix.clone());
+        k++;
+      }
+    });
+
+    return { seedbeds, trees };
+  }, []);
 
   // Crisp yellow dashed road centerlines (skipping road text label zones)
   const dashTransforms = useMemo(() => {
@@ -409,21 +545,21 @@ export const EstateDetails = memo(function EstateDetails({
   }, []);
 
   useEffect(() => {
-    if (postRef.current) {
-      fenceTransforms.posts.forEach((m, i) => postRef.current!.setMatrixAt(i, m));
-      postRef.current.instanceMatrix.needsUpdate = true;
-      postRef.current.computeBoundingSphere();
+    if (wallRef.current) {
+      wallTransforms.walls.forEach((m, i) => wallRef.current!.setMatrixAt(i, m));
+      wallRef.current.instanceMatrix.needsUpdate = true;
+      wallRef.current.computeBoundingSphere();
     }
-    if (railRef.current) {
-      fenceTransforms.rails.forEach((m, i) => railRef.current!.setMatrixAt(i, m));
-      railRef.current.instanceMatrix.needsUpdate = true;
-      railRef.current.computeBoundingSphere();
+    if (pillarRef.current) {
+      wallTransforms.pillars.forEach((m, i) => pillarRef.current!.setMatrixAt(i, m));
+      pillarRef.current.instanceMatrix.needsUpdate = true;
+      pillarRef.current.computeBoundingSphere();
     }
-  }, [fenceTransforms]);
+  }, [wallTransforms]);
 
   useEffect(() => {
     if (avenueTrunkRef.current && avenueCrownRef.current) {
-      treeTransforms.avenue.forEach((m, i) => {
+      treeTransforms.palms.forEach((m, i) => {
         avenueTrunkRef.current!.setMatrixAt(i, m);
         avenueCrownRef.current!.setMatrixAt(i, m);
       });
@@ -442,6 +578,24 @@ export const EstateDetails = memo(function EstateDetails({
     }
   }, [dashTransforms]);
 
+  useEffect(() => {
+    if (seedbedRef.current) {
+      perimeterLandscaping.seedbeds.forEach((m, i) => seedbedRef.current!.setMatrixAt(i, m));
+      seedbedRef.current.instanceMatrix.needsUpdate = true;
+      seedbedRef.current.computeBoundingSphere();
+    }
+    if (borderTrunkRef.current && borderCrownRef.current) {
+      perimeterLandscaping.trees.forEach((m, i) => {
+        borderTrunkRef.current!.setMatrixAt(i, m);
+        borderCrownRef.current!.setMatrixAt(i, m);
+      });
+      borderTrunkRef.current.instanceMatrix.needsUpdate = true;
+      borderCrownRef.current.instanceMatrix.needsUpdate = true;
+      borderTrunkRef.current.computeBoundingSphere();
+      borderCrownRef.current.computeBoundingSphere();
+    }
+  }, [perimeterLandscaping]);
+
   const hoveredPlot = useMemo(() => {
     if (selectedPlotName || !hoveredPlotName) return null;
     const found = plots.find((p) => p.meshName === hoveredPlotName) ?? null;
@@ -452,9 +606,10 @@ export const EstateDetails = memo(function EstateDetails({
 
   useEffect(() => {
     return () => {
-      assets.postGeo.dispose();
-      assets.railGeo.dispose();
-      assets.fenceMat.dispose();
+      assets.wallGeo.dispose();
+      assets.pillarGeo.dispose();
+      assets.wallMat.dispose();
+      assets.pillarMat.dispose();
       assets.dashGeo.dispose();
       assets.dashMat.dispose();
       assets.pinDiscGeo.dispose();
@@ -466,11 +621,16 @@ export const EstateDetails = memo(function EstateDetails({
       assets.pinAdminMat.dispose();
       assets.pinVillageMat.dispose();
       assets.pinOliveMat.dispose();
-      assets.pinSoldMat.dispose();
-      assets.cypressTrunkGeo.dispose();
-      assets.cypressCrownGeo.dispose();
-      assets.trunkMat.dispose();
-      assets.avenueFoliageMat.dispose();
+      assets.seedbedGeo.dispose();
+      assets.seedbedMat.dispose();
+      assets.palmTrunkGeo.dispose();
+      assets.palmCrownGeo.dispose();
+      assets.palmTrunkMat.dispose();
+      assets.palmCrownMat.dispose();
+      assets.oliveTrunkGeo.dispose();
+      assets.oliveCrownGeo.dispose();
+      assets.oliveTrunkMat.dispose();
+      assets.oliveCrownMat.dispose();
     };
   }, [assets]);
 
@@ -558,38 +718,72 @@ export const EstateDetails = memo(function EstateDetails({
         />
       )}
 
-      {/* Low-Poly Shape-Aligned Plot Perimeter Fences */}
-      {fenceTransforms.posts.length > 0 && (
+      {/* Solid Low-Poly Plot Boundary Walls & Corner Pillars (anti-shimmer on mobile) */}
+      {wallTransforms.walls.length > 0 && (
         <instancedMesh
-          ref={postRef}
-          args={[assets.postGeo, assets.fenceMat, fenceTransforms.posts.length]}
+          ref={wallRef}
+          args={[assets.wallGeo, assets.wallMat, wallTransforms.walls.length]}
           receiveShadow
+          frustumCulled={false}
           raycast={noopRaycast}
         />
       )}
-      {fenceTransforms.rails.length > 0 && (
+      {wallTransforms.pillars.length > 0 && (
         <instancedMesh
-          ref={railRef}
-          args={[assets.railGeo, assets.fenceMat, fenceTransforms.rails.length]}
+          ref={pillarRef}
+          args={[assets.pillarGeo, assets.pillarMat, wallTransforms.pillars.length]}
           receiveShadow
+          frustumCulled={false}
           raycast={noopRaycast}
         />
       )}
 
-      {/* Avenue Cypress Trees */}
-      {treeTransforms.avenue.length > 0 && (
+      {/* Perimeter Green Seedbeds & Small Ornamental Trees along Boundary Wall */}
+      {perimeterLandscaping.seedbeds.length > 0 && (
+        <instancedMesh
+          ref={seedbedRef}
+          args={[assets.seedbedGeo, assets.seedbedMat, perimeterLandscaping.seedbeds.length]}
+          receiveShadow
+          frustumCulled={false}
+          raycast={noopRaycast}
+        />
+      )}
+      {perimeterLandscaping.trees.length > 0 && (
+        <>
+          <instancedMesh
+            ref={borderTrunkRef}
+            args={[assets.oliveTrunkGeo, assets.oliveTrunkMat, perimeterLandscaping.trees.length]}
+            castShadow={!isMobile}
+            frustumCulled={false}
+            raycast={noopRaycast}
+          />
+          <instancedMesh
+            ref={borderCrownRef}
+            args={[assets.oliveCrownGeo, assets.oliveCrownMat, perimeterLandscaping.trees.length]}
+            castShadow={!isMobile}
+            receiveShadow
+            frustumCulled={false}
+            raycast={noopRaycast}
+          />
+        </>
+      )}
+
+      {/* Spaced Date Palm Trees (boulevard seedbeds + central spine avenue) */}
+      {treeTransforms.palms.length > 0 && (
         <>
           <instancedMesh
             ref={avenueTrunkRef}
-            args={[assets.cypressTrunkGeo, assets.trunkMat, treeTransforms.avenue.length]}
-            castShadow
+            args={[assets.palmTrunkGeo, assets.palmTrunkMat, treeTransforms.palms.length]}
+            castShadow={!isMobile}
+            frustumCulled={false}
             raycast={noopRaycast}
           />
           <instancedMesh
             ref={avenueCrownRef}
-            args={[assets.cypressCrownGeo, assets.avenueFoliageMat, treeTransforms.avenue.length]}
-            castShadow
+            args={[assets.palmCrownGeo, assets.palmCrownMat, treeTransforms.palms.length]}
+            castShadow={!isMobile}
             receiveShadow
+            frustumCulled={false}
             raycast={noopRaycast}
           />
         </>
@@ -666,11 +860,7 @@ export const EstateDetails = memo(function EstateDetails({
         const cz = hoveredPlot.bounds.centroid[1];
         const maxY = hoveredPlot.bounds.max[1];
         const accentMat =
-          hoveredPlot.status === 'available'
-            ? assets.pinMosqueMat
-            : hoveredPlot.status === 'reserved'
-              ? assets.pinGateMat
-              : assets.pinSoldMat;
+          hoveredPlot.status === 'available' ? assets.pinMosqueMat : assets.pinGateMat;
         return (
           <group name="HoveredPlotPin">
             <mesh

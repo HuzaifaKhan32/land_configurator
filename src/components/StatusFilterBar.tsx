@@ -45,7 +45,6 @@ export function StatusFilterBar({
     all: plots.length,
     available: plots.filter((p) => p.status === 'available').length,
     reserved: plots.filter((p) => p.status === 'reserved').length,
-    sold: plots.filter((p) => p.status === 'sold').length,
   };
 
   return (

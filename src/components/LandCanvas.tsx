@@ -22,13 +22,18 @@ import * as THREE from 'three';
 import { EstateDetails, LANDMARK_PINS, PLOT_PIN_HEIGHT } from '@/components/EstateDetails';
 import { PlotCameraRig } from '@/components/PlotCameraRig';
 import { SurroundingLandscape } from '@/components/SurroundingLandscape';
-import { MODEL_URL, NEARBY_PROJECTS, normalizeMeshKey } from '@/data/plots';
+import { MODEL_URL, normalizeMeshKey } from '@/data/plots';
 import {
   discoverScenePlots,
   resolveLogicalMeshName,
   type SceneDiscoveryResult,
 } from '@/lib/plotDiscovery';
-import { applyWorldPlanarXZUVs, createAsphaltRoadMaterial } from '@/lib/roadMaterial';
+import {
+  applyWorldPlanarXZUVs,
+  createAsphaltRoadMaterial,
+  getAgricultureFarmTexture,
+  getPlotGreeneryTexture,
+} from '@/lib/roadMaterial';
 import { applyStatusOverrides } from '@/lib/sheetStatuses';
 import type {
   CameraCommand,
@@ -50,7 +55,6 @@ interface LandCanvasProps {
   }) => void;
   onHoverPlot: (meshName: string | null) => void;
   onSelectPlot: (meshName: string) => void;
-  onSelectLocation?: (point: [number, number, number]) => void;
   onSceneReady?: () => void;
 }
 
@@ -70,15 +74,9 @@ const STATUS_COLORS: Record<
     baseEmissive: 0.22,
     hoverEmissive: 0.42,
   },
-  sold: {
-    color: new THREE.Color('#94a3b8'),
-    emissive: new THREE.Color('#1e293b'),
-    baseEmissive: 0.1,
-    hoverEmissive: 0.24,
-  },
 };
 
-const UNHOVERED_SAND_COLOR = new THREE.Color('#f7efe2');
+const UNHOVERED_SAND_COLOR = new THREE.Color('#faf7f0');
 const NO_EMISSIVE = new THREE.Color('#000000');
 const DIMMED_SAND_COLOR = new THREE.Color('#c2b7a5');
 const SELECTED_COLOR_BOOST = new THREE.Color('#fef3c7');
@@ -155,8 +153,15 @@ function pruneCompoundGeometry(sceneRoot: THREE.Object3D): void {
 
     const normName = normalizeMeshKey(obj.name || '');
     const isRoad = normName === 'cube427';
-    const isNearby = normName === 'cube018' || normName === 'cube031';
+    const isNearby = normName === 'cube018' || normName === 'cube031' || normName === 'cube026';
     if (!isRoad && !isNearby) return;
+
+    // Hide legacy distant Compound / old Village pads completely
+    if (isNearby) {
+      obj.visible = false;
+      obj.userData.__compoundPruned = true;
+      return;
+    }
 
     const geo = obj.geometry;
     const pos = geo.getAttribute('position');
@@ -165,7 +170,6 @@ function pruneCompoundGeometry(sceneRoot: THREE.Object3D): void {
     const index = geo.getIndex();
     const triCount = index ? Math.floor(index.count / 3) : Math.floor(pos.count / 3);
     const wm = obj.matrixWorld;
-    const xCutoff = isRoad ? 220 : 250;
 
     if (index) {
       const keptIndices: number[] = [];
@@ -179,7 +183,7 @@ function pruneCompoundGeometry(sceneRoot: THREE.Object3D): void {
         const minX = Math.min(v0.x, v1.x, v2.x);
         const maxX = Math.max(v0.x, v1.x, v2.x);
         const cx = (minX + maxX) * 0.5;
-        if (cx > xCutoff || maxX > 320) continue;
+        if (cx > 220 || maxX > 320) continue;
         keptIndices.push(i0, i1, i2);
       }
       if (keptIndices.length < index.count) {
@@ -204,7 +208,7 @@ function pruneCompoundGeometry(sceneRoot: THREE.Object3D): void {
         const minX = Math.min(v0.x, v1.x, v2.x);
         const maxX = Math.max(v0.x, v1.x, v2.x);
         const cx = (minX + maxX) * 0.5;
-        if (cx > xCutoff || maxX > 320) continue;
+        if (cx > 220 || maxX > 320) continue;
 
         for (const vi of [i0, i1, i2]) {
           keptPos.push(pos.getX(vi), pos.getY(vi), pos.getZ(vi));
@@ -297,170 +301,6 @@ function SelectedPlotBlurSync({
     lastMaskRef.current = mask;
     el.style.maskImage = mask;
     el.style.setProperty('-webkit-mask-image', mask);
-  });
-
-  return null;
-}
-
-/**
- * Projects off-screen nearby projects (Al Jannat Village, Olive Farmhouse, Al Jannat Compound)
- * onto safe HUD-padded viewport edges with zero React re-renders during pan/zoom.
- */
-function NearbyEdgeIndicatorsSync({
-  enabled,
-  pillRefs,
-  arrowRefs,
-}: {
-  enabled: boolean;
-  pillRefs: React.RefObject<Array<HTMLButtonElement | null>>;
-  arrowRefs: React.RefObject<Array<HTMLSpanElement | null>>;
-}) {
-  const { camera, size } = useThree();
-  const camVec = useMemo(() => new THREE.Vector3(), []);
-  const ndcVec = useMemo(() => new THREE.Vector3(), []);
-  const lastStateRef = useRef<string[]>([]);
-
-  useEffect(() => {
-    if (!enabled) {
-      lastStateRef.current = [];
-      for (const el of pillRefs.current) {
-        if (!el) continue;
-        el.style.opacity = '0';
-        el.style.pointerEvents = 'none';
-      }
-    }
-  }, [enabled, pillRefs]);
-
-  useFrame(() => {
-    if (!enabled) return;
-
-    const w = size.width;
-    const h = size.height;
-    if (w < 100 || h < 100) return;
-
-    const isMobile = w < 640;
-    const minY = isMobile ? 96 : 112;
-    const maxY = Math.max(minY, h - (isMobile ? 124 : 116));
-    const cx = w * 0.5;
-    const cy = h * 0.5;
-
-    type Edge = 'right' | 'left' | 'bottom' | 'top';
-    const groups: Record<Edge, Array<{ index: number; angleDeg: number }>> = {
-      right: [],
-      left: [],
-      bottom: [],
-      top: [],
-    };
-    const visibleFlags = new Array<boolean>(NEARBY_PROJECTS.length).fill(false);
-
-    for (let i = 0; i < NEARBY_PROJECTS.length; i++) {
-      const project = NEARBY_PROJECTS[i];
-      const [px, py, pz] = project.position;
-      camVec.set(px, py, pz).applyMatrix4(camera.matrixWorldInverse);
-      ndcVec.set(px, py, pz).project(camera);
-
-      const inView =
-        camVec.z < 0 && Math.abs(ndcVec.x) <= 0.9 && Math.abs(ndcVec.y) <= 0.86;
-      if (inView) {
-        continue;
-      }
-
-      visibleFlags[i] = true;
-      const rawX = (ndcVec.x * 0.5 + 0.5) * w;
-      const rawY = (-ndcVec.y * 0.5 + 0.5) * h;
-      let dx = rawX - cx;
-      let dy = rawY - cy;
-      if (camVec.z >= 0) {
-        dx = -dx;
-        dy = -dy;
-      }
-      const len = Math.hypot(dx, dy) || 1;
-      dx /= len;
-      dy /= len;
-
-      const angleDeg = Math.round((Math.atan2(dy, dx) * 180) / Math.PI);
-
-      let edge: Edge;
-      if (Math.abs(dx) >= Math.abs(dy) * 0.85) {
-        edge = dx >= 0 ? 'right' : 'left';
-      } else {
-        edge = dy >= 0 ? 'bottom' : 'top';
-      }
-
-      groups[edge].push({ index: i, angleDeg });
-    }
-
-    const applyPlacement = (
-      index: number,
-      visible: boolean,
-      x: number,
-      y: number,
-      tx: string,
-      ty: string,
-      angleDeg: number
-    ) => {
-      const el = pillRefs.current[index];
-      const arrow = arrowRefs.current[index];
-      if (!el) return;
-
-      const rx = Math.round(x);
-      const ry = Math.round(y);
-      const sig = visible ? `1:${rx}:${ry}:${tx}:${ty}:${angleDeg}` : '0';
-      if (lastStateRef.current[index] === sig) return;
-      lastStateRef.current[index] = sig;
-
-      if (!visible) {
-        el.style.opacity = '0';
-        el.style.pointerEvents = 'none';
-      } else {
-        el.style.transform = `translate3d(${rx}px, ${ry}px, 0) translate(${tx}, ${ty})`;
-        el.style.opacity = '1';
-        el.style.pointerEvents = 'auto';
-        if (arrow) {
-          arrow.style.transform = `rotate(${angleDeg}deg)`;
-        }
-      }
-    };
-
-    for (let i = 0; i < NEARBY_PROJECTS.length; i++) {
-      if (!visibleFlags[i]) {
-        applyPlacement(i, false, 0, 0, '0%', '0%', 0);
-      }
-    }
-
-    const rightCount = groups.right.length;
-    groups.right.forEach((item, slot) => {
-      const y = THREE.MathUtils.clamp(cy + (slot - (rightCount - 1) * 0.5) * 42, minY, maxY);
-      applyPlacement(item.index, true, w - 12, y, '-100%', '-50%', item.angleDeg);
-    });
-
-    const leftCount = groups.left.length;
-    groups.left.forEach((item, slot) => {
-      const y = THREE.MathUtils.clamp(cy + (slot - (leftCount - 1) * 0.5) * 42, minY, maxY);
-      applyPlacement(item.index, true, 12, y, '0%', '-50%', item.angleDeg);
-    });
-
-    const bottomCount = groups.bottom.length;
-    const bottomY = h - (isMobile ? 102 : 98);
-    groups.bottom.forEach((item, slot) => {
-      const x = THREE.MathUtils.clamp(
-        cx + (slot - (bottomCount - 1) * 0.5) * (isMobile ? 132 : 152),
-        84,
-        Math.max(84, w - 84)
-      );
-      applyPlacement(item.index, true, x, bottomY, '-50%', '-100%', item.angleDeg);
-    });
-
-    const topCount = groups.top.length;
-    const topY = isMobile ? 74 : 90;
-    groups.top.forEach((item, slot) => {
-      const x = THREE.MathUtils.clamp(
-        cx + (slot - (topCount - 1) * 0.5) * (isMobile ? 132 : 152),
-        84,
-        Math.max(84, w - 84)
-      );
-      applyPlacement(item.index, true, x, topY, '-50%', '0%', item.angleDeg);
-    });
   });
 
   return null;
@@ -589,18 +429,8 @@ function HoverPlotPinPillSync({
     if (lastSigRef.current === sig) return;
     lastSigRef.current = sig;
 
-    const statusLabel =
-      hoveredPlot.status === 'available'
-        ? 'Available'
-        : hoveredPlot.status === 'reserved'
-          ? 'Reserved'
-          : 'Sold';
-    const accentHex =
-      hoveredPlot.status === 'available'
-        ? '#245539'
-        : hoveredPlot.status === 'reserved'
-          ? '#b45309'
-          : '#6d6152';
+    const statusLabel = hoveredPlot.status === 'available' ? 'Available' : 'Reserved';
+    const accentHex = hoveredPlot.status === 'available' ? '#245539' : '#b45309';
 
     if (codeRef.current && codeRef.current.textContent !== hoveredPlot.code) {
       codeRef.current.textContent = hoveredPlot.code;
@@ -696,8 +526,6 @@ interface LandSceneContentProps {
   statusOverrides?: Record<string, PlotStatus>;
   isMobileViewport: boolean;
   blurOverlayRef: React.RefObject<HTMLDivElement | null>;
-  edgePillRefs: React.RefObject<Array<HTMLButtonElement | null>>;
-  edgeArrowRefs: React.RefObject<Array<HTMLSpanElement | null>>;
   landmarkPinRefs: React.RefObject<Array<HTMLDivElement | null>>;
   hoverPillRef: React.RefObject<HTMLDivElement | null>;
   hoverInnerRef: React.RefObject<HTMLDivElement | null>;
@@ -718,8 +546,6 @@ function LandSceneContent({
   statusOverrides,
   isMobileViewport,
   blurOverlayRef,
-  edgePillRefs,
-  edgeArrowRefs,
   landmarkPinRefs,
   hoverPillRef,
   hoverInnerRef,
@@ -753,14 +579,24 @@ function LandSceneContent({
     });
   }, [discovery, onSceneDiscovered]);
 
-  const clonedMaterialsRef = useRef<Map<THREE.Mesh, THREE.Material | THREE.Material[]>>(new Map());
+  interface PlotMaterialSet {
+    default: THREE.MeshStandardMaterial;
+    dimmed: THREE.MeshStandardMaterial;
+    selectedAvailable: THREE.MeshStandardMaterial;
+    selectedReserved: THREE.MeshStandardMaterial;
+    hoverAvailable: THREE.MeshStandardMaterial;
+    hoverReserved: THREE.MeshStandardMaterial;
+    filterAvailable: THREE.MeshStandardMaterial;
+    filterReserved: THREE.MeshStandardMaterial;
+  }
+
+  const plotMatPoolRef = useRef<{ regular: PlotMaterialSet; agri: PlotMaterialSet } | null>(null);
   const originalMaterialsRef = useRef<Map<THREE.Mesh, THREE.Material | THREE.Material[]>>(
     new Map()
   );
 
   useEffect(() => {
     const originals = new Map<THREE.Mesh, THREE.Material | THREE.Material[]>();
-    const clones = new Map<THREE.Mesh, THREE.Material | THREE.Material[]>();
     const nonPlotOriginals = new Map<THREE.Mesh, THREE.Material | THREE.Material[]>();
     const origRaycasts = new Map<THREE.Mesh, THREE.Mesh['raycast']>();
 
@@ -771,32 +607,87 @@ function LandSceneContent({
       metalness: 0.02,
       flatShading: true,
     });
-
-    let sharedSandTex: THREE.Texture | null = null;
-    gltf.scene.traverse((obj) => {
-      if (sharedSandTex || !(obj instanceof THREE.Mesh)) return;
-      const mats = Array.isArray(obj.material) ? obj.material : [obj.material];
-      for (const m of mats) {
-        if (
-          (m instanceof THREE.MeshStandardMaterial ||
-            m instanceof THREE.MeshPhysicalMaterial) &&
-          /^Sand With Rocks/i.test(m.name || '') &&
-          m.map
-        ) {
-          sharedSandTex = m.map;
-          sharedSandTex.wrapS = THREE.RepeatWrapping;
-          sharedSandTex.wrapT = THREE.RepeatWrapping;
-          sharedSandTex.anisotropy = isMobileViewport ? 2 : 4;
-          sharedSandTex.colorSpace = THREE.SRGBColorSpace;
-          sharedSandTex.needsUpdate = true;
-          break;
-        }
-      }
+    const seedbedGrassMat = new THREE.MeshStandardMaterial({
+      color: '#4c7e34',
+      roughness: 0.92,
+      metalness: 0.0,
+      envMapIntensity: 0.2,
     });
+
+    const maxAniso = isMobileViewport ? 1 : 2;
+    const plotGreeneryTex = getPlotGreeneryTexture(maxAniso, () => invalidate());
+    const agricultureFarmTex = getAgricultureFarmTexture(maxAniso, () => invalidate());
+
+    const buildPlotMaterialSet = (map: THREE.Texture): PlotMaterialSet => {
+      const make = (params: THREE.MeshStandardMaterialParameters) =>
+        new THREE.MeshStandardMaterial({
+          map,
+          metalness: 0.02,
+          envMapIntensity: 0.2,
+          polygonOffset: true,
+          polygonOffsetFactor: -1,
+          polygonOffsetUnits: -1,
+          ...params,
+        });
+
+      const avail = STATUS_COLORS.available;
+      const resv = STATUS_COLORS.reserved;
+
+      return {
+        default: make({ color: UNHOVERED_SAND_COLOR, roughness: 0.98 }),
+        dimmed: make({
+          color: DIMMED_SAND_COLOR,
+          transparent: true,
+          opacity: 0.36,
+          roughness: 1.0,
+        }),
+        selectedAvailable: make({
+          color: avail.color.clone().lerp(SELECTED_COLOR_BOOST, 0.22),
+          emissive: avail.emissive,
+          emissiveIntensity: 0.42,
+          roughness: 0.62,
+        }),
+        selectedReserved: make({
+          color: resv.color.clone().lerp(SELECTED_COLOR_BOOST, 0.22),
+          emissive: resv.emissive,
+          emissiveIntensity: 0.42,
+          roughness: 0.62,
+        }),
+        hoverAvailable: make({
+          color: avail.color.clone().offsetHSL(0, 0.03, 0.06),
+          emissive: avail.emissive,
+          emissiveIntensity: avail.hoverEmissive,
+          roughness: 0.62,
+        }),
+        hoverReserved: make({
+          color: resv.color.clone().offsetHSL(0, 0.03, 0.06),
+          emissive: resv.emissive,
+          emissiveIntensity: resv.hoverEmissive,
+          roughness: 0.62,
+        }),
+        filterAvailable: make({
+          color: avail.color,
+          emissive: avail.emissive,
+          emissiveIntensity: avail.baseEmissive,
+          roughness: 0.78,
+        }),
+        filterReserved: make({
+          color: resv.color,
+          emissive: resv.emissive,
+          emissiveIntensity: resv.baseEmissive,
+          roughness: 0.78,
+        }),
+      };
+    };
+
+    const pool = {
+      regular: buildPlotMaterialSet(plotGreeneryTex),
+      agri: buildPlotMaterialSet(agricultureFarmTex),
+    };
 
     gltf.scene.traverse((obj) => {
       if (!(obj instanceof THREE.Mesh)) return;
-      obj.castShadow = true;
+      obj.castShadow = !isMobileViewport;
       obj.receiveShadow = true;
 
       if (discovery.meshToPlotName.has(obj.uuid)) {
@@ -822,49 +713,78 @@ function LandSceneContent({
         }
         obj.material = roadCurbMat;
         obj.receiveShadow = true;
+      } else {
+        // Turn white/blank Grass seedbeds on Plane.914, Plane.022 & unnamed corner patch on Plane.024 lush green
+        const isPlane024 = logicalKey === 'plane024';
+        if (Array.isArray(obj.material)) {
+          let replaced = false;
+          const nextMats = obj.material.map((m) => {
+            const name = m?.name || '';
+            if (/^Grass/i.test(name) || (isPlane024 && !name)) {
+              replaced = true;
+              return seedbedGrassMat;
+            }
+            return m;
+          });
+          if (replaced) {
+            nonPlotOriginals.set(obj, obj.material);
+            obj.material = nextMats;
+            obj.receiveShadow = true;
+          }
+        } else if (obj.material) {
+          const name = obj.material.name || '';
+          if (/^Grass/i.test(name) || (isPlane024 && !name)) {
+            nonPlotOriginals.set(obj, obj.material);
+            obj.material = seedbedGrassMat;
+            obj.receiveShadow = true;
+          }
+        }
       }
     });
 
-    for (const meshes of discovery.plotMeshMap.values()) {
+    const hashPlotKey = (key: string) => {
+      let h = 2166136261;
+      for (let i = 0; i < key.length; i++) {
+        h ^= key.charCodeAt(i);
+        h = Math.imul(h, 16777619);
+      }
+      return h >>> 0;
+    };
+
+    let regularPlotIdx = 0;
+    for (const [plotName, meshes] of discovery.plotMeshMap.entries()) {
+      const normKey = normalizeMeshKey(plotName);
+      const isAgri1 = normKey === 'plane002';
+      const isAgri2 = normKey === 'plane001';
+      const isAgri = isAgri1 || isAgri2;
+
+      let plotAngle = 0;
+      let plotOffsetU = 0;
+      let plotOffsetV = 0;
+      if (!isAgri) {
+        const hash = hashPlotKey(normKey);
+        plotAngle = (regularPlotIdx * 2.399963229728653 + ((hash & 0xff) / 256) * 0.45) % (Math.PI * 2);
+        plotOffsetU = ((hash >>> 8) & 0xff) / 256;
+        plotOffsetV = ((hash >>> 16) & 0xff) / 256;
+        regularPlotIdx++;
+      }
+
       for (const mesh of meshes) {
         originals.set(mesh, mesh.material);
-        applyWorldPlanarXZUVs(mesh, 6, true);
-        const cloned = Array.isArray(mesh.material)
-          ? mesh.material.map((m) => m.clone())
-          : mesh.material.clone();
-
-        const clonedMats = Array.isArray(cloned) ? cloned : [cloned];
-        for (const m of clonedMats) {
-          if (
-            m instanceof THREE.MeshStandardMaterial ||
-            m instanceof THREE.MeshPhysicalMaterial
-          ) {
-            if (!m.map && sharedSandTex) {
-              m.map = sharedSandTex;
-            }
-            if (m.map) {
-              m.map.wrapS = THREE.RepeatWrapping;
-              m.map.wrapT = THREE.RepeatWrapping;
-              m.map.anisotropy = isMobileViewport ? 2 : 4;
-              m.map.colorSpace = THREE.SRGBColorSpace;
-            }
-            m.bumpMap = null;
-            m.roughnessMap = null;
-            m.metalness = 0.02;
-            m.polygonOffset = true;
-            m.polygonOffsetFactor = -1;
-            m.polygonOffsetUnits = -1;
-            m.needsUpdate = true;
-          }
+        if (isAgri1) {
+          applyWorldPlanarXZUVs(mesh, 20, true, -0.52);
+        } else if (isAgri2) {
+          applyWorldPlanarXZUVs(mesh, 20, true, 0.06);
+        } else {
+          applyWorldPlanarXZUVs(mesh, 24, true, plotAngle, plotOffsetU, plotOffsetV);
         }
 
-        clones.set(mesh, cloned);
-        mesh.material = cloned;
+        mesh.material = isAgri ? pool.agri.default : pool.regular.default;
       }
     }
 
     originalMaterialsRef.current = originals;
-    clonedMaterialsRef.current = clones;
+    plotMatPoolRef.current = pool;
     invalidate();
 
     return () => {
@@ -877,90 +797,50 @@ function LandSceneContent({
       for (const [mesh, origRaycast] of origRaycasts.entries()) {
         mesh.raycast = origRaycast;
       }
-      for (const cloned of clones.values()) {
-        if (Array.isArray(cloned)) {
-          cloned.forEach((m) => m.dispose());
-        } else {
-          cloned.dispose();
-        }
-      }
+      Object.values(pool.regular).forEach((m) => m.dispose());
+      Object.values(pool.agri).forEach((m) => m.dispose());
+      plotMatPoolRef.current = null;
       roadAsphalt.dispose();
       roadCurbMat.dispose();
+      seedbedGrassMat.dispose();
       originals.clear();
-      clones.clear();
       nonPlotOriginals.clear();
       origRaycasts.clear();
     };
   }, [gltf.scene, discovery, invalidate, isMobileViewport]);
 
-  // Apply natural sand color on unhovered plots, status highlights on hover/filter/selection
+  // Swap pre-built pooled plot materials on hover/filter/selection (zero material clones or recompiles)
   useEffect(() => {
+    const pool = plotMatPoolRef.current;
+    if (!pool) return;
+
     for (const plot of effectivePlots) {
       const meshes = discovery.plotMeshMap.get(plot.meshName) ?? [];
+      const normKey = normalizeMeshKey(plot.meshName);
+      const set = normKey === 'plane002' || normKey === 'plane001' ? pool.agri : pool.regular;
       const isSelected = selectedPlotName === plot.meshName;
       const isHovered = hoveredPlotName === plot.meshName;
       const isFilteredOut = statusFilter !== 'all' && plot.status !== statusFilter;
-      const style = STATUS_COLORS[plot.status];
+      const isAvailable = plot.status === 'available';
+
+      let targetMat: THREE.MeshStandardMaterial;
+      if (selectedPlotName && !isSelected) {
+        targetMat = set.default;
+      } else if (isFilteredOut && !isSelected) {
+        targetMat = set.dimmed;
+      } else if (isSelected) {
+        targetMat = isAvailable ? set.selectedAvailable : set.selectedReserved;
+      } else if (isHovered) {
+        targetMat = isAvailable ? set.hoverAvailable : set.hoverReserved;
+      } else if (statusFilter !== 'all') {
+        targetMat = isAvailable ? set.filterAvailable : set.filterReserved;
+      } else {
+        targetMat = set.default;
+      }
 
       for (const mesh of meshes) {
-        const mats = Array.isArray(mesh.material) ? mesh.material : [mesh.material];
-        for (const mat of mats) {
-          if (
-            !(mat instanceof THREE.MeshStandardMaterial || mat instanceof THREE.MeshPhysicalMaterial)
-          ) {
-            continue;
-          }
-
-          const prevTransparent = mat.transparent;
-
-          if (selectedPlotName && !isSelected) {
-            // Keep neighboring plots visible in natural warm mud & stone during focus
-            mat.color.copy(UNHOVERED_SAND_COLOR);
-            mat.emissive.copy(NO_EMISSIVE);
-            mat.emissiveIntensity = 0;
-            mat.transparent = false;
-            mat.opacity = 1;
-            mat.roughness = 0.98;
-          } else if (isFilteredOut && !isSelected) {
-            mat.color.copy(DIMMED_SAND_COLOR);
-            mat.emissive.copy(NO_EMISSIVE);
-            mat.emissiveIntensity = 0;
-            mat.transparent = true;
-            mat.opacity = 0.36;
-            mat.roughness = 1.0;
-          } else if (isSelected) {
-            mat.color.copy(style.color).lerp(SELECTED_COLOR_BOOST, 0.22);
-            mat.emissive.copy(style.emissive);
-            mat.emissiveIntensity = 0.42;
-            mat.transparent = false;
-            mat.opacity = 1;
-            mat.roughness = 0.62;
-          } else if (isHovered) {
-            mat.color.copy(style.color).offsetHSL(0, 0.03, 0.06);
-            mat.emissive.copy(style.emissive);
-            mat.emissiveIntensity = style.hoverEmissive;
-            mat.transparent = false;
-            mat.opacity = 1;
-            mat.roughness = 0.62;
-          } else if (statusFilter !== 'all') {
-            mat.color.copy(style.color);
-            mat.emissive.copy(style.emissive);
-            mat.emissiveIntensity = style.baseEmissive;
-            mat.transparent = false;
-            mat.opacity = 1;
-            mat.roughness = 0.78;
-          } else {
-            mat.color.copy(UNHOVERED_SAND_COLOR);
-            mat.emissive.copy(NO_EMISSIVE);
-            mat.emissiveIntensity = 0;
-            mat.transparent = false;
-            mat.opacity = 1;
-            mat.roughness = 0.98;
-          }
-
-          if (mat.transparent !== prevTransparent) {
-            mat.needsUpdate = true;
-          }
+        if (mesh.material !== targetMat) {
+          mesh.material = targetMat;
         }
       }
     }
@@ -1127,13 +1007,7 @@ function LandSceneContent({
       {selectedPlot && selectedMeshes.length > 0 && (
         <SelectedPlotOutline
           meshes={selectedMeshes}
-          accentHex={
-            selectedPlot.status === 'available'
-              ? '#059669'
-              : selectedPlot.status === 'reserved'
-                ? '#d97706'
-                : '#334155'
-          }
+          accentHex={selectedPlot.status === 'available' ? '#059669' : '#d97706'}
         />
       )}
 
@@ -1152,11 +1026,6 @@ function LandSceneContent({
         badgeRef={hoverBadgeRef}
         codeRef={hoverCodeRef}
         statusRef={hoverStatusRef}
-      />
-      <NearbyEdgeIndicatorsSync
-        enabled={!selectedPlotName}
-        pillRefs={edgePillRefs}
-        arrowRefs={edgeArrowRefs}
       />
       <LandmarkPinsOverlaySync
         enabled={!selectedPlotName}
@@ -1178,8 +1047,6 @@ export const LandCanvas = memo(function LandCanvas(props: LandCanvasProps) {
     window.addEventListener('resize', update, { passive: true });
     return () => window.removeEventListener('resize', update);
   }, []);
-  const edgePillRefs = useRef<Array<HTMLButtonElement | null>>([]);
-  const edgeArrowRefs = useRef<Array<HTMLSpanElement | null>>([]);
   const landmarkPinRefs = useRef<Array<HTMLDivElement | null>>([]);
   const hoverPillRef = useRef<HTMLDivElement>(null);
   const hoverInnerRef = useRef<HTMLDivElement>(null);
@@ -1199,7 +1066,7 @@ export const LandCanvas = memo(function LandCanvas(props: LandCanvasProps) {
 
       <SceneErrorBoundary>
         <Canvas
-          dpr={isMobileViewport ? [1, 1.25] : [1, 1.5]}
+          dpr={isMobileViewport ? [1, 1.15] : [1, 1.5]}
           frameloop="demand"
           shadows={!isMobileViewport}
           gl={{
@@ -1225,8 +1092,6 @@ export const LandCanvas = memo(function LandCanvas(props: LandCanvasProps) {
               {...props}
               isMobileViewport={isMobileViewport}
               blurOverlayRef={blurOverlayRef}
-              edgePillRefs={edgePillRefs}
-              edgeArrowRefs={edgeArrowRefs}
               landmarkPinRefs={landmarkPinRefs}
               hoverPillRef={hoverPillRef}
               hoverInnerRef={hoverInnerRef}
@@ -1338,39 +1203,6 @@ export const LandCanvas = memo(function LandCanvas(props: LandCanvasProps) {
           <span ref={hoverStatusRef} className="text-[11px] font-semibold text-[#5c5144] sm:text-xs" />
           <span className="pointer-events-none absolute -bottom-[5px] left-1/2 h-2.5 w-2.5 -translate-x-1/2 rotate-45 border-b border-r border-[#c5b69d] bg-[#f4ecdd]/95" />
         </div>
-      </div>
-
-      {/* Off-Screen Directional Edge Pointers for Nearby Client Projects */}
-      <div aria-label="Nearby projects directional indicators" className="pointer-events-none absolute inset-0 z-[18] overflow-hidden">
-        {NEARBY_PROJECTS.map((project, idx) => (
-          <button
-            key={project.id}
-            ref={(el) => {
-              edgePillRefs.current[idx] = el;
-            }}
-            type="button"
-            onClick={() => props.onSelectLocation?.(project.position)}
-            style={{ opacity: 0, pointerEvents: 'none' }}
-            className="fixed left-0 top-0 inline-flex items-center gap-1.5 whitespace-nowrap rounded-full border border-[#c5b69d]/90 bg-[#f4ecdd]/95 px-2.5 py-1.5 text-[10px] font-semibold text-[#262019] shadow-glass transition-opacity duration-200 hover:bg-[#ebe0cb] active:scale-95 sm:text-[11px] sm:backdrop-blur-xl"
-          >
-            <span
-              className="h-2 w-2 shrink-0 rounded-full"
-              style={{ backgroundColor: project.accent }}
-            />
-            <span>{project.label}</span>
-            <span
-              ref={(el) => {
-                edgeArrowRefs.current[idx] = el;
-              }}
-              aria-hidden="true"
-              className="inline-flex h-3.5 w-3.5 shrink-0 items-center justify-center text-[#5c5144]"
-            >
-              <svg viewBox="0 0 12 12" fill="none" stroke="currentColor" strokeWidth="1.8" className="h-2.5 w-2.5">
-                <path d="M2.5 6h7M6.5 3l3 3-3 3" strokeLinecap="round" strokeLinejoin="round" />
-              </svg>
-            </span>
-          </button>
-        ))}
       </div>
 
       {/* Soft wide feathered radial lens blur around the focused plot */}

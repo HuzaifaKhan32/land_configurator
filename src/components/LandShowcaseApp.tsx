@@ -109,15 +109,6 @@ export function LandShowcaseApp() {
     }));
   }, []);
 
-  const handleSelectLocation = useCallback((point: [number, number, number]) => {
-    setSelectedPlotName(null);
-    setCameraCommand((prev) => ({
-      type: 'location',
-      targetPoint: point,
-      nonce: prev.nonce + 1,
-    }));
-  }, []);
-
   // Escape key returns to overview
   useEffect(() => {
     const onKeyDown = (e: KeyboardEvent) => {
@@ -198,7 +189,6 @@ export function LandShowcaseApp() {
         onSceneDiscovered={handleSceneDiscovered}
         onHoverPlot={setHoveredPlotName}
         onSelectPlot={handleSelectPlot}
-        onSelectLocation={handleSelectLocation}
         onSceneReady={handleSceneReady}
       />
 

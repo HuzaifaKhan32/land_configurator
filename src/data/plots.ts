@@ -41,28 +41,6 @@ export const GOOGLE_MAPS_URL = resolveSafeMapsUrl(
 
 export const SITE_LOCATION_SHORT = 'Deh Shah Mureed, Malir';
 
-export interface NearbyProjectSpec {
-  id: 'village' | 'olive';
-  label: string;
-  position: [number, number, number];
-  accent: string;
-}
-
-export const NEARBY_PROJECTS: NearbyProjectSpec[] = [
-  {
-    id: 'village',
-    label: 'Al Jannat Village',
-    position: [23.8, 1.0, -386.4],
-    accent: '#0f766e',
-  },
-  {
-    id: 'olive',
-    label: 'Olive Farmhouse',
-    position: [64.2, 1.0, -405.0],
-    accent: '#4d7c0f',
-  },
-];
-
 export const PLOT_GALLERY_IMAGES: GalleryImage[] = [
   {
     src: '/images/gallery/site-boulevard.webp',
@@ -381,7 +359,7 @@ const COMPACT_PLOT_SPECS: CompactPlotSpec[] = [
     meshName: 'Cube.505',
     plotNumber: 5,
     zone: 'west-outer',
-    status: 'sold',
+    status: 'reserved',
     areaSqYds: 1146.2,
     dimensions: '46m × 23m',
     facing: 'West (30ft Road)',
@@ -534,7 +512,7 @@ const COMPACT_PLOT_SPECS: CompactPlotSpec[] = [
     meshName: 'Cube.007',
     plotNumber: 19,
     zone: 'west-inner-spine',
-    status: 'sold',
+    status: 'reserved',
     areaSqYds: 1000.0,
     dimensions: '38m × 23m',
     facing: 'East (30ft Central Avenue)',
@@ -594,7 +572,7 @@ const COMPACT_PLOT_SPECS: CompactPlotSpec[] = [
     meshName: 'Cube.012',
     plotNumber: 25,
     zone: 'west-inner-spine',
-    status: 'sold',
+    status: 'reserved',
     areaSqYds: 1000.0,
     dimensions: '38m × 23m',
     facing: 'East (30ft Central Avenue)',
@@ -638,7 +616,7 @@ const COMPACT_PLOT_SPECS: CompactPlotSpec[] = [
     meshName: 'Cube.028',
     plotNumber: 29,
     zone: 'east-inner-col',
-    status: 'sold',
+    status: 'reserved',
     areaSqYds: 1000.0,
     dimensions: '43m × 23m',
     facing: 'West (30ft Central Avenue)',
@@ -688,7 +666,7 @@ const COMPACT_PLOT_SPECS: CompactPlotSpec[] = [
     meshName: 'Cube.036',
     plotNumber: 34,
     zone: 'east-inner-col',
-    status: 'sold',
+    status: 'reserved',
     areaSqYds: 1000.0,
     dimensions: '43m × 23m',
     facing: 'West (30ft Central Avenue)',
@@ -742,7 +720,7 @@ const COMPACT_PLOT_SPECS: CompactPlotSpec[] = [
     meshName: 'Cube.038',
     plotNumber: 39,
     zone: 'east-outer-col',
-    status: 'sold',
+    status: 'reserved',
     areaSqYds: 1000.0,
     dimensions: '43m × 23m',
     facing: 'East (30ft Road)',
@@ -792,7 +770,7 @@ const COMPACT_PLOT_SPECS: CompactPlotSpec[] = [
     meshName: 'Cube.043',
     plotNumber: 44,
     zone: 'east-outer-col',
-    status: 'sold',
+    status: 'reserved',
     areaSqYds: 1000.0,
     dimensions: '43m × 23m',
     facing: 'East (30ft Road)',
@@ -832,7 +810,7 @@ const COMPACT_PLOT_SPECS: CompactPlotSpec[] = [
     meshName: 'Cube.033',
     plotNumber: 48,
     zone: 'east-north-front',
-    status: 'sold',
+    status: 'reserved',
     areaSqYds: 922.69,
     dimensions: '30m × 36m',
     facing: 'North-East Corner (60ft / 30ft Road)',

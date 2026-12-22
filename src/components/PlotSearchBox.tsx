@@ -22,11 +22,6 @@ const STATUS_META: Record<PlotStatus, { label: string; dotClass: string; textCla
     dotClass: 'bg-amber-600',
     textClass: 'text-amber-800',
   },
-  sold: {
-    label: 'Sold',
-    dotClass: 'bg-[#8d806e]',
-    textClass: 'text-[#5c5144]',
-  },
 };
 
 function extractPlotNumber(plot: DiscoveredPlot): number | null {

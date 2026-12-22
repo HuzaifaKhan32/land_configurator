@@ -25,11 +25,12 @@ export interface HouseAnchor {
   yaw: number;
 }
 
-export const SOCIETY_ORIGIN: Point2D = [84.93, -349.28];
+export const SOCIETY_ORIGIN: Point2D = [24.39, -296.98];
 export const SOCIETY_T: Point2D = [0.7567, -0.6538];
 export const SOCIETY_N: Point2D = [-0.6538, -0.7567];
-export const SOCIETY_RADIUS = 126;
-export const SOCIETY_RING_RADIUS = 90;
+export const SOCIETY_MIN_U = -36;
+export const SOCIETY_MAX_U = 36;
+export const SOCIETY_DEPTH_V = 58;
 
 export function societyToWorld(u: number, v: number): Point2D {
   return [
@@ -42,61 +43,86 @@ export const SOCIETY_CLEARANCE = {
   origin: SOCIETY_ORIGIN,
   t: SOCIETY_T,
   n: SOCIETY_N,
-  radius: 132,
+  minU: -41,
+  maxU: 41,
+  minV: -8,
+  maxV: 64,
 };
 
 function buildSocietyRoadPolylines(): RoadPolyline[] {
-  const ringPts: Point2D[] = [];
-  const segs = 32;
-  const startAng = 0.14;
-  const endAng = Math.PI - 0.14;
-  for (let i = 0; i <= segs; i++) {
-    const a = startAng + (i / segs) * (endAng - startAng);
-    ringPts.push(societyToWorld(Math.cos(a) * SOCIETY_RING_RADIUS, Math.sin(a) * SOCIETY_RING_RADIUS));
-  }
-
   return [
-    // Smooth 32-segment semi-circle ring road (R=90, width=7.0, continuous mitered curve)
+    // Main entrance spine from Main Gate NE road edge through gate arch at u = 2.0
     {
-      points: ringPts,
-      width: 7.0,
+      points: [societyToWorld(2.0, -0.85), societyToWorld(2.0, 20.6)],
+      width: 4.2,
       topY: 0.300,
     },
-    // Main entrance spine from Main Gate NE road edge through gate arch to Olive Farmhouse plaza
+    // Al Jannat Village short driveway connecting spine west edge to Village east gate
     {
-      points: [
-        societyToWorld(16, -0.85),
-        societyToWorld(16, 35.5),
-      ],
-      width: 9.0,
+      points: [societyToWorld(-7.0, 9.0), societyToWorld(-0.1, 9.0)],
+      width: 3.0,
+      topY: 0.296,
+    },
+    // Lower cross-roads (trimmed cleanly to spine & boulevard edges — zero overlap)
+    {
+      points: [societyToWorld(4.1, 19.1), societyToWorld(21.8, 19.1)],
+      width: 3.0,
+      topY: 0.296,
+    },
+    {
+      points: [societyToWorld(25.4, 19.1), societyToWorld(33.5, 19.1)],
+      width: 3.0,
+      topY: 0.296,
+    },
+    {
+      points: [societyToWorld(-33.5, 19.1), societyToWorld(-25.4, 19.1)],
+      width: 3.0,
+      topY: 0.296,
+    },
+    // East straight boulevard (south & north segments trimmed to Mid Cross-Avenue edges)
+    {
+      points: [societyToWorld(23.6, 3.0), societyToWorld(23.6, 38.2)],
+      width: 3.6,
       topY: 0.298,
     },
-    // Al Jannat Village driveway spur cleanly connecting spine west edge to Village east gate
     {
-      points: [
-        societyToWorld(11.5, 17.7),
-        societyToWorld(-0.5, 17.7),
-      ],
-      width: 5.5,
+      points: [societyToWorld(23.6, 41.8), societyToWorld(23.6, 53.0)],
+      width: 3.6,
+      topY: 0.298,
+    },
+    // West straight boulevard (south & north segments trimmed to Mid Cross-Avenue edges)
+    {
+      points: [societyToWorld(-23.6, 17.6), societyToWorld(-23.6, 38.2)],
+      width: 3.6,
+      topY: 0.298,
+    },
+    {
+      points: [societyToWorld(-23.6, 41.8), societyToWorld(-23.6, 53.0)],
+      width: 3.6,
+      topY: 0.298,
+    },
+    // Mid straight cross-avenue running full compact width (clear north of Olive Farmhouse)
+    {
+      points: [societyToWorld(-33.5, 40.0), societyToWorld(33.5, 40.0)],
+      width: 3.6,
+      topY: 0.300,
+    },
+    // Upper straight cross-avenue
+    {
+      points: [societyToWorld(-33.5, 54.5), societyToWorld(33.5, 54.5)],
+      width: 3.0,
       topY: 0.296,
     },
-    // East cross-avenue from spine east edge straight to inner edge of ring road
+    // West-mid sub-road serving West-inner tiny farmhouses
     {
-      points: [
-        societyToWorld(20.5, 31.5),
-        societyToWorld(80.6, 31.5),
-      ],
-      width: 7.0,
+      points: [societyToWorld(-21.8, 29.0), societyToWorld(2.0, 29.0)],
+      width: 2.8,
       topY: 0.296,
     },
-    // West-central avenue + north-south central boulevard (clear of Village v<=34.1 & Olive u>=4.3)
+    // Center-north sub-road separating North-row blocks
     {
-      points: [
-        societyToWorld(-72.0, 48.0),
-        societyToWorld(-12.0, 48.0),
-        societyToWorld(-12.0, 85.7),
-      ],
-      width: 7.0,
+      points: [societyToWorld(0.0, 41.8), societyToWorld(0.0, 53.0)],
+      width: 3.0,
       topY: 0.296,
     },
   ];
@@ -626,9 +652,87 @@ function buildMiteredRibbonGeometry(
   return geo;
 }
 
+/**
+ * Builds a single merged low-poly BufferGeometry of yellow dashed road centerlines
+ * matching the Main Plan's internal road markings, strictly for society roads.
+ */
+function buildSocietyDashGeometry(
+  polylines: RoadPolyline[],
+  defaultTopY: number
+): THREE.BufferGeometry {
+  const positions: number[] = [];
+  const normals: number[] = [];
+
+  const dashLen = 2.2;
+  const gapLen = 2.8;
+  const halfW = 0.095;
+
+  for (const poly of polylines) {
+    const pts = poly.points;
+    if (pts.length < 2) continue;
+    const y = (poly.topY ?? defaultTopY) + 0.028;
+
+    for (let i = 0; i < pts.length - 1; i++) {
+      const [ax, az] = pts[i];
+      const [bx, bz] = pts[i + 1];
+      const dx = bx - ax;
+      const dz = bz - az;
+      const len = Math.hypot(dx, dz);
+      const inset = Math.min(1.8, len * 0.2);
+      const usableLen = len - 2 * inset;
+      if (usableLen < dashLen) continue;
+
+      const count = Math.floor((usableLen + gapLen) / (dashLen + gapLen));
+      if (count <= 0) continue;
+
+      const patternLen = count * dashLen + (count - 1) * gapLen;
+      const startD = (len - patternLen) * 0.5;
+      const tx = dx / len;
+      const tz = dz / len;
+      const nx = -tz;
+      const nz = tx;
+
+      for (let k = 0; k < count; k++) {
+        const d0 = startD + k * (dashLen + gapLen);
+        const d1 = d0 + dashLen;
+
+        const p0x = ax + tx * d0;
+        const p0z = az + tz * d0;
+        const p1x = ax + tx * d1;
+        const p1z = az + tz * d1;
+
+        const l0x = p0x + nx * halfW;
+        const l0z = p0z + nz * halfW;
+        const r0x = p0x - nx * halfW;
+        const r0z = p0z - nz * halfW;
+        const l1x = p1x + nx * halfW;
+        const l1z = p1z + nz * halfW;
+        const r1x = p1x - nx * halfW;
+        const r1z = p1z - nz * halfW;
+
+        positions.push(
+          l0x, y, l0z,
+          l1x, y, l1z,
+          r1x, y, r1z,
+          l0x, y, l0z,
+          r1x, y, r1z,
+          r0x, y, r0z
+        );
+        normals.push(0, 1, 0, 0, 1, 0, 0, 1, 0, 0, 1, 0, 0, 1, 0, 0, 1, 0);
+      }
+    }
+  }
+
+  const geo = new THREE.BufferGeometry();
+  geo.setAttribute('position', new THREE.Float32BufferAttribute(positions, 3));
+  geo.setAttribute('normal', new THREE.Float32BufferAttribute(normals, 3));
+  return geo;
+}
+
 export interface RoadNetworkResult {
   asphaltGeo: THREE.BufferGeometry;
   societyAsphaltGeo: THREE.BufferGeometry;
+  societyDashGeo: THREE.BufferGeometry;
   dirtTrackGeo: THREE.BufferGeometry;
   roadSegments: RoadSegment2D[];
   houseAnchors: HouseAnchor[];
@@ -640,6 +744,7 @@ export function buildRoadNetwork(baseY: number): RoadNetworkResult {
 
   const asphaltGeo = buildRibbonGeometry(asphaltPolys, 0.291, 'asphaltSlab', 5.272, baseY);
   const societyAsphaltGeo = buildMiteredRibbonGeometry(societyPolys, 0.298, baseY, 12);
+  const societyDashGeo = buildSocietyDashGeometry(societyPolys, 0.298);
   const dirtTrackGeo = buildRibbonGeometry(DIRT_TRACK_POLYLINES, baseY + 0.24, 'alongTrack', 14);
 
   const roadSegments: RoadSegment2D[] = [];
@@ -656,6 +761,7 @@ export function buildRoadNetwork(baseY: number): RoadNetworkResult {
   return {
     asphaltGeo,
     societyAsphaltGeo,
+    societyDashGeo,
     dirtTrackGeo,
     roadSegments,
     houseAnchors,

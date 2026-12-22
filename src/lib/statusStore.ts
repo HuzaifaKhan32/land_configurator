@@ -3,7 +3,7 @@ import path from 'node:path';
 import { VALID_ADMIN_PLOT_KEYS } from '@/data/plots';
 import type { PlotStatus } from '@/types/plot';
 
-const VALID_STATUSES = new Set<PlotStatus>(['available', 'reserved', 'sold']);
+const VALID_STATUSES = new Set<PlotStatus>(['available', 'reserved']);
 const REDIS_KEY = 'al_jannat_plot_statuses';
 const LOCAL_STORE_PATH = path.resolve(process.cwd(), 'data', 'plot-statuses.json');
 
@@ -50,9 +50,10 @@ export function sanitizeStatusMap(raw: unknown): Record<string, PlotStatus> {
   for (const [key, val] of Object.entries(raw as Record<string, unknown>)) {
     if (!VALID_ADMIN_PLOT_KEYS.has(key)) continue;
     if (typeof val !== 'string') continue;
-    const lower = val.trim().toLowerCase() as PlotStatus;
-    if (!VALID_STATUSES.has(lower)) continue;
-    out[key] = lower;
+    const rawLower = val.trim().toLowerCase();
+    const normalized = (rawLower === 'sold' ? 'reserved' : rawLower) as PlotStatus;
+    if (!VALID_STATUSES.has(normalized)) continue;
+    out[key] = normalized;
   }
   return out;
 }

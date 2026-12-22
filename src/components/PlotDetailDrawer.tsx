@@ -47,11 +47,6 @@ const STATUS_STYLES: Record<PlotStatus, { label: string; badge: string; dot: str
     badge: 'border-amber-700/25 bg-amber-900/10 text-amber-900',
     dot: 'bg-amber-600',
   },
-  sold: {
-    label: 'Sold',
-    badge: 'border-[#c9bda8] bg-[#e5dccb] text-[#5c5144]',
-    dot: 'bg-[#8d806e]',
-  },
 };
 
 export function PlotDetailDrawer({

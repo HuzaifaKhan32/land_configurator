@@ -38,12 +38,6 @@ const STATUS_BUTTONS: Array<{
     activeClass: 'border-amber-700 bg-amber-700 text-[#fbf8f2] shadow-sm',
     dotClass: 'bg-amber-600',
   },
-  {
-    value: 'sold',
-    label: 'Sold',
-    activeClass: 'border-[#5c5144] bg-[#5c5144] text-[#fbf8f2] shadow-sm',
-    dotClass: 'bg-[#8d806e]',
-  },
 ];
 
 function buildDefaultStatusMap(): Record<string, PlotStatus> {
@@ -171,7 +165,7 @@ export default function AdminStatusPage() {
   }, [draftStatuses, savedStatuses]);
 
   const counts = useMemo(() => {
-    const result = { all: ADMIN_PLOT_CATALOG.length, available: 0, reserved: 0, sold: 0 };
+    const result = { all: ADMIN_PLOT_CATALOG.length, available: 0, reserved: 0 };
     for (const plot of ADMIN_PLOT_CATALOG) {
       const st = draftStatuses[plot.key] ?? plot.defaultStatus;
       result[st] += 1;
@@ -263,7 +257,7 @@ export default function AdminStatusPage() {
               Sign in to manage statuses
             </h1>
             <p className="mt-1 text-xs leading-relaxed text-[#6d6152]">
-              Update plot availability (Available, Reserved, or Sold). Prices, areas, and map
+              Update plot availability (Available or Reserved). Prices, areas, and map
               geometry cannot be altered here.
             </p>
           </div>
@@ -430,16 +424,10 @@ export default function AdminStatusPage() {
         {/* Controls Bar */}
         <div className="mt-5 flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
           <div className="flex flex-wrap items-center gap-1.5">
-            {(['all', 'available', 'reserved', 'sold'] as StatusFilter[]).map((key) => {
+            {(['all', 'available', 'reserved'] as StatusFilter[]).map((key) => {
               const isActive = filter === key;
               const label =
-                key === 'all'
-                  ? 'All'
-                  : key === 'available'
-                    ? 'Available'
-                    : key === 'reserved'
-                      ? 'Reserved'
-                      : 'Sold';
+                key === 'all' ? 'All' : key === 'available' ? 'Available' : 'Reserved';
               return (
                 <button
                   key={key}

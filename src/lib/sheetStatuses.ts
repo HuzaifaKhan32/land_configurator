@@ -1,7 +1,7 @@
 import { getPlotShareSlug } from '@/data/plots';
 import type { DiscoveredPlot, PlotStatus } from '@/types/plot';
 
-const VALID_STATUSES = new Set<PlotStatus>(['available', 'reserved', 'sold']);
+const VALID_STATUSES = new Set<PlotStatus>(['available', 'reserved']);
 const MAX_CSV_BYTES = 200_000;
 const FETCH_TIMEOUT_MS = 8_000;
 const CACHE_BUCKET_MS = 30_000;
@@ -117,7 +117,7 @@ export function parseStatusCsv(csvText: string): Record<string, PlotStatus> {
 
     const [rawPlot, rawStatus] = cols;
     const keyLower = rawPlot.toLowerCase();
-    const statusLower = rawStatus.toLowerCase() as PlotStatus;
+    const rawStatusLower = rawStatus.toLowerCase();
 
     // Skip header row
     if (
@@ -125,11 +125,12 @@ export function parseStatusCsv(csvText: string): Record<string, PlotStatus> {
       keyLower === 'plot name' ||
       keyLower === 'name' ||
       keyLower === 'id' ||
-      statusLower === ('status' as string)
+      rawStatusLower === 'status'
     ) {
       continue;
     }
 
+    const statusLower = (rawStatusLower === 'sold' ? 'reserved' : rawStatusLower) as PlotStatus;
     if (!VALID_STATUSES.has(statusLower)) continue;
 
     const normalizedKey = normalizePlotStatusKey(rawPlot);
@@ -162,7 +163,8 @@ export async function fetchLivePlotStatuses(
       if (data.statuses && typeof data.statuses === 'object') {
         for (const [k, v] of Object.entries(data.statuses)) {
           if (typeof v === 'string') {
-            const lower = v.trim().toLowerCase() as PlotStatus;
+            const rawLower = v.trim().toLowerCase();
+            const lower = (rawLower === 'sold' ? 'reserved' : rawLower) as PlotStatus;
             if (VALID_STATUSES.has(lower)) {
               out[normalizePlotStatusKey(k)] = lower;
             }

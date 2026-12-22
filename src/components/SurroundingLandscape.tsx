@@ -294,14 +294,16 @@ function buildSceneClearanceField(
     }
   }
 
-  // Flatten & reserve the entire semi-circle Al Jannat Village society footprint
+  // Flatten & reserve the compact rectangular Al Jannat Village box society footprint
   {
-    const { origin, t, n, radius } = SOCIETY_CLEARANCE;
-    const rSq = radius * radius;
-    const gx0 = Math.max(0, Math.floor(((origin[0] - radius - minX) / spanX) * gridN));
-    const gx1 = Math.min(gridN - 1, Math.floor(((origin[0] + radius - minX) / spanX) * gridN));
-    const gz0 = Math.max(0, Math.floor(((origin[1] - radius - minZ) / spanZ) * gridN));
-    const gz1 = Math.min(gridN - 1, Math.floor(((origin[1] + radius - minZ) / spanZ) * gridN));
+    const { origin, t, n, minU, maxU, minV, maxV } = SOCIETY_CLEARANCE;
+    const maxAbsU = Math.max(Math.abs(minU), Math.abs(maxU));
+    const maxAbsV = Math.max(Math.abs(minV), Math.abs(maxV));
+    const boundR = Math.hypot(maxAbsU, maxAbsV);
+    const gx0 = Math.max(0, Math.floor(((origin[0] - boundR - minX) / spanX) * gridN));
+    const gx1 = Math.min(gridN - 1, Math.floor(((origin[0] + boundR - minX) / spanX) * gridN));
+    const gz0 = Math.max(0, Math.floor(((origin[1] - boundR - minZ) / spanZ) * gridN));
+    const gz1 = Math.min(gridN - 1, Math.floor(((origin[1] + boundR - minZ) / spanZ) * gridN));
     for (let gz = gz0; gz <= gz1; gz++) {
       const wz = minZ + (gz + 0.5) * cellH;
       const dz = wz - origin[1];
@@ -310,7 +312,7 @@ function buildSceneClearanceField(
         const dx = wx - origin[0];
         const u = dx * t[0] + dz * t[1];
         const v = dx * n[0] + dz * n[1];
-        if (v >= -8 && u * u + v * v <= rSq) {
+        if (u >= minU && u <= maxU && v >= minV && v <= maxV) {
           distGrid[gz * gridN + gx] = 0;
         }
       }
@@ -578,6 +580,7 @@ export const SurroundingLandscape = memo(function SurroundingLandscape({
       disposeAsphalt = () => fallback.dispose();
     }
 
+    // Only the society's internal roads use the Main Plan's seamless /models/road.webp material
     const societyAsphalt = createAsphaltRoadMaterial(1, 1);
     societyAsphalt.material.polygonOffset = true;
     societyAsphalt.material.polygonOffsetFactor = -1;
@@ -597,18 +600,28 @@ export const SurroundingLandscape = memo(function SurroundingLandscape({
       polygonOffsetUnits: -1,
     });
 
+    const societyDashMat = new THREE.MeshStandardMaterial({
+      color: '#d9a820',
+      roughness: 0.72,
+      metalness: 0.04,
+      polygonOffset: true,
+      polygonOffsetFactor: -2,
+      polygonOffsetUnits: -2,
+    });
+
     return {
       asphaltMaterial,
       disposeAsphalt,
       societyAsphaltMaterial: societyAsphalt.material,
       disposeSocietyAsphalt: () => societyAsphalt.dispose(),
+      societyDashMat,
       dirtTrackMat,
     };
   }, [gl, sceneRoot, isMobile]);
 
   const { terrainGeo, terrainMat } = useMemo(() => {
     const sandTex = createDesertSandTexture(isMobile ? 2 : gl.capabilities.getMaxAnisotropy());
-    const terrainSegs = isMobile ? 36 : 52;
+    const terrainSegs = isMobile ? 28 : 44;
     const geo = new THREE.PlaneGeometry(2400, 2400, terrainSegs, terrainSegs);
     geo.rotateX(-Math.PI / 2);
 
@@ -647,8 +660,14 @@ export const SurroundingLandscape = memo(function SurroundingLandscape({
       const socDz = wz - SOCIETY_CLEARANCE.origin[1];
       const socU = socDx * SOCIETY_CLEARANCE.t[0] + socDz * SOCIETY_CLEARANCE.t[1];
       const socV = socDx * SOCIETY_CLEARANCE.n[0] + socDz * SOCIETY_CLEARANCE.n[1];
-      const socDist = Math.hypot(socU, Math.max(0, socV));
-      const nearSociety = 1.0 - smoothstep(115, 195, socDist);
+      const du = Math.max(
+        0,
+        SOCIETY_CLEARANCE.minU + 6 - socU,
+        socU - (SOCIETY_CLEARANCE.maxU - 6)
+      );
+      const dv = Math.max(0, socV - (SOCIETY_CLEARANCE.maxV - 6), -socV);
+      const socDist = Math.hypot(du, dv);
+      const nearSociety = 1.0 - smoothstep(0, 75, socDist);
       const greeneryT = Math.min(0.68, Math.max(nearEstate * 0.42 * greenNoise, nearSociety * 0.52));
 
       tmp.copy(cFlatSand).lerp(cDryWash, washT * 0.5);
@@ -756,11 +775,11 @@ export const SurroundingLandscape = memo(function SurroundingLandscape({
     const rng = createRng(20261218);
     const dummy = new THREE.Object3D();
 
-    const maxPalms = isMobile ? 48 : 80;
-    const maxAcacias = isMobile ? 18 : 30;
-    const maxRocks = isMobile ? 45 : 80;
-    const maxShrubs = isMobile ? 68 : 115;
-    const maxHouses = isMobile ? 10 : 18;
+    const maxPalms = isMobile ? 42 : 72;
+    const maxAcacias = isMobile ? 14 : 24;
+    const maxRocks = isMobile ? 36 : 64;
+    const maxShrubs = isMobile ? 52 : 85;
+    const maxHouses = isMobile ? 8 : 16;
 
     const palms: InstancePlacement[] = [];
     const acacias: InstancePlacement[] = [];
@@ -973,7 +992,7 @@ export const SurroundingLandscape = memo(function SurroundingLandscape({
 
   const sandstormLayer = useMemo(() => {
     const puffTex = createSandstormPuffTexture();
-    const count = isMobile ? 95 : 380;
+    const count = isMobile ? 60 : 180;
     const rng = createRng(904517);
 
     const positions = new Float32Array(count * 3);
@@ -1013,7 +1032,7 @@ export const SurroundingLandscape = memo(function SurroundingLandscape({
 
     const mat = new THREE.PointsMaterial({
       map: puffTex,
-      size: isMobile ? 92 : 128,
+      size: isMobile ? 98 : 138,
       sizeAttenuation: true,
       transparent: true,
       opacity: isMobile ? 0.28 : 0.34,
@@ -1054,9 +1073,11 @@ export const SurroundingLandscape = memo(function SurroundingLandscape({
     applyInstances(houseWallRef.current, placements.houses, true);
     applyInstances(houseTrimRef.current, placements.houses, false);
 
-    gl.shadowMap.needsUpdate = true;
+    if (!isMobile) {
+      gl.shadowMap.needsUpdate = true;
+    }
     invalidate();
-  }, [placements, gl, invalidate]);
+  }, [placements, gl, invalidate, isMobile]);
 
   useEffect(() => {
     return () => {
@@ -1064,9 +1085,11 @@ export const SurroundingLandscape = memo(function SurroundingLandscape({
       terrainMat.dispose();
       roadNetwork.asphaltGeo.dispose();
       roadNetwork.societyAsphaltGeo.dispose();
+      roadNetwork.societyDashGeo.dispose();
       roadNetwork.dirtTrackGeo.dispose();
       roadMaterials.disposeAsphalt();
       roadMaterials.disposeSocietyAsphalt();
+      roadMaterials.societyDashMat.dispose();
       roadMaterials.dirtTrackMat.dispose();
       propAssets.palmTrunkGeo.dispose();
       propAssets.palmCrownGeo.dispose();
@@ -1117,6 +1140,12 @@ export const SurroundingLandscape = memo(function SurroundingLandscape({
       <mesh
         geometry={roadNetwork.societyAsphaltGeo}
         material={roadMaterials.societyAsphaltMaterial}
+        receiveShadow
+        raycast={noopRaycast}
+      />
+      <mesh
+        geometry={roadNetwork.societyDashGeo}
+        material={roadMaterials.societyDashMat}
         receiveShadow
         raycast={noopRaycast}
       />

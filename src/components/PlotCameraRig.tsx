@@ -155,9 +155,9 @@ export function PlotCameraRig({
     if (!sceneBounds || !controlsRef.current || transitionRef.current) return;
     const t = controlsRef.current.target;
 
-    const clampedX = THREE.MathUtils.clamp(t.x, -135, 105);
+    const clampedX = THREE.MathUtils.clamp(t.x, -125, 95);
     const clampedY = THREE.MathUtils.clamp(t.y, sceneBounds.min[1], sceneBounds.max[1]);
-    const clampedZ = THREE.MathUtils.clamp(t.z, -385, 185);
+    const clampedZ = THREE.MathUtils.clamp(t.z, -305, 185);
 
     const dx = clampedX - t.x;
     const dy = clampedY - t.y;

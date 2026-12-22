@@ -32,7 +32,7 @@ export function createOliveTreeGeometries(): {
 } {
   const trunkParts: THREE.BufferGeometry[] = [];
 
-  const mainTrunk = new THREE.CylinderGeometry(0.32, 0.58, 3.1, 7);
+  const mainTrunk = new THREE.CylinderGeometry(0.32, 0.58, 3.1, 5);
   mainTrunk.translate(0, 1.55, 0);
   trunkParts.push(mainTrunk);
 
@@ -43,7 +43,7 @@ export function createOliveTreeGeometries(): {
   ];
 
   for (const b of branches) {
-    const limb = new THREE.CylinderGeometry(0.14, 0.26, b.h, 6);
+    const limb = new THREE.CylinderGeometry(0.14, 0.26, b.h, 5);
     limb.rotateX(b.rx);
     limb.rotateZ(b.rz);
     limb.translate(b.tx, 2.7, b.tz);
@@ -58,11 +58,10 @@ export function createOliveTreeGeometries(): {
     [0.75, 4.35, 1.35, 1.5, 1.15, 1.45],
     [-0.95, 4.65, -1.25, 1.55, 1.2, 1.5],
     [0.25, 5.85, -0.2, 1.45, 1.05, 1.45],
-    [-0.45, 5.55, 0.45, 1.25, 0.95, 1.25],
   ];
 
   for (const [cx, cy, cz, sx, sy, sz] of clumps) {
-    const puff = new THREE.IcosahedronGeometry(1, 1);
+    const puff = new THREE.IcosahedronGeometry(1, 0);
     puff.scale(sx, sy, sz);
     puff.rotateY(cx * 0.7 + cz * 0.4);
     puff.translate(cx, cy, cz);
@@ -71,36 +70,6 @@ export function createOliveTreeGeometries(): {
 
   return {
     trunkGeo: mergeClean(trunkParts),
-    crownGeo: mergeClean(crownParts),
-  };
-}
-
-/**
- * Builds a slender trunk + 4-tier tapering flame-shaped Italian Cypress canopy.
- */
-export function createCypressTreeGeometries(): {
-  trunkGeo: THREE.BufferGeometry;
-  crownGeo: THREE.BufferGeometry;
-} {
-  const trunk = new THREE.CylinderGeometry(0.18, 0.34, 2.1, 6);
-  trunk.translate(0, 1.05, 0);
-
-  const crownParts: THREE.BufferGeometry[] = [];
-  const tiers: Array<[number, number, number, number]> = [
-    [1.45, 2.8, 3.0, 7],
-    [1.35, 3.4, 4.9, 7],
-    [1.05, 3.6, 6.9, 7],
-    [0.68, 3.2, 8.9, 7],
-  ];
-
-  for (const [radius, height, cy, segs] of tiers) {
-    const cone = new THREE.ConeGeometry(radius, height, segs);
-    cone.translate(0, cy, 0);
-    crownParts.push(cone);
-  }
-
-  return {
-    trunkGeo: trunk,
     crownGeo: mergeClean(crownParts),
   };
 }
@@ -255,7 +224,7 @@ export function createDesertAcaciaGeometries(): {
   ];
 
   for (const [cx, cy, cz, sx, sy, sz, rot] of lobes) {
-    const lobe = new THREE.IcosahedronGeometry(1, 1);
+    const lobe = new THREE.IcosahedronGeometry(1, 0);
     lobe.scale(sx, sy, sz);
     lobe.rotateY(rot);
     lobe.translate(cx, cy, cz);
@@ -273,7 +242,7 @@ export function createDesertAcaciaGeometries(): {
  * firmly embedded in desert dunes.
  */
 export function createDesertRockGeometry(): THREE.BufferGeometry {
-  const base = new THREE.DodecahedronGeometry(1, 1);
+  const base = new THREE.DodecahedronGeometry(1, 0);
   const geo = base.toNonIndexed();
   base.dispose();
   geo.deleteAttribute('uv');

@@ -1,4 +1,4 @@
-export type PlotStatus = 'available' | 'reserved' | 'sold';
+export type PlotStatus = 'available' | 'reserved';
 
 export type StatusFilter = 'all' | PlotStatus;
 
