@@ -17,21 +17,24 @@ const FILTER_OPTIONS: Array<{
 }> = [
   {
     value: 'all',
-    label: 'All',
-    dotClass: 'bg-[#8d806e]',
-    activeClass: 'bg-[#262019] text-[#fbf8f2] shadow-sm',
+    label: 'All Plots',
+    dotClass: 'bg-[#e5be67]',
+    activeClass:
+      'bg-gradient-to-r from-[#e5be67] to-[#cfa044] text-[#1a140c] font-bold shadow-md shadow-amber-950/30',
   },
   {
     value: 'available',
     label: 'Available',
-    dotClass: 'bg-emerald-600',
-    activeClass: 'bg-[#245539] text-[#fbf8f2] shadow-sm',
+    dotClass: 'bg-emerald-400',
+    activeClass:
+      'bg-gradient-to-r from-emerald-600 to-emerald-700 text-[#fbfaf6] font-bold shadow-md shadow-emerald-950/40',
   },
   {
     value: 'reserved',
     label: 'Reserved',
-    dotClass: 'bg-amber-600',
-    activeClass: 'bg-amber-700 text-[#fbf8f2] shadow-sm',
+    dotClass: 'bg-amber-400',
+    activeClass:
+      'bg-gradient-to-r from-amber-500 to-amber-600 text-[#1a140c] font-bold shadow-md shadow-amber-950/30',
   },
 ];
 
@@ -51,7 +54,7 @@ export function StatusFilterBar({
     <div
       role="tablist"
       aria-label="Filter plots by availability status"
-      className={`custom-scrollbar inline-flex max-w-[calc(100vw-24px)] flex-nowrap items-center gap-0.5 overflow-x-auto rounded-full border border-[#c5b69d]/90 bg-[#f4ecdd]/95 p-1 shadow-glass sm:gap-1 sm:p-1.5 sm:backdrop-blur-xl ${
+      className={`custom-scrollbar inline-flex max-w-[calc(100vw-24px)] flex-nowrap items-center gap-0.5 overflow-x-auto rounded-full border border-[#d4af64]/40 bg-[#18140f]/90 p-1 shadow-2xl shadow-black/40 sm:gap-1 sm:p-1.5 sm:backdrop-blur-xl ${
         disabled ? 'pointer-events-none' : 'pointer-events-auto'
       }`}
     >
@@ -64,23 +67,29 @@ export function StatusFilterBar({
             role="tab"
             aria-selected={isActive}
             onClick={() => onFilterChange(option.value)}
-            className={`inline-flex shrink-0 items-center gap-1 whitespace-nowrap rounded-full px-2 py-1 text-[11px] font-semibold transition-all duration-150 sm:gap-1.5 sm:px-3 sm:py-1.5 sm:text-[13px] ${
+            className={`inline-flex shrink-0 items-center gap-1 whitespace-nowrap rounded-full px-2.5 py-1 text-[11px] font-semibold transition-all duration-150 sm:gap-1.5 sm:px-3.5 sm:py-1.5 sm:text-[13px] ${
               isActive
                 ? option.activeClass
-                : 'text-[#4e4438] hover:bg-[#ebe0cb]/85 hover:text-[#262019]'
+                : 'text-[#e5dcc9] hover:bg-[#2a2319]/90 hover:text-[#fbf7ee]'
             }`}
           >
             <span
               className={`h-1.5 w-1.5 rounded-full sm:h-2 sm:w-2 ${
-                isActive ? 'bg-[#fbf8f2]/90' : option.dotClass
+                isActive
+                  ? option.value === 'available'
+                    ? 'bg-white'
+                    : 'bg-[#1a140c]/80'
+                  : option.dotClass
               }`}
             />
             <span>{option.label}</span>
             <span
-              className={`rounded-full px-1.5 py-0.5 text-[10px] font-semibold tabular-nums sm:text-[11px] ${
+              className={`rounded-full px-1.5 py-0.5 text-[10px] font-bold tabular-nums sm:text-[11px] ${
                 isActive
-                  ? 'bg-white/20 text-[#fbf8f2]'
-                  : 'bg-[#e5d9c3] text-[#5c5144]'
+                  ? option.value === 'available'
+                    ? 'bg-white/20 text-white'
+                    : 'bg-[#1a140c]/15 text-[#1a140c]'
+                  : 'bg-[#2a2319] text-[#e5be67]'
               }`}
             >
               {counts[option.value]}

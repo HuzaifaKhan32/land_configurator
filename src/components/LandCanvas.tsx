@@ -41,6 +41,7 @@ import type {
   PlotStatus,
   SceneBoundsInfo,
   StatusFilter,
+  ViewMode,
 } from '@/types/plot';
 
 interface LandCanvasProps {
@@ -49,6 +50,7 @@ interface LandCanvasProps {
   statusFilter: StatusFilter;
   statusOverrides?: Record<string, PlotStatus>;
   cameraCommand: CameraCommand;
+  viewMode: ViewMode;
   onSceneDiscovered: (data: {
     plots: DiscoveredPlot[];
     sceneBounds: SceneBoundsInfo;
@@ -76,12 +78,12 @@ const STATUS_COLORS: Record<
   },
 };
 
-const UNHOVERED_SAND_COLOR = new THREE.Color('#faf7f0');
+const UNHOVERED_SAND_COLOR = new THREE.Color('#ffffff');
 const NO_EMISSIVE = new THREE.Color('#000000');
 const DIMMED_SAND_COLOR = new THREE.Color('#c2b7a5');
 const SELECTED_COLOR_BOOST = new THREE.Color('#fef3c7');
 
-const ROAD_SURFACE_KEYS = new Set(['plane', 'plane003', 'plane021']);
+const ROAD_SURFACE_KEYS = new Set(['plane', 'plane003', 'plane021', 'cube427']);
 const ROAD_CURB_KEYS = new Set([
   'cube194',
   'cube195',
@@ -533,6 +535,7 @@ interface LandSceneContentProps {
   hoverCodeRef: React.RefObject<HTMLSpanElement | null>;
   hoverStatusRef: React.RefObject<HTMLSpanElement | null>;
   cameraCommand: CameraCommand;
+  viewMode: ViewMode;
   onSceneDiscovered: LandCanvasProps['onSceneDiscovered'];
   onHoverPlot: (meshName: string | null) => void;
   onSelectPlot: (meshName: string) => void;
@@ -553,6 +556,7 @@ function LandSceneContent({
   hoverCodeRef,
   hoverStatusRef,
   cameraCommand,
+  viewMode,
   onSceneDiscovered,
   onHoverPlot,
   onSelectPlot,
@@ -614,7 +618,7 @@ function LandSceneContent({
       envMapIntensity: 0.2,
     });
 
-    const maxAniso = isMobileViewport ? 1 : 2;
+    const maxAniso = isMobileViewport ? 4 : 2;
     const plotGreeneryTex = getPlotGreeneryTexture(maxAniso, () => invalidate());
     const agricultureFarmTex = getAgricultureFarmTexture(maxAniso, () => invalidate());
 
@@ -634,7 +638,12 @@ function LandSceneContent({
       const resv = STATUS_COLORS.reserved;
 
       return {
-        default: make({ color: UNHOVERED_SAND_COLOR, roughness: 0.98 }),
+        default: make({
+          color: UNHOVERED_SAND_COLOR,
+          roughness: 0.9,
+          metalness: 0.01,
+          envMapIntensity: 0.14,
+        }),
         dimmed: make({
           color: DIMMED_SAND_COLOR,
           transparent: true,
@@ -914,11 +923,6 @@ function LandSceneContent({
     }
   };
 
-  const shadowSpan = Math.min(
-    Math.max(discovery.sceneBounds.size[0], discovery.sceneBounds.size[2], 120) * 0.72,
-    460
-  );
-
   const readyNotifiedRef = useRef(false);
 
   useEffect(() => {
@@ -935,8 +939,8 @@ function LandSceneContent({
 
   return (
     <>
-      <color attach="background" args={['#DFC092']} />
-      <fog attach="fog" args={['#DFC092', 440, 1180]} />
+      <color attach="background" args={['#DFC496']} />
+      <fog attach="fog" args={['#DFC496', 540, 1520]} />
 
       <ambientLight color="#FFF3DF" intensity={isMobileViewport ? 0.72 : 0.58} />
       <hemisphereLight args={['#FFF5E2', '#C9A26B', isMobileViewport ? 0.62 : 0.42]} />
@@ -949,41 +953,39 @@ function LandSceneContent({
         shadow-mapSize-height={1024}
         shadow-camera-near={10}
         shadow-camera-far={1200}
-        shadow-camera-left={-shadowSpan}
-        shadow-camera-right={shadowSpan}
-        shadow-camera-top={shadowSpan}
-        shadow-camera-bottom={-shadowSpan}
+        shadow-camera-left={-320}
+        shadow-camera-right={320}
+        shadow-camera-top={320}
+        shadow-camera-bottom={-320}
         shadow-bias={-0.0005}
       />
 
-      {!isMobileViewport && (
-        <Environment resolution={128} frames={1}>
-          <Lightformer
-            form="ring"
-            intensity={1.1}
-            color="#ffe9c4"
-            position={[30, 22, 20]}
-            scale={18}
-            target={[0, 0, 0]}
-          />
-          <Lightformer
-            form="rect"
-            intensity={0.5}
-            color="#f7e7cf"
-            position={[0, 24, 0]}
-            rotation={[Math.PI / 2, 0, 0]}
-            scale={[60, 60, 1]}
-          />
-          <Lightformer
-            form="rect"
-            intensity={0.38}
-            color="#c9a87c"
-            position={[0, -12, 0]}
-            rotation={[-Math.PI / 2, 0, 0]}
-            scale={[60, 60, 1]}
-          />
-        </Environment>
-      )}
+      <Environment resolution={isMobileViewport ? 64 : 128} frames={1}>
+        <Lightformer
+          form="ring"
+          intensity={1.1}
+          color="#ffe9c4"
+          position={[30, 22, 20]}
+          scale={18}
+          target={[0, 0, 0]}
+        />
+        <Lightformer
+          form="rect"
+          intensity={0.5}
+          color="#f7e7cf"
+          position={[0, 24, 0]}
+          rotation={[Math.PI / 2, 0, 0]}
+          scale={[60, 60, 1]}
+        />
+        <Lightformer
+          form="rect"
+          intensity={0.38}
+          color="#c9a87c"
+          position={[0, -12, 0]}
+          rotation={[-Math.PI / 2, 0, 0]}
+          scale={[60, 60, 1]}
+        />
+      </Environment>
 
       {!isMobileViewport && <BakeShadows />}
 
@@ -1015,6 +1017,7 @@ function LandSceneContent({
         sceneBounds={discovery.sceneBounds}
         plots={effectivePlots}
         cameraCommand={cameraCommand}
+        viewMode={viewMode}
       />
 
       <SelectedPlotBlurSync selectedPlot={selectedPlot} overlayRef={blurOverlayRef} />
@@ -1066,11 +1069,11 @@ export const LandCanvas = memo(function LandCanvas(props: LandCanvasProps) {
 
       <SceneErrorBoundary>
         <Canvas
-          dpr={isMobileViewport ? [1, 1.15] : [1, 1.5]}
+          dpr={isMobileViewport ? [1, 1.35] : [1, 1.25]}
           frameloop="demand"
           shadows={!isMobileViewport}
           gl={{
-            antialias: !isMobileViewport,
+            antialias: true,
             powerPreference: 'high-performance',
             toneMapping: THREE.ACESFilmicToneMapping,
             toneMappingExposure: 1.0,
@@ -1120,24 +1123,24 @@ export const LandCanvas = memo(function LandCanvas(props: LandCanvasProps) {
               <div
                 className={
                   isParent
-                    ? 'flex items-center gap-2 whitespace-nowrap rounded-full border-2 border-[#0f766e]/75 bg-[#f4ecdd]/95 px-4 py-1.5 text-[13px] font-extrabold tracking-tight text-[#262019] shadow-lg'
-                    : 'flex items-center gap-1.5 whitespace-nowrap rounded-full border border-[#c5b69d] bg-[#f4ecdd]/95 px-3 py-1 text-[11px] font-bold tracking-tight text-[#262019] shadow-md'
+                    ? 'flex items-center gap-2 whitespace-nowrap rounded-full border border-[#e5be67]/75 bg-[#16130e]/92 px-4 py-1.5 text-[13px] font-extrabold tracking-tight text-[#fbf7ee] shadow-xl shadow-black/40'
+                    : 'flex items-center gap-1.5 whitespace-nowrap rounded-full border border-[#d4af64]/55 bg-[#16130e]/90 px-3 py-1 text-[11px] font-bold tracking-tight text-[#fbf7ee] shadow-lg shadow-black/35'
                 }
               >
                 {pin.id === 'gate' ? (
-                  <span className="flex h-4 w-4 items-center justify-center rounded-full bg-[#b45309] text-[#fbf8f2]">
+                  <span className="flex h-4 w-4 items-center justify-center rounded-full bg-[#d4af64] text-[#1a140c]">
                     <svg viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth="1.6" className="h-2.5 w-2.5">
                       <path d="M2.5 13V6.5a5.5 5.5 0 0 1 11 0V13M6 13V9a2 2 0 0 1 4 0v4" />
                     </svg>
                   </span>
                 ) : pin.id === 'mosque' ? (
-                  <span className="flex h-4 w-4 items-center justify-center rounded-full bg-[#245539] text-[#fbf8f2]">
+                  <span className="flex h-4 w-4 items-center justify-center rounded-full bg-[#e5be67] text-[#1a140c]">
                     <svg viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth="1.6" className="h-2.5 w-2.5">
                       <path d="M8 2.5C5.6 4.2 4.5 6 4.5 8h7c0-2-1.1-3.8-3.5-5.5ZM3 8v5h10V8M2 13h12" />
                     </svg>
                   </span>
                 ) : pin.id === 'admin' ? (
-                  <span className="flex h-4 w-4 items-center justify-center rounded-full bg-[#1e40af] text-[#fbf8f2]">
+                  <span className="flex h-4 w-4 items-center justify-center rounded-full bg-[#e5be67] text-[#1a140c]">
                     <svg viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth="1.6" className="h-2.5 w-2.5">
                       <path d="M3 14V3.5A1.5 1.5 0 0 1 4.5 2h7A1.5 1.5 0 0 1 13 3.5V14M6 5.5h1M9 5.5h1M6 8.5h1M9 8.5h1M6.5 14v-3h3v3" />
                     </svg>
@@ -1146,8 +1149,8 @@ export const LandCanvas = memo(function LandCanvas(props: LandCanvasProps) {
                   <span
                     className={
                       isParent
-                        ? 'flex h-5 w-5 items-center justify-center rounded-full bg-[#0f766e] text-[#fbf8f2]'
-                        : 'flex h-4 w-4 items-center justify-center rounded-full bg-[#0f766e] text-[#fbf8f2]'
+                        ? 'flex h-5 w-5 items-center justify-center rounded-full bg-[#e5be67] text-[#1a140c]'
+                        : 'flex h-4 w-4 items-center justify-center rounded-full bg-[#e5be67] text-[#1a140c]'
                     }
                   >
                     <svg viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth="1.6" className={isParent ? 'h-3 w-3' : 'h-2.5 w-2.5'}>
@@ -1155,7 +1158,7 @@ export const LandCanvas = memo(function LandCanvas(props: LandCanvasProps) {
                     </svg>
                   </span>
                 ) : (
-                  <span className="flex h-4 w-4 items-center justify-center rounded-full bg-[#4d7c0f] text-[#fbf8f2]">
+                  <span className="flex h-4 w-4 items-center justify-center rounded-full bg-[#78b343] text-[#161e0d]">
                     <svg viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth="1.6" className="h-2.5 w-2.5">
                       <path d="M8 13.5V7.5M8 7.5c0-2.6 2-4.5 4.8-4.5 0 2.7-1.9 4.5-4.8 4.5Zm0 1.5c0-2.2-1.8-3.8-4.2-3.8 0 2.2 1.6 3.8 4.2 3.8Z" />
                     </svg>
@@ -1178,7 +1181,7 @@ export const LandCanvas = memo(function LandCanvas(props: LandCanvasProps) {
         <div
           ref={hoverInnerRef}
           style={{ transform: 'scale(0.9)' }}
-          className="relative inline-flex items-center gap-2 whitespace-nowrap rounded-full border border-[#c5b69d] bg-[#f4ecdd]/95 px-3.5 py-1.5 text-xs font-bold tracking-tight text-[#262019] shadow-glass transition-transform duration-150 ease-out sm:px-4 sm:py-2 sm:text-[13px] sm:backdrop-blur-xl"
+          className="relative inline-flex items-center gap-2 whitespace-nowrap rounded-full border border-[#d4af64]/60 bg-[#16130e]/95 px-3.5 py-1.5 text-xs font-bold tracking-tight text-[#fbf7ee] shadow-2xl shadow-black/45 transition-transform duration-150 ease-out sm:px-4 sm:py-2 sm:text-[13px] sm:backdrop-blur-xl"
         >
           <span
             ref={hoverBadgeRef}
@@ -1198,10 +1201,10 @@ export const LandCanvas = memo(function LandCanvas(props: LandCanvasProps) {
               <circle cx="8" cy="6.8" r="1.4" fill="currentColor" stroke="none" />
             </svg>
           </span>
-          <span ref={hoverCodeRef} className="font-bold text-[#262019]" />
-          <span className="h-3.5 w-px bg-[#c5b69d]/90" />
-          <span ref={hoverStatusRef} className="text-[11px] font-semibold text-[#5c5144] sm:text-xs" />
-          <span className="pointer-events-none absolute -bottom-[5px] left-1/2 h-2.5 w-2.5 -translate-x-1/2 rotate-45 border-b border-r border-[#c5b69d] bg-[#f4ecdd]/95" />
+          <span ref={hoverCodeRef} className="font-bold text-[#fbf7ee]" />
+          <span className="h-3.5 w-px bg-[#d4af64]/35" />
+          <span ref={hoverStatusRef} className="text-[11px] font-semibold text-[#e5be67] sm:text-xs" />
+          <span className="pointer-events-none absolute -bottom-[5px] left-1/2 h-2.5 w-2.5 -translate-x-1/2 rotate-45 border-b border-r border-[#d4af64]/60 bg-[#16130e]/95" />
         </div>
       </div>
 

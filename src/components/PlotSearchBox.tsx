@@ -14,13 +14,13 @@ interface PlotSearchBoxProps {
 const STATUS_META: Record<PlotStatus, { label: string; dotClass: string; textClass: string }> = {
   available: {
     label: 'Available',
-    dotClass: 'bg-emerald-600',
-    textClass: 'text-[#1d4b31]',
+    dotClass: 'bg-emerald-400',
+    textClass: 'text-emerald-300',
   },
   reserved: {
     label: 'Reserved',
-    dotClass: 'bg-amber-600',
-    textClass: 'text-amber-800',
+    dotClass: 'bg-amber-400',
+    textClass: 'text-amber-300',
   },
 };
 
@@ -155,17 +155,17 @@ export function PlotSearchBox({
 
   return (
     <div ref={containerRef} className="relative">
-      {/* Expandable Cream Pill Search Input */}
+      {/* Expandable Dark-Gold Glass Pill Search Input */}
       <div
-        className={`group flex items-center gap-2 rounded-full border border-[#c5b69d]/90 bg-[#f4ecdd]/95 px-3 py-1.5 shadow-glass transition-all duration-300 ease-out sm:px-3.5 sm:py-2 sm:backdrop-blur-xl ${
+        className={`group flex items-center gap-2 rounded-full border border-[#d4af64]/40 bg-[#18140f]/90 px-3 py-1.5 shadow-xl shadow-black/30 transition-all duration-300 ease-out sm:px-3.5 sm:py-2 sm:backdrop-blur-xl ${
           isOpen
-            ? 'w-48 border-[#245539]/60 ring-2 ring-[#245539]/15 sm:w-72'
-            : 'w-36 focus-within:w-48 focus-within:border-[#245539]/60 focus-within:ring-2 focus-within:ring-[#245539]/15 sm:w-52 sm:focus-within:w-72'
+            ? 'w-48 border-[#e5be67]/80 ring-2 ring-[#e5be67]/25 sm:w-72'
+            : 'w-36 focus-within:w-48 focus-within:border-[#e5be67]/80 focus-within:ring-2 focus-within:ring-[#e5be67]/25 sm:w-52 sm:focus-within:w-72'
         }`}
       >
         <Search
           className={`h-3.5 w-3.5 shrink-0 transition-all duration-200 ${
-            isOpen ? 'scale-105 text-[#245539]' : 'text-[#5c5144] group-focus-within:text-[#245539]'
+            isOpen ? 'scale-105 text-[#e5be67]' : 'text-[#c9bea8] group-focus-within:text-[#e5be67]'
           }`}
         />
         <input
@@ -185,7 +185,7 @@ export function PlotSearchBox({
           aria-controls="plot-search-listbox"
           role="combobox"
           autoComplete="off"
-          className="w-full min-w-0 bg-transparent text-xs font-medium text-[#262019] placeholder:text-[#7c6f5e] focus:outline-none sm:text-[13px]"
+          className="w-full min-w-0 bg-transparent text-xs font-medium text-[#fbf7ee] placeholder:text-[#a89c86] focus:outline-none sm:text-[13px]"
         />
         <button
           type="button"
@@ -195,7 +195,7 @@ export function PlotSearchBox({
           }}
           aria-label="Clear plot search"
           tabIndex={query ? 0 : -1}
-          className={`shrink-0 rounded-full p-0.5 text-[#6d6152] transition-all duration-200 hover:bg-[#e3dac7] hover:text-[#262019] ${
+          className={`shrink-0 rounded-full p-0.5 text-[#c9bea8] transition-all duration-200 hover:bg-[#2a2319] hover:text-[#fbf7ee] ${
             query ? 'scale-100 opacity-100' : 'pointer-events-none scale-75 opacity-0'
           }`}
         >
@@ -203,26 +203,26 @@ export function PlotSearchBox({
         </button>
       </div>
 
-      {/* Smoothly Animated Results Dropdown (always mounted for fluid enter/exit) */}
+      {/* Smoothly Animated Dark-Gold Results Dropdown */}
       <div
         id="plot-search-listbox"
         role="listbox"
         aria-hidden={!isOpen}
-        className={`absolute right-0 top-full z-40 mt-2 w-72 origin-top overflow-hidden rounded-2xl border border-[#c9bda8]/95 bg-[#f6f1e7]/95 text-[#262019] shadow-glass transition-all duration-200 ease-out sm:w-80 sm:backdrop-blur-xl ${
+        className={`absolute right-0 top-full z-40 mt-2 w-72 origin-top overflow-hidden rounded-2xl border border-[#d4af64]/35 bg-[#16130e]/95 text-[#fbf7ee] shadow-2xl shadow-black/50 transition-all duration-200 ease-out sm:w-80 sm:backdrop-blur-xl ${
           isOpen
             ? 'pointer-events-auto translate-y-0 scale-100 opacity-100'
             : 'pointer-events-none -translate-y-2 scale-[0.97] opacity-0'
         }`}
       >
-        <div className="flex items-center justify-between border-b border-[#d8cdba] px-3.5 py-2 text-[11px] font-semibold uppercase tracking-wider text-[#6d6152]">
+        <div className="flex items-center justify-between border-b border-[#d4af64]/20 px-3.5 py-2 text-[11px] font-semibold uppercase tracking-wider text-[#b9ac94]">
           <span>{query.trim() ? 'Matching Plots' : 'All Plots'}</span>
-          <span className="tabular-nums text-[#245539]">{results.length} found</span>
+          <span className="tabular-nums text-[#e5be67]">{results.length} found</span>
         </div>
 
         <div className="custom-scrollbar max-h-64 overflow-y-auto p-1.5">
           {results.length === 0 ? (
-            <div className="px-3 py-6 text-center text-xs text-[#6d6152]">
-              No plot found for &ldquo;<span className="font-semibold text-[#262019]">{query}</span>&rdquo;
+            <div className="px-3 py-6 text-center text-xs text-[#b9ac94]">
+              No plot found for &ldquo;<span className="font-semibold text-[#fbf7ee]">{query}</span>&rdquo;
             </div>
           ) : (
             results.map((plot, idx) => {
@@ -241,25 +241,25 @@ export function PlotSearchBox({
                   onClick={() => selectPlotAndClose(plot)}
                   className={`group flex w-full items-center justify-between gap-2.5 rounded-xl px-2.5 py-2 text-left transition-all duration-150 ${
                     isSelected
-                      ? 'bg-[#245539]/12 text-[#1d4b31]'
+                      ? 'bg-[#e5be67]/15 text-[#fbf7ee]'
                       : isHighlighted
-                        ? 'bg-[#ebe0cb]/85 text-[#262019]'
-                        : 'hover:bg-[#ebe0cb]/65'
+                        ? 'bg-[#2a2319] text-[#fbf7ee]'
+                        : 'hover:bg-[#231d15]'
                   }`}
                 >
                   <div className="flex min-w-0 items-center gap-2.5">
                     <span
                       className={`flex h-8 w-8 shrink-0 items-center justify-center rounded-lg border text-xs font-bold tabular-nums transition-colors duration-150 ${
                         isSelected
-                          ? 'border-[#245539]/30 bg-[#245539] text-[#fbf8f2]'
-                          : 'border-[#d7ccb8] bg-[#fbf8f2] text-[#262019] group-hover:border-[#b7a88e]'
+                          ? 'border-[#e5be67]/60 bg-gradient-to-br from-[#e5be67] to-[#cfa044] text-[#1a140c]'
+                          : 'border-[#d4af64]/25 bg-[#221d15] text-[#e5be67] group-hover:border-[#e5be67]/50'
                       }`}
                     >
                       {num !== null ? `#${num}` : 'Agri'}
                     </span>
                     <div className="min-w-0">
                       <div className="flex items-center gap-2">
-                        <span className="truncate text-xs font-bold text-[#262019]">
+                        <span className="truncate text-xs font-bold text-[#fbf7ee]">
                           {plot.code}
                         </span>
                         <span className={`inline-flex items-center gap-1 text-[10px] font-semibold ${meta.textClass}`}>
@@ -267,13 +267,13 @@ export function PlotSearchBox({
                           {meta.label}
                         </span>
                       </div>
-                      <div className="truncate text-[11px] text-[#6d6152]">
+                      <div className="truncate text-[11px] text-[#a89c86]">
                         {formatPlotArea(plot)}
                         {plot.facing ? ` · ${plot.facing}` : ''}
                       </div>
                     </div>
                   </div>
-                  <ArrowUpRight className="h-3.5 w-3.5 shrink-0 text-[#6d6152] transition-transform duration-200 group-hover:-translate-y-0.5 group-hover:translate-x-0.5 group-hover:text-[#245539]" />
+                  <ArrowUpRight className="h-3.5 w-3.5 shrink-0 text-[#a89c86] transition-transform duration-200 group-hover:-translate-y-0.5 group-hover:translate-x-0.5 group-hover:text-[#e5be67]" />
                 </button>
               );
             })

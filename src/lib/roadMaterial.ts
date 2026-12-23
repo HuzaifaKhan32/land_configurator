@@ -81,7 +81,7 @@ function getSharedRoadBaseTexture(): THREE.Texture {
   });
   texture.wrapS = THREE.RepeatWrapping;
   texture.wrapT = THREE.RepeatWrapping;
-  texture.anisotropy = 4;
+  texture.anisotropy = 8;
   texture.colorSpace = THREE.SRGBColorSpace;
   sharedRoadBaseTexture = texture;
   return texture;
@@ -119,11 +119,11 @@ export function createAsphaltRoadMaterial(
   const texture = createAsphaltRoadTexture(repeatX, repeatY);
 
   const material = new THREE.MeshStandardMaterial({
-    color: '#d8dce0',
+    color: '#9ea4aa',
     map: texture,
-    roughness: 0.88,
-    metalness: 0.02,
-    flatShading: true,
+    roughness: 0.86,
+    metalness: 0.04,
+    flatShading: false,
   });
 
   return {

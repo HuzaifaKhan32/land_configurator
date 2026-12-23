@@ -77,6 +77,8 @@ export interface SceneBoundsInfo {
   radius: number;
 }
 
+export type ViewMode = '3d' | 'top';
+
 export type CameraCommandType = 'overview' | 'plot' | 'hotspot' | 'location';
 
 export interface CameraCommand {

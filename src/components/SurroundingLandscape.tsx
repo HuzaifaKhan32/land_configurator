@@ -1,22 +1,30 @@
 'use client';
 
 import { memo, useEffect, useLayoutEffect, useMemo, useRef } from 'react';
-import { useThree } from '@react-three/fiber';
+import { useFrame, useThree } from '@react-three/fiber';
 import * as THREE from 'three';
 import { NearbyFarmhouses } from '@/components/NearbyFarmhouses';
+import type { TreeInstanceItem } from '@/components/TreeInstances';
+import type { PalmTreeModel } from '@/lib/natureKit';
 import {
+  HIGHWAY_POLYLINES,
   SOCIETY_CLEARANCE,
+  SOCIETY_N,
+  SOCIETY_ORIGIN,
+  SOCIETY_T,
+  SUBROAD_POLYLINES,
   buildRoadNetwork,
-  createDirtTrackTexture,
   type RoadSegment2D,
 } from '@/lib/desertRoads';
 import {
-  createDatePalmGeometries,
-  createDesertAcaciaGeometries,
+  createCustomAcaciaTreeGeometry,
+  createCustomLushBushGeometry,
+  createCustomShadeTreeGeometry,
   createDesertRockGeometry,
-  createDesertShrubGeometry,
   createRuralDesertHouseGeometries,
+  createWildAccidentalPlantGeometry,
 } from '@/lib/foliageGeometries';
+import { useTreeKit } from '@/lib/natureKit';
 import { createAsphaltRoadMaterial } from '@/lib/roadMaterial';
 import type { SceneBoundsInfo } from '@/types/plot';
 
@@ -31,6 +39,59 @@ const TERRAIN_CENTER_X = -20;
 const TERRAIN_CENTER_Z = -95;
 const SARENA_CITY_X = 10;
 const SARENA_CITY_Z = 232;
+
+// Exact 10-vertex polygon matching Plane.020 walls + Mosque + Main Gate + Agriculture Land
+const ESTATE_POLYGON: Array<[number, number]> = [
+  [141.2, -90.0],
+  [141.2, 174.0],
+  [1.0, 204.2],
+  [-94.2, 241.7],
+  [-142.3, 118.6],
+  [-70.2, 131.3],
+  [-33.8, -94.6],
+  [-64.0, -106.0],
+  [-108.0, -158.0],
+  [-58.1, -203.5],
+];
+
+function isPointInPolygon(x: number, z: number, poly: Array<[number, number]>): boolean {
+  let inside = false;
+  for (let i = 0, j = poly.length - 1; i < poly.length; j = i++) {
+    const [xi, zi] = poly[i];
+    const [xj, zj] = poly[j];
+    const intersect = zi > z !== zj > z && x < ((xj - xi) * (z - zi)) / (zj - zi + 1e-9) + xi;
+    if (intersect) inside = !inside;
+  }
+  return inside;
+}
+
+function isInsideEstateFootprint(x: number, z: number, margin = 3.8): boolean {
+  if (isPointInPolygon(x, z, ESTATE_POLYGON)) return true;
+  if (margin <= 0) return false;
+  for (let i = 0; i < ESTATE_POLYGON.length; i++) {
+    const [ax, az] = ESTATE_POLYGON[i];
+    const [bx, bz] = ESTATE_POLYGON[(i + 1) % ESTATE_POLYGON.length];
+    if (pointToSegDist(x, z, ax, az, bx, bz) < margin) return true;
+  }
+  return false;
+}
+
+// Exact GLB Plane.020 boundary wall segments (for palms, interior seedbed bushes & clearance)
+const BOUNDARY_WALL_SEGMENTS: Array<{
+  a: [number, number];
+  b: [number, number];
+  outN: [number, number];
+  inN: [number, number];
+  inW: number;
+}> = [
+    { a: [141.2, -90.0], b: [141.2, 174.0], outN: [1, 0], inN: [-1, 0], inW: 0.55 },
+    { a: [-58.1, -203.5], b: [141.2, -90.0], outN: [0.495, -0.869], inN: [-0.495, 0.869], inW: 0.75 },
+    { a: [141.2, 174.0], b: [1.0, 204.2], outN: [0.211, 0.978], inN: [-0.211, -0.978], inW: 0.75 },
+    { a: [1.0, 204.2], b: [-94.2, 241.7], outN: [0.366, 0.931], inN: [-0.366, -0.931], inW: 0.75 },
+    { a: [-94.2, 241.7], b: [-142.3, 118.6], outN: [-0.931, 0.366], inN: [0.931, -0.366], inW: 0.72 },
+    { a: [-142.3, 118.6], b: [-70.2, 131.3], outN: [-0.174, -0.985], inN: [0.174, 0.985], inW: 0.82 },
+    { a: [-70.2, 131.3], b: [-33.8, -94.6], outN: [-0.987, -0.159], inN: [0.987, 0.159], inW: 0.78 },
+  ];
 
 function smoothstep(edge0: number, edge1: number, x: number): number {
   const t = Math.max(0, Math.min(1, (x - edge0) / (edge1 - edge0)));
@@ -48,11 +109,26 @@ function createRng(seed: number): () => number {
   };
 }
 
+function pointToSegDist(
+  px: number,
+  pz: number,
+  ax: number,
+  az: number,
+  bx: number,
+  bz: number
+): number {
+  const dx = bx - ax;
+  const dz = bz - az;
+  const lenSq = dx * dx + dz * dz;
+  if (lenSq < 1e-6) return Math.hypot(px - ax, pz - az);
+  const t = Math.max(0, Math.min(1, ((px - ax) * dx + (pz - az) * dz) / lenSq));
+  return Math.hypot(px - (ax + t * dx), pz - (az + t * dz));
+}
+
 let cachedDesertSandTexture: THREE.CanvasTexture | null = null;
 
 /**
- * Generates (once) a compact, seamless 512x512 wind-rippled Gadap desert sand
- * texture to keep mobile GPU memory and texture bandwidth lightweight.
+ * Restored previous seamless 512x512 wind-rippled Gadap desert sand texture.
  */
 function createDesertSandTexture(maxAnisotropy: number): THREE.CanvasTexture {
   if (cachedDesertSandTexture) {
@@ -69,88 +145,66 @@ function createDesertSandTexture(maxAnisotropy: number): THREE.CanvasTexture {
   canvas.width = size;
   canvas.height = size;
   const ctx = canvas.getContext('2d')!;
+  const img = ctx.createImageData(size, size);
+  const data = img.data;
 
-  ctx.fillStyle = '#DFBE8E';
-  ctx.fillRect(0, 0, size, size);
+  const hash = (ix: number, iy: number, seed: number) => {
+    let n = Math.imul(ix, 374761393) + Math.imul(iy, 668265263) + Math.imul(seed, 1442695041);
+    n = (n ^ (n >>> 13)) >>> 0;
+    n = Math.imul(n, 1274126177) >>> 0;
+    return ((n ^ (n >>> 16)) >>> 0) / 4294967295;
+  };
+  const pNoise = (x: number, y: number, fx: number, fy: number, seed: number) => {
+    const px = (x / size) * fx;
+    const py = (y / size) * fy;
+    const x0 = Math.floor(px);
+    const y0 = Math.floor(py);
+    const tx = px - x0;
+    const ty = py - y0;
+    const sx = tx * tx * (3 - 2 * tx);
+    const sy = ty * ty * (3 - 2 * ty);
+    const ix0 = ((x0 % fx) + fx) % fx;
+    const iy0 = ((y0 % fy) + fy) % fy;
+    const ix1 = (ix0 + 1) % fx;
+    const iy1 = (iy0 + 1) % fy;
+    const v00 = hash(ix0, iy0, seed);
+    const v10 = hash(ix1, iy0, seed);
+    const v01 = hash(ix0, iy1, seed);
+    const v11 = hash(ix1, iy1, seed);
+    const a = v00 + (v10 - v00) * sx;
+    const b = v01 + (v11 - v01) * sx;
+    return a + (b - a) * sy;
+  };
 
-  const rng = createRng(741953);
+  for (let y = 0; y < size; y++) {
+    for (let x = 0; x < size; x++) {
+      const n1 = pNoise(x, y, 4, 4, 17);
+      const n2 = pNoise(x, y, 10, 10, 43);
+      const n3 = pNoise(x, y, 24, 24, 89);
+      const grit = pNoise(x, y, 128, 128, 151);
 
-  const patchColors = [
-    'rgba(204, 164, 110, 0.22)',
-    'rgba(233, 207, 166, 0.24)',
-    'rgba(195, 150, 96, 0.16)',
-    'rgba(214, 177, 124, 0.20)',
-  ];
-  for (let i = 0; i < 120; i++) {
-    const x = rng() * size;
-    const y = rng() * size;
-    const rx = 18 + rng() * 52;
-    const ry = 12 + rng() * 38;
-    const rot = rng() * Math.PI;
-    ctx.fillStyle = patchColors[Math.floor(rng() * patchColors.length)];
-    for (const ox of [-size, 0, size]) {
-      for (const oy of [-size, 0, size]) {
-        if (
-          x + ox + rx < 0 ||
-          x + ox - rx > size ||
-          y + oy + ry < 0 ||
-          y + oy - ry > size
-        ) {
-          continue;
-        }
-        ctx.beginPath();
-        ctx.ellipse(x + ox, y + oy, rx, ry, rot, 0, Math.PI * 2);
-        ctx.fill();
-      }
+      const ripple =
+        Math.sin(((y / size) * 20 + (n1 - 0.5) * 2.2) * Math.PI * 2) * 0.5 + 0.5;
+      const base = 0.36 * n1 + 0.28 * n2 + 0.2 * n3 + 0.16 * ripple;
+      const micro = (grit - 0.5) * 18;
+
+      const r = Math.max(0, Math.min(255, Math.round(202 + base * 28 + micro)));
+      const g = Math.max(0, Math.min(255, Math.round(174 + base * 25 + micro * 0.9)));
+      const b = Math.max(0, Math.min(255, Math.round(132 + base * 20 + micro * 0.8)));
+
+      const i4 = (y * size + x) * 4;
+      data[i4] = r;
+      data[i4 + 1] = g;
+      data[i4 + 2] = b;
+      data[i4 + 3] = 255;
     }
   }
-
-  const rippleRows = 44;
-  for (let r = 0; r < rippleRows; r++) {
-    const baseY = (r / rippleRows) * size + (rng() - 0.5) * 4;
-    const amp = 2.5 + rng() * 4.5;
-    const freq = (2 + Math.floor(rng() * 3)) * ((Math.PI * 2) / size);
-    const phase = rng() * Math.PI * 2;
-
-    ctx.strokeStyle = `rgba(238, 216, 180, ${0.14 + rng() * 0.12})`;
-    ctx.lineWidth = 1.2 + rng() * 1.0;
-    ctx.beginPath();
-    for (let x = 0; x <= size; x += 16) {
-      const y = baseY + Math.sin(x * freq + phase) * amp;
-      if (x === 0) ctx.moveTo(x, y);
-      else ctx.lineTo(x, y);
-    }
-    ctx.stroke();
-
-    ctx.strokeStyle = `rgba(184, 143, 91, ${0.12 + rng() * 0.1})`;
-    ctx.lineWidth = 1.0 + rng() * 0.8;
-    ctx.beginPath();
-    for (let x = 0; x <= size; x += 16) {
-      const y = baseY + 1.8 + Math.sin(x * freq + phase) * amp;
-      if (x === 0) ctx.moveTo(x, y);
-      else ctx.lineTo(x, y);
-    }
-    ctx.stroke();
-  }
-
-  for (let i = 0; i < 1600; i++) {
-    const x = rng() * size;
-    const y = rng() * size;
-    const r = 0.7 + rng() * 1.5;
-    const tone = rng();
-    ctx.fillStyle =
-      tone < 0.45
-        ? 'rgba(166, 124, 76, 0.24)'
-        : tone < 0.8
-          ? 'rgba(244, 224, 190, 0.26)'
-          : 'rgba(138, 102, 62, 0.22)';
-    ctx.fillRect(x, y, r, r);
-  }
+  ctx.putImageData(img, 0, 0);
 
   const tex = new THREE.CanvasTexture(canvas);
   tex.wrapS = THREE.RepeatWrapping;
   tex.wrapT = THREE.RepeatWrapping;
-  tex.repeat.set(24, 24);
+  tex.repeat.set(26, 26);
   tex.anisotropy = Math.min(maxAnisotropy, 8);
   tex.colorSpace = THREE.SRGBColorSpace;
   tex.minFilter = THREE.LinearMipmapLinearFilter;
@@ -162,74 +216,19 @@ function createDesertSandTexture(maxAnisotropy: number): THREE.CanvasTexture {
   return tex;
 }
 
-let cachedSandstormPuffTexture: THREE.CanvasTexture | null = null;
-
-/**
- * Generates (once) a soft, irregular 128x128 organic dust-cloud puff texture
- * with 7 overlapping radial-gradient lobes fading to alpha=0 well inside edges.
- */
-function createSandstormPuffTexture(): THREE.CanvasTexture {
-  if (cachedSandstormPuffTexture) {
-    return cachedSandstormPuffTexture;
-  }
-
-  const size = 128;
-  const canvas = document.createElement('canvas');
-  canvas.width = size;
-  canvas.height = size;
-  const ctx = canvas.getContext('2d')!;
-  ctx.clearRect(0, 0, size, size);
-
-  const lobes = [
-    { x: 64, y: 66, r: 44, a: 0.48 },
-    { x: 42, y: 60, r: 34, a: 0.36 },
-    { x: 86, y: 62, r: 35, a: 0.34 },
-    { x: 56, y: 48, r: 32, a: 0.3 },
-    { x: 76, y: 78, r: 32, a: 0.28 },
-    { x: 48, y: 78, r: 28, a: 0.26 },
-    { x: 74, y: 48, r: 28, a: 0.24 },
-  ];
-
-  for (const lobe of lobes) {
-    const grad = ctx.createRadialGradient(lobe.x, lobe.y, 0, lobe.x, lobe.y, lobe.r);
-    grad.addColorStop(0.0, `rgba(255, 250, 240, ${lobe.a})`);
-    grad.addColorStop(0.45, `rgba(248, 236, 214, ${lobe.a * 0.58})`);
-    grad.addColorStop(0.78, `rgba(240, 224, 196, ${lobe.a * 0.16})`);
-    grad.addColorStop(1.0, 'rgba(240, 224, 196, 0.0)');
-    ctx.fillStyle = grad;
-    ctx.beginPath();
-    ctx.arc(lobe.x, lobe.y, lobe.r, 0, Math.PI * 2);
-    ctx.fill();
-  }
-
-  const tex = new THREE.CanvasTexture(canvas);
-  tex.colorSpace = THREE.SRGBColorSpace;
-  tex.minFilter = THREE.LinearFilter;
-  tex.magFilter = THREE.LinearFilter;
-  tex.generateMipmaps = false;
-  tex.needsUpdate = true;
-
-  cachedSandstormPuffTexture = tex;
-  return tex;
-}
-
 interface ClearanceField {
   getClearanceMeters: (x: number, z: number) => number;
 }
 
-/**
- * Compact 128x128 2D Chamfer distance grid over [-520..360] x [-600..400]
- * keeping roads, plots, Village & Olive strictly clear of desert props and dunes.
- */
 function buildSceneClearanceField(
   sceneRoot: THREE.Object3D,
   extraRoadSegments: RoadSegment2D[] = []
 ): ClearanceField {
   const gridN = 128;
-  const minX = -520;
-  const maxX = 360;
-  const minZ = -600;
-  const maxZ = 400;
+  const minX = -820;
+  const maxX = 560;
+  const minZ = -700;
+  const maxZ = 720;
   const spanX = maxX - minX;
   const spanZ = maxZ - minZ;
   const cellW = spanX / gridN;
@@ -239,12 +238,6 @@ function buildSceneClearanceField(
   const INF = 60000;
   const distGrid = new Uint16Array(gridN * gridN);
   distGrid.fill(INF);
-
-  const markCell = (gx: number, gz: number) => {
-    if (gx >= 0 && gx < gridN && gz >= 0 && gz < gridN) {
-      distGrid[gz * gridN + gx] = 0;
-    }
-  };
 
   const markDiskWorld = (wx: number, wz: number, radius: number) => {
     const gx0 = Math.max(0, Math.floor(((wx - radius - minX) / spanX) * gridN));
@@ -277,24 +270,24 @@ function buildSceneClearanceField(
     }
   };
 
-  // Fast analytical estate & Cube.427 road clearance (< 2ms vs ~300ms per-triangle rasterization)
   void sceneRoot;
-  markRectWorld(-178, -206, 146, 244);
-
+  // Rasterize exact 10-vertex estate polygon (so outside concave pockets stay open for greenery!)
   {
-    const ax = -296;
-    const az = -10;
-    const bx = 220;
-    const bz = -455;
-    const len = Math.hypot(bx - ax, bz - az);
-    const steps = Math.max(1, Math.ceil(len / (avgCell * 0.65)));
-    for (let s = 0; s <= steps; s++) {
-      const t = s / steps;
-      markDiskWorld(ax + (bx - ax) * t, az + (bz - az) * t, 10);
+    const gx0 = Math.max(0, Math.floor(((-148 - minX) / spanX) * gridN));
+    const gx1 = Math.min(gridN - 1, Math.floor(((148 - minX) / spanX) * gridN));
+    const gz0 = Math.max(0, Math.floor(((-210 - minZ) / spanZ) * gridN));
+    const gz1 = Math.min(gridN - 1, Math.floor(((248 - minZ) / spanZ) * gridN));
+    for (let gz = gz0; gz <= gz1; gz++) {
+      const wz = minZ + (gz + 0.5) * cellH;
+      for (let gx = gx0; gx <= gx1; gx++) {
+        const wx = minX + (gx + 0.5) * cellW;
+        if (isPointInPolygon(wx, wz, ESTATE_POLYGON)) {
+          distGrid[gz * gridN + gx] = 0;
+        }
+      }
     }
   }
 
-  // Flatten & reserve the compact rectangular Al Jannat Village box society footprint
   {
     const { origin, t, n, minU, maxU, minV, maxV } = SOCIETY_CLEARANCE;
     const maxAbsU = Math.max(Math.abs(minU), Math.abs(maxU));
@@ -319,19 +312,18 @@ function buildSceneClearanceField(
     }
   }
 
-  // Keep Sarena City left-wall label area flat and free of rocks/trees/houses
-  markDiskWorld(SARENA_CITY_X, SARENA_CITY_Z, 34);
+  // Tight text-hugging keep-out rectangle for "Sarena City" label
+  markRectWorld(-18, 218, 38, 246);
 
   for (const seg of extraRoadSegments) {
     const len = Math.hypot(seg.bx - seg.ax, seg.bz - seg.az);
-    const steps = Math.max(1, Math.ceil(len / (avgCell * 0.65)));
+    const steps = Math.min(280, Math.max(1, Math.ceil(len / (avgCell * 0.65))));
     for (let s = 0; s <= steps; s++) {
       const t = s / steps;
-      markDiskWorld(
-        seg.ax + (seg.bx - seg.ax) * t,
-        seg.az + (seg.bz - seg.az) * t,
-        seg.halfWidth
-      );
+      const wx = seg.ax + (seg.bx - seg.ax) * t;
+      const wz = seg.az + (seg.bz - seg.az) * t;
+      if (wx < minX - 20 || wx > maxX + 20 || wz < minZ - 20 || wz > maxZ + 20) continue;
+      markDiskWorld(wx, wz, seg.halfWidth);
     }
   }
 
@@ -380,19 +372,35 @@ function buildSceneClearanceField(
 }
 
 /**
- * Compact desert sand dune & flat-topped mesa elevation around the estate.
+ * Playable plot area AND all extended outer road corridors (to ±1400m) stay
+ * strictly flat at baseY so zero hills ever bury or clip extended roads.
  */
-function getDesertHeight(x: number, z: number, clearance: number, baseY: number): number {
-  if (clearance <= 14) {
+function getDesertHeight(
+  x: number,
+  z: number,
+  clearance: number,
+  baseY: number,
+  outerRoadSegments: RoadSegment2D[]
+): number {
+  let effectiveClearance = clearance;
+  for (let i = 0; i < outerRoadSegments.length; i++) {
+    const s = outerRoadSegments[i];
+    const roadEdgeDist = pointToSegDist(x, z, s.ax, s.az, s.bx, s.bz) - s.halfWidth - 6;
+    if (roadEdgeDist < effectiveClearance) {
+      effectiveClearance = Math.max(0, roadEdgeDist);
+    }
+  }
+
+  if (effectiveClearance <= 14) {
     return baseY;
   }
 
-  const padBlend = smoothstep(14, 72, clearance);
+  const padBlend = smoothstep(14, 72, effectiveClearance);
   const duneWaves =
     Math.sin(x * 0.014 + z * 0.009) * 1.35 +
     Math.cos(x * 0.008 - z * 0.014) * 0.95;
 
-  const moundMask = smoothstep(45, 130, clearance);
+  const moundMask = smoothstep(45, 130, effectiveClearance);
   const rockyMounds =
     moundMask *
     Math.max(0, Math.sin(x * 0.007 - 0.8) * Math.cos(z * 0.008 + 0.4)) *
@@ -418,7 +426,7 @@ function getDesertHeight(x: number, z: number, clearance: number, baseY: number)
     mesa = (Math.floor(t) + smoothstep(0.65, 1.0, frac)) * stepScale;
   }
 
-  return baseY + padBlend * (duneWaves + rockyMounds + mesa * smoothstep(26, 110, clearance));
+  return baseY + padBlend * (duneWaves + rockyMounds + mesa * smoothstep(26, 110, effectiveClearance));
 }
 
 const SKY_VERTEX_SHADER = /* glsl */ `
@@ -475,7 +483,6 @@ const SKY_FRAGMENT_SHADER = /* glsl */ `
     col = mix(col, midSky, smoothstep(0.08, 0.28, h));
     col = mix(col, zenithBlue, smoothstep(0.26, 0.74, h));
 
-    // Wind-sheared golden desert sandstorm billows rising from horizon (h in [-0.10, 0.36])
     float stormBand = smoothstep(-0.10, 0.04, h) * (1.0 - smoothstep(0.11, 0.36, h));
     vec2 stormUv = vec2(az * 3.8 + h * 7.5, h * 11.5);
     float billow = fbm3(stormUv);
@@ -503,19 +510,241 @@ interface InstancePlacement {
   color: THREE.Color;
 }
 
+interface SpatialChunk<T extends { matrix: THREE.Matrix4 }> {
+  key: string;
+  items: T[];
+  cx: number;
+  cz: number;
+  inShadowFrustum: boolean;
+}
+
+const CHUNK_MIN_X = -820;
+const CHUNK_MAX_X = 580;
+const CHUNK_MIN_Z = -700;
+const CHUNK_MAX_Z = 720;
+
+function partitionIntoSpatialChunks<T extends { matrix: THREE.Matrix4 }>(
+  items: T[],
+  gridCols = 4,
+  gridRows = 4
+): SpatialChunk<T>[] {
+  const buckets = new Map<string, { items: T[]; sumX: number; sumZ: number }>();
+  const spanX = CHUNK_MAX_X - CHUNK_MIN_X;
+  const spanZ = CHUNK_MAX_Z - CHUNK_MIN_Z;
+
+  for (let i = 0; i < items.length; i++) {
+    const e = items[i].matrix.elements;
+    const x = e[12];
+    const z = e[14];
+    const gx = Math.max(0, Math.min(gridCols - 1, Math.floor(((x - CHUNK_MIN_X) / spanX) * gridCols)));
+    const gz = Math.max(0, Math.min(gridRows - 1, Math.floor(((z - CHUNK_MIN_Z) / spanZ) * gridRows)));
+    const key = `${gx}_${gz}`;
+    let bucket = buckets.get(key);
+    if (!bucket) {
+      bucket = { items: [], sumX: 0, sumZ: 0 };
+      buckets.set(key, bucket);
+    }
+    bucket.items.push(items[i]);
+    bucket.sumX += x;
+    bucket.sumZ += z;
+  }
+
+  const chunks: SpatialChunk<T>[] = [];
+  for (const [key, b] of buckets.entries()) {
+    const cx = b.sumX / b.items.length;
+    const cz = b.sumZ / b.items.length;
+    chunks.push({
+      key,
+      items: b.items,
+      cx,
+      cz,
+      inShadowFrustum: Math.abs(cx) < 380 && Math.abs(cz) < 380,
+    });
+  }
+  return chunks;
+}
+
+const SpatialInstancedChunks = memo(function SpatialInstancedChunks({
+  geometry,
+  material,
+  items,
+  isMobile,
+  allowShadow = false,
+  allowReceiveShadow = true,
+  maxDistance,
+}: {
+  geometry: THREE.BufferGeometry;
+  material: THREE.Material;
+  items: InstancePlacement[];
+  isMobile: boolean;
+  allowShadow?: boolean;
+  allowReceiveShadow?: boolean;
+  maxDistance?: number;
+}) {
+  const chunks = useMemo(() => partitionIntoSpatialChunks(items, 4, 4), [items]);
+  const meshRefs = useRef<Array<THREE.InstancedMesh | null>>([]);
+  const lastCamRef = useRef(new THREE.Vector3(Infinity, Infinity, Infinity));
+
+  useLayoutEffect(() => {
+    lastCamRef.current.set(Infinity, Infinity, Infinity);
+    for (let c = 0; c < chunks.length; c++) {
+      const mesh = meshRefs.current[c];
+      const list = chunks[c].items;
+      if (!mesh) continue;
+      mesh.count = list.length;
+      for (let i = 0; i < list.length; i++) {
+        mesh.setMatrixAt(i, list[i].matrix);
+        mesh.setColorAt(i, list[i].color);
+      }
+      mesh.instanceMatrix.needsUpdate = true;
+      if (mesh.instanceColor) mesh.instanceColor.needsUpdate = true;
+      mesh.computeBoundingSphere();
+      if (mesh.boundingSphere && Number.isFinite(mesh.boundingSphere.radius)) {
+        mesh.boundingSphere.radius += 2;
+      }
+    }
+  }, [chunks]);
+
+  useFrame(({ camera }) => {
+    if (!maxDistance) return;
+    if (camera.position.distanceToSquared(lastCamRef.current) <= 16) return;
+    lastCamRef.current.copy(camera.position);
+
+    for (let c = 0; c < chunks.length; c++) {
+      const mesh = meshRefs.current[c];
+      if (!mesh || !mesh.boundingSphere) continue;
+      const distToCenter = camera.position.distanceTo(mesh.boundingSphere.center);
+      mesh.visible = distToCenter - mesh.boundingSphere.radius <= maxDistance;
+    }
+  });
+
+  return (
+    <>
+      {chunks.map((chunk, idx) => (
+        <instancedMesh
+          key={chunk.key}
+          ref={(el) => {
+            meshRefs.current[idx] = el;
+          }}
+          args={[geometry, material, chunk.items.length]}
+          castShadow={!isMobile && allowShadow && chunk.inShadowFrustum}
+          receiveShadow={!isMobile && allowReceiveShadow}
+          frustumCulled={true}
+          raycast={noopRaycast}
+        />
+      ))}
+    </>
+  );
+});
+
+const SpatialPalmChunks = memo(function SpatialPalmChunks({
+  model,
+  items,
+  isMobile,
+}: {
+  model: PalmTreeModel;
+  items: TreeInstanceItem[];
+  isMobile: boolean;
+}) {
+  const chunks = useMemo(() => partitionIntoSpatialChunks(items, 4, 4), [items]);
+  const barkRefs = useRef<Array<THREE.InstancedMesh | null>>([]);
+  const l1Refs = useRef<Array<THREE.InstancedMesh | null>>([]);
+  const l2Refs = useRef<Array<THREE.InstancedMesh | null>>([]);
+  const l3Refs = useRef<Array<THREE.InstancedMesh | null>>([]);
+
+  useLayoutEffect(() => {
+    const setup = (
+      mesh: THREE.InstancedMesh | null,
+      list: TreeInstanceItem[],
+      tint: boolean
+    ) => {
+      if (!mesh) return;
+      mesh.count = list.length;
+      for (let i = 0; i < list.length; i++) {
+        mesh.setMatrixAt(i, list[i].matrix);
+        if (tint && list[i].color) {
+          mesh.setColorAt(i, list[i].color!);
+        }
+      }
+      mesh.instanceMatrix.needsUpdate = true;
+      if (tint && mesh.instanceColor) mesh.instanceColor.needsUpdate = true;
+      mesh.computeBoundingSphere();
+      if (mesh.boundingSphere && Number.isFinite(mesh.boundingSphere.radius)) {
+        mesh.boundingSphere.radius += 2;
+      }
+    };
+
+    for (let c = 0; c < chunks.length; c++) {
+      const list = chunks[c].items;
+      setup(barkRefs.current[c], list, false);
+      setup(l1Refs.current[c], list, true);
+      setup(l2Refs.current[c], list, true);
+      setup(l3Refs.current[c], list, true);
+    }
+  }, [chunks]);
+
+  return (
+    <>
+      {chunks.map((chunk, idx) => {
+        const cast = !isMobile && chunk.inShadowFrustum;
+        return (
+          <group key={chunk.key}>
+            <instancedMesh
+              ref={(el) => {
+                barkRefs.current[idx] = el;
+              }}
+              args={[model.bark.geometry, model.bark.material, chunk.items.length]}
+              castShadow={cast}
+              receiveShadow={!isMobile}
+              frustumCulled={true}
+              raycast={noopRaycast}
+            />
+            <instancedMesh
+              ref={(el) => {
+                l1Refs.current[idx] = el;
+              }}
+              args={[model.leaf1.geometry, model.leaf1.material, chunk.items.length]}
+              castShadow={cast}
+              receiveShadow={!isMobile}
+              frustumCulled={true}
+              raycast={noopRaycast}
+            />
+            <instancedMesh
+              ref={(el) => {
+                l2Refs.current[idx] = el;
+              }}
+              args={[model.leaf2.geometry, model.leaf2.material, chunk.items.length]}
+              castShadow={cast}
+              receiveShadow={!isMobile}
+              frustumCulled={true}
+              raycast={noopRaycast}
+            />
+            <instancedMesh
+              ref={(el) => {
+                l3Refs.current[idx] = el;
+              }}
+              args={[model.leaf3.geometry, model.leaf3.material, chunk.items.length]}
+              castShadow={cast}
+              receiveShadow={!isMobile}
+              frustumCulled={true}
+              raycast={noopRaycast}
+            />
+          </group>
+        );
+      })}
+    </>
+  );
+});
+
 export const SurroundingLandscape = memo(function SurroundingLandscape({
   sceneBounds,
   sceneRoot,
 }: SurroundingLandscapeProps) {
   const { gl, size, invalidate } = useThree();
   const isMobile = size.width < 640;
+  const treeKit = useTreeKit();
 
-  const palmTrunkRef = useRef<THREE.InstancedMesh>(null);
-  const palmCrownRef = useRef<THREE.InstancedMesh>(null);
-  const acaciaTrunkRef = useRef<THREE.InstancedMesh>(null);
-  const acaciaCrownRef = useRef<THREE.InstancedMesh>(null);
   const rockRef = useRef<THREE.InstancedMesh>(null);
-  const shrubRef = useRef<THREE.InstancedMesh>(null);
   const houseWallRef = useRef<THREE.InstancedMesh>(null);
   const houseTrimRef = useRef<THREE.InstancedMesh>(null);
 
@@ -527,7 +756,6 @@ export const SurroundingLandscape = memo(function SurroundingLandscape({
   );
 
   const baseY = Math.min(-0.22, sceneBounds.min[1] - 0.22);
-
   const roadNetwork = useMemo(() => buildRoadNetwork(baseY), [baseY]);
 
   const clearanceField = useMemo(
@@ -535,106 +763,61 @@ export const SurroundingLandscape = memo(function SurroundingLandscape({
     [sceneRoot, roadNetwork.roadSegments]
   );
 
+  // Unified realistic dark asphalt roads matching the inner plot roads (untouched)
   const roadMaterials = useMemo(() => {
-    const maxAniso = isMobile ? 2 : Math.min(gl.capabilities.getMaxAnisotropy(), 8);
+    const outerAsphalt = createAsphaltRoadMaterial(1, 1);
+    outerAsphalt.material.polygonOffset = true;
+    outerAsphalt.material.polygonOffsetFactor = -1;
+    outerAsphalt.material.polygonOffsetUnits = -1;
+    outerAsphalt.material.needsUpdate = true;
 
-    let sourceAsphaltMat: THREE.MeshStandardMaterial | THREE.MeshPhysicalMaterial | null = null;
-    sceneRoot.traverse((obj) => {
-      if (sourceAsphaltMat || !(obj instanceof THREE.Mesh)) return;
-      const mats = Array.isArray(obj.material) ? obj.material : [obj.material];
-      const normName = (obj.name || '').replace(/[.\s_-]+/g, '').toLowerCase();
-      for (const m of mats) {
-        if (
-          (m instanceof THREE.MeshStandardMaterial || m instanceof THREE.MeshPhysicalMaterial) &&
-          (normName === 'cube427' || /^Asphalt Road/i.test(m.name || ''))
-        ) {
-          sourceAsphaltMat = m;
-          break;
-        }
-      }
-    });
-
-    let asphaltMaterial: THREE.Material;
-    let disposeAsphalt: () => void;
-
-    if (sourceAsphaltMat) {
-      const cloned = (sourceAsphaltMat as THREE.MeshStandardMaterial).clone();
-      if (cloned.map) {
-        cloned.map.wrapS = THREE.RepeatWrapping;
-        cloned.map.wrapT = THREE.RepeatWrapping;
-        cloned.map.anisotropy = maxAniso;
-        cloned.map.needsUpdate = true;
-      }
-      cloned.polygonOffset = true;
-      cloned.polygonOffsetFactor = -1;
-      cloned.polygonOffsetUnits = -1;
-      cloned.needsUpdate = true;
-      asphaltMaterial = cloned;
-      disposeAsphalt = () => cloned.dispose();
-    } else {
-      const fallback = createAsphaltRoadMaterial(1, 1);
-      fallback.material.polygonOffset = true;
-      fallback.material.polygonOffsetFactor = -1;
-      fallback.material.polygonOffsetUnits = -1;
-      asphaltMaterial = fallback.material;
-      disposeAsphalt = () => fallback.dispose();
-    }
-
-    // Only the society's internal roads use the Main Plan's seamless /models/road.webp material
     const societyAsphalt = createAsphaltRoadMaterial(1, 1);
     societyAsphalt.material.polygonOffset = true;
     societyAsphalt.material.polygonOffsetFactor = -1;
     societyAsphalt.material.polygonOffsetUnits = -1;
     societyAsphalt.material.needsUpdate = true;
 
-    const dirtTex = createDirtTrackTexture(maxAniso);
-    const dirtTrackMat = new THREE.MeshStandardMaterial({
-      map: dirtTex,
-      transparent: true,
-      depthWrite: false,
-      roughness: 0.98,
-      metalness: 0.0,
-      envMapIntensity: 0.12,
-      polygonOffset: true,
-      polygonOffsetFactor: -1,
-      polygonOffsetUnits: -1,
-    });
-
-    const societyDashMat = new THREE.MeshStandardMaterial({
-      color: '#d9a820',
+    const whiteMarkingMat = new THREE.MeshStandardMaterial({
+      color: '#f2eee4',
       roughness: 0.72,
-      metalness: 0.04,
+      metalness: 0.02,
       polygonOffset: true,
       polygonOffsetFactor: -2,
       polygonOffsetUnits: -2,
     });
 
+    const curbMat = new THREE.MeshStandardMaterial({
+      color: '#cfc6b6',
+      roughness: 0.86,
+      metalness: 0.02,
+      flatShading: true,
+    });
+
     return {
-      asphaltMaterial,
-      disposeAsphalt,
+      outerAsphaltMaterial: outerAsphalt.material,
+      disposeOuterAsphalt: () => outerAsphalt.dispose(),
       societyAsphaltMaterial: societyAsphalt.material,
       disposeSocietyAsphalt: () => societyAsphalt.dispose(),
-      societyDashMat,
-      dirtTrackMat,
+      whiteMarkingMat,
+      curbMat,
     };
-  }, [gl, sceneRoot, isMobile]);
+  }, []);
 
+  // Restored previous seamless warm Gadap sand terrain plane with vertex colors
   const { terrainGeo, terrainMat } = useMemo(() => {
-    const sandTex = createDesertSandTexture(isMobile ? 2 : gl.capabilities.getMaxAnisotropy());
-    const terrainSegs = isMobile ? 28 : 44;
-    const geo = new THREE.PlaneGeometry(2400, 2400, terrainSegs, terrainSegs);
+    const sandTex = createDesertSandTexture(isMobile ? 4 : gl.capabilities.getMaxAnisotropy());
+    const terrainSegs = isMobile ? 36 : 44;
+    const geo = new THREE.PlaneGeometry(3000, 3000, terrainSegs, terrainSegs);
     geo.rotateX(-Math.PI / 2);
 
     const pos = geo.getAttribute('position') as THREE.BufferAttribute;
     const colors = new Float32Array(pos.count * 3);
 
-    const cFlatSand = new THREE.Color('#F7E8CF');
-    const cDryWash = new THREE.Color('#EBD3B0');
-    const cOasisGreen = new THREE.Color('#8AA060');
-    const cLushRim = new THREE.Color('#6F8C4A');
-    const cSandstone = new THREE.Color('#D4AE7A');
-    const cMesa = new THREE.Color('#C29563');
-    const cHorizonHaze = new THREE.Color('#DFC092');
+    const cFlatSand = new THREE.Color('#F0DEC0');
+    const cDryWash = new THREE.Color('#E4CA9E');
+    const cSandstone = new THREE.Color('#CCA876');
+    const cMesa = new THREE.Color('#B9915E');
+    const cHorizonHaze = new THREE.Color('#DFC496');
     const tmp = new THREE.Color();
 
     for (let i = 0; i < pos.count; i++) {
@@ -644,37 +827,18 @@ export const SurroundingLandscape = memo(function SurroundingLandscape({
       pos.setZ(i, wz);
 
       const clearance = clearanceField.getClearanceMeters(wx, wz);
-      const wy = getDesertHeight(wx, wz, clearance, baseY);
+      const wy = getDesertHeight(wx, wz, clearance, baseY, roadNetwork.outerRoadSegments);
       pos.setY(i, wy);
 
-      const washT = 0.5 + 0.5 * Math.sin(wx * 0.02 - wz * 0.016);
+      const washT = 0.5 + 0.5 * Math.sin(wx * 0.015 - wz * 0.012);
       const hillSlope = smoothstep(2.0, 15, wy - baseY);
       const mesaT = smoothstep(14, 40, wy - baseY);
       const radialDist = Math.hypot(wx - TERRAIN_CENTER_X, wz - TERRAIN_CENTER_Z);
-      const horizonT = smoothstep(520, 1080, radialDist);
+      const horizonT = smoothstep(640, 1380, radialDist);
 
-      // Subtle oasis greenery flanking the estate, Main Gate boulevard & Al Jannat Village society
-      const greenNoise = 0.5 + 0.5 * Math.sin(wx * 0.016 + wz * 0.021);
-      const nearEstate = 1.0 - smoothstep(16, 130, clearance);
-      const socDx = wx - SOCIETY_CLEARANCE.origin[0];
-      const socDz = wz - SOCIETY_CLEARANCE.origin[1];
-      const socU = socDx * SOCIETY_CLEARANCE.t[0] + socDz * SOCIETY_CLEARANCE.t[1];
-      const socV = socDx * SOCIETY_CLEARANCE.n[0] + socDz * SOCIETY_CLEARANCE.n[1];
-      const du = Math.max(
-        0,
-        SOCIETY_CLEARANCE.minU + 6 - socU,
-        socU - (SOCIETY_CLEARANCE.maxU - 6)
-      );
-      const dv = Math.max(0, socV - (SOCIETY_CLEARANCE.maxV - 6), -socV);
-      const socDist = Math.hypot(du, dv);
-      const nearSociety = 1.0 - smoothstep(0, 75, socDist);
-      const greeneryT = Math.min(0.68, Math.max(nearEstate * 0.42 * greenNoise, nearSociety * 0.52));
-
-      tmp.copy(cFlatSand).lerp(cDryWash, washT * 0.5);
-      tmp.lerp(cOasisGreen, greeneryT * 0.8);
-      tmp.lerp(cLushRim, nearSociety * greenNoise * 0.25);
+      tmp.copy(cFlatSand).lerp(cDryWash, washT * 0.48);
       tmp.lerp(cSandstone, hillSlope * 0.72);
-      tmp.lerp(cMesa, mesaT * 0.76);
+      tmp.lerp(cMesa, mesaT * 0.75);
       tmp.lerp(cHorizonHaze, horizonT * 0.85);
 
       colors[i * 3] = tmp.r;
@@ -694,56 +858,60 @@ export const SurroundingLandscape = memo(function SurroundingLandscape({
     });
 
     return { terrainGeo: geo, terrainMat: mat };
-  }, [gl, baseY, clearanceField, isMobile]);
+  }, [gl, baseY, clearanceField, roadNetwork.outerRoadSegments, isMobile]);
+
+  // 4 custom procedural vertex-colored foliage assets (4 draw calls total)
+  const customFoliageAssets = useMemo(() => {
+    const shadeGeo = createCustomShadeTreeGeometry();
+    const acaciaGeo = createCustomAcaciaTreeGeometry();
+    const bushGeo = createCustomLushBushGeometry();
+    const wildGeo = createWildAccidentalPlantGeometry();
+
+    const shadeMat = new THREE.MeshStandardMaterial({
+      vertexColors: true,
+      roughness: 0.9,
+      metalness: 0.0,
+      envMapIntensity: 0.16,
+    });
+    const acaciaMat = new THREE.MeshStandardMaterial({
+      vertexColors: true,
+      roughness: 0.9,
+      metalness: 0.0,
+      envMapIntensity: 0.16,
+    });
+    const bushMat = new THREE.MeshStandardMaterial({
+      vertexColors: true,
+      roughness: 0.9,
+      metalness: 0.0,
+      envMapIntensity: 0.16,
+    });
+    const wildMat = new THREE.MeshStandardMaterial({
+      vertexColors: true,
+      roughness: 0.92,
+      metalness: 0.0,
+      side: THREE.DoubleSide,
+      envMapIntensity: 0.14,
+    });
+
+    return { shadeGeo, acaciaGeo, bushGeo, wildGeo, shadeMat, acaciaMat, bushMat, wildMat };
+  }, []);
 
   const propAssets = useMemo(() => {
-    const palm = createDatePalmGeometries();
-    const acacia = createDesertAcaciaGeometries();
     const rockGeo = createDesertRockGeometry();
-    const shrubGeo = createDesertShrubGeometry();
     const house = createRuralDesertHouseGeometries();
 
-    const palmTrunkMat = new THREE.MeshStandardMaterial({
-      color: '#85684A',
-      roughness: 0.94,
-      metalness: 0.01,
-    });
-    const palmCrownMat = new THREE.MeshStandardMaterial({
-      color: '#ffffff',
-      roughness: 0.82,
-      metalness: 0.02,
-      side: THREE.DoubleSide,
-      envMapIntensity: 0.25,
-    });
-    const acaciaTrunkMat = new THREE.MeshStandardMaterial({
-      color: '#6C533B',
-      roughness: 0.94,
-      metalness: 0.01,
-    });
-    const acaciaCrownMat = new THREE.MeshStandardMaterial({
-      color: '#ffffff',
-      roughness: 0.88,
-      metalness: 0.01,
-      envMapIntensity: 0.2,
-    });
     const rockMat = new THREE.MeshStandardMaterial({
       color: '#ffffff',
       roughness: 0.95,
       metalness: 0.02,
       flatShading: true,
-      envMapIntensity: 0.18,
-    });
-    const shrubMat = new THREE.MeshStandardMaterial({
-      color: '#ffffff',
-      roughness: 0.92,
-      metalness: 0.01,
-      envMapIntensity: 0.18,
+      envMapIntensity: 0.16,
     });
     const houseWallMat = new THREE.MeshStandardMaterial({
       color: '#ffffff',
       roughness: 0.88,
       metalness: 0.02,
-      envMapIntensity: 0.2,
+      envMapIntensity: 0.18,
     });
     const houseTrimMat = new THREE.MeshStandardMaterial({
       color: '#5A4A3A',
@@ -752,91 +920,127 @@ export const SurroundingLandscape = memo(function SurroundingLandscape({
     });
 
     return {
-      palmTrunkGeo: palm.trunkGeo,
-      palmCrownGeo: palm.crownGeo,
-      acaciaTrunkGeo: acacia.trunkGeo,
-      acaciaCrownGeo: acacia.crownGeo,
       rockGeo,
-      shrubGeo,
       houseWallGeo: house.wallGeo,
       houseTrimGeo: house.trimGeo,
-      palmTrunkMat,
-      palmCrownMat,
-      acaciaTrunkMat,
-      acaciaCrownMat,
       rockMat,
-      shrubMat,
       houseWallMat,
       houseTrimMat,
     };
   }, []);
 
+  // Zone-specific foliage placement (standard Three.js (x, y, z) ordering — ZERO swapped axes!)
   const placements = useMemo(() => {
-    const rng = createRng(20261218);
+    const rng = createRng(20261226);
     const dummy = new THREE.Object3D();
 
-    const maxPalms = isMobile ? 42 : 72;
-    const maxAcacias = isMobile ? 14 : 24;
-    const maxRocks = isMobile ? 36 : 64;
-    const maxShrubs = isMobile ? 52 : 85;
-    const maxHouses = isMobile ? 8 : 16;
-
-    const palms: InstancePlacement[] = [];
-    const acacias: InstancePlacement[] = [];
+    const palms: TreeInstanceItem[] = [];
+    const shadeTrees: InstancePlacement[] = [];
+    const acaciaTrees: InstancePlacement[] = [];
+    const bushes: InstancePlacement[] = [];
+    const wildPlants: InstancePlacement[] = [];
     const rocks: InstancePlacement[] = [];
-    const shrubs: InstancePlacement[] = [];
     const houses: InstancePlacement[] = [];
 
-    const palmColors = ['#3D732B', '#4E8535', '#5C943E', '#336424'].map((c) => new THREE.Color(c));
-    const acaciaColors = ['#3D732B', '#4E8535', '#5C943E', '#336424'].map((c) => new THREE.Color(c));
-    const rockColors = ['#DFBE8E', '#D5B280', '#E4C79B', '#CCA774', '#D9B888'].map(
+    const foliageMults = ['#ffffff', '#f2f5ea', '#e6ecda', '#f7f3e2', '#dce4ce'].map(
       (c) => new THREE.Color(c)
     );
-    const shrubColors = ['#4B7C30', '#5C8F3B', '#3E6E28', '#6B9944'].map((c) => new THREE.Color(c));
+    const rockColors = ['#D8BE94', '#CEB185', '#DFC79E', '#C3A272'].map((c) => new THREE.Color(c));
     const houseColors = ['#E9DCC6', '#E1CEB2', '#D8C1A2', '#EFE4D1', '#DEC9AA'].map(
       (c) => new THREE.Color(c)
     );
 
-    const palmSpots: Array<[number, number]> = [];
-    const acaciaSpots: Array<[number, number]> = [];
-    const rockClusterSpots: Array<[number, number]> = [];
+    const occupiedTrees: Array<[number, number]> = [];
     const houseSpots: Array<[number, number]> = [];
 
     const isFarEnough = (pts: Array<[number, number]>, x: number, z: number, minDist: number) => {
       const minSq = minDist * minDist;
-      for (const [px, pz] of pts) {
-        const dx = px - x;
-        const dz = pz - z;
+      for (let i = 0; i < pts.length; i++) {
+        const dx = pts[i][0] - x;
+        const dz = pts[i][1] - z;
         if (dx * dx + dz * dz < minSq) return false;
       }
       return true;
     };
 
-    // Compact spawn bounds strictly inside [-420..290] x [-510..325]
-    // and clear of the Sarena City left-wall label area
-    const inCompactBounds = (x: number, z: number) =>
-      x >= -420 &&
-      x <= 290 &&
-      z >= -510 &&
-      z <= 325 &&
-      Math.hypot(x - SARENA_CITY_X, z - SARENA_CITY_Z) >= 38;
+    const isInsideEstateOrAgri = (x: number, z: number) => isInsideEstateFootprint(x, z, 3.8);
 
-    // 0. Rural desert houses beside compact sub-roads & dirt tracks
+    const isInsideVillageBox = (x: number, z: number) => {
+      const vdx = x - SOCIETY_ORIGIN[0];
+      const vdz = z - SOCIETY_ORIGIN[1];
+      const u = vdx * SOCIETY_T[0] + vdz * SOCIETY_T[1];
+      const v = vdx * SOCIETY_N[0] + vdz * SOCIETY_N[1];
+      return u > -38 && u < 38 && v > -2 && v < 60;
+    };
+
+    const isOnAnyRoad = (x: number, z: number, pad = 2.0) => {
+      for (let i = 0; i < roadNetwork.roadSegments.length; i++) {
+        const s = roadNetwork.roadSegments[i];
+        if (pointToSegDist(x, z, s.ax, s.az, s.bx, s.bz) < s.halfWidth + pad) return true;
+      }
+      return false;
+    };
+
+    const isNearSarena = (x: number, z: number) =>
+      Math.abs(x - SARENA_CITY_X) < 32 && Math.abs(z - SARENA_CITY_Z) < 16;
+
+    const randMult = () => foliageMults[Math.floor(rng() * foliageMults.length)];
+
+    // Strict standard Three.js (x, y, z) parameter order — NEVER swap y and z!
+    const pushItem = (
+      target: InstancePlacement[],
+      x: number,
+      y: number,
+      z: number,
+      scale: number,
+      yaw: number,
+      trackSpacing = true
+    ) => {
+      dummy.position.set(x, y, z);
+      dummy.rotation.set(0, yaw, 0);
+      dummy.scale.set(scale, scale * (0.93 + rng() * 0.14), scale);
+      dummy.updateMatrix();
+      target.push({ matrix: dummy.matrix.clone(), color: randMult() });
+      if (trackSpacing) occupiedTrees.push([x, z]);
+    };
+
+    const pushPalm = (
+      x: number,
+      y: number,
+      z: number,
+      scale: number,
+      yaw: number,
+      trackSpacing = true
+    ) => {
+      dummy.position.set(x, y, z);
+      dummy.rotation.set(0, yaw, 0);
+      dummy.scale.set(scale, scale * (0.94 + rng() * 0.12), scale);
+      dummy.updateMatrix();
+      palms.push({ matrix: dummy.matrix.clone(), color: randMult() });
+      if (trackSpacing) occupiedTrees.push([x, z]);
+    };
+
+    const groundYAt = (x: number, z: number) => {
+      const c = clearanceField.getClearanceMeters(x, z);
+      return getDesertHeight(x, z, c, baseY, roadNetwork.outerRoadSegments);
+    };
+
+    // 0. Rural houses along collector / Sarena roads
+    const maxHouses = isMobile ? 6 : 11;
     for (const anchor of roadNetwork.houseAnchors) {
       if (houses.length >= maxHouses) break;
-      if (!inCompactBounds(anchor.x, anchor.z)) continue;
       const c = clearanceField.getClearanceMeters(anchor.x, anchor.z);
-      if (c < 14) continue;
-      const y = getDesertHeight(anchor.x, anchor.z, c, baseY);
-      if (y - baseY > 12) continue;
-      if (!isFarEnough(houseSpots, anchor.x, anchor.z, 30)) continue;
+      if (c < 14 || isNearSarena(anchor.x, anchor.z) || isOnAnyRoad(anchor.x, anchor.z, 10)) continue;
+      if (isInsideVillageBox(anchor.x, anchor.z)) continue;
+      const y = groundYAt(anchor.x, anchor.z);
+      if (y - baseY > 10) continue;
+      if (!isFarEnough(houseSpots, anchor.x, anchor.z, 38)) continue;
 
-      const s = 0.85 + rng() * 0.3;
+      const s = 0.85 + rng() * 0.25;
       dummy.position.set(anchor.x, y - 0.12, anchor.z);
       dummy.rotation.set(0, anchor.yaw + (rng() - 0.5) * 0.08, 0);
       dummy.scale.set(s, s * (0.94 + rng() * 0.12), s);
       dummy.updateMatrix();
-
       houses.push({
         matrix: dummy.matrix.clone(),
         color: houseColors[Math.floor(rng() * houseColors.length)],
@@ -844,205 +1048,497 @@ export const SurroundingLandscape = memo(function SurroundingLandscape({
       houseSpots.push([anchor.x, anchor.z]);
     }
 
-    // 1. Tall Date Palms clustered cleanly around estate & local roads
-    let attempts = 0;
-    while (palms.length < maxPalms && attempts < 1400) {
-      attempts++;
-      const cx = -410 + rng() * 690;
-      const cz = -500 + rng() * 815;
-      if (!inCompactBounds(cx, cz)) continue;
-      const c = clearanceField.getClearanceMeters(cx, cz);
-      if (c < 18 || c > 110) continue;
-      if (getDesertHeight(cx, cz, c, baseY) - baseY > 18) continue;
-      if (!isFarEnough(houseSpots, cx, cz, 12)) continue;
-
-      const clusterSize = 2 + Math.floor(rng() * 3);
-      for (let k = 0; k < clusterSize && palms.length < maxPalms; k++) {
-        const px = cx + (rng() - 0.5) * 22;
-        const pz = cz + (rng() - 0.5) * 22;
-        if (!inCompactBounds(px, pz)) continue;
-        const pc = clearanceField.getClearanceMeters(px, pz);
-        if (pc < 16) continue;
-        if (!isFarEnough(houseSpots, px, pz, 11)) continue;
-        if (!isFarEnough(palmSpots, px, pz, 6.8)) continue;
-
-        const y = getDesertHeight(px, pz, pc, baseY);
-        const s = 0.92 + rng() * 0.42;
-        dummy.position.set(px, y - 0.25, pz);
-        dummy.rotation.set((rng() - 0.5) * 0.12, rng() * Math.PI * 2, (rng() - 0.5) * 0.12);
-        dummy.scale.set(s, s * (0.94 + rng() * 0.14), s);
-        dummy.updateMatrix();
-
-        palms.push({
-          matrix: dummy.matrix.clone(),
-          color: palmColors[Math.floor(rng() * palmColors.length)],
+    // 1. Inner Zone B Palms (exact 22 compact GLB Palm2 along sidewalks & entrance seedbeds — FIXED (x, y, z)!)
+    {
+      const addSeedbedLine = (
+        x0: number,
+        z0: number,
+        x1: number,
+        z1: number,
+        y: number,
+        ts: number[],
+        baseScale: number,
+        phase: number
+      ) => {
+        ts.forEach((t, idx) => {
+          const px = x0 + (x1 - x0) * t;
+          const pz = z0 + (z1 - z0) * t;
+          pushPalm(px, y, pz, baseScale + (idx % 2) * 0.05, phase + idx * 1.9, false);
         });
-        palmSpots.push([px, pz]);
+      };
+
+      // 4 Main-plan entrance/north boulevard seedbeds (8 palms)
+      addSeedbedLine(-89.3, -155.1, -64.6, -140.0, 0.32, [0.28, 0.72], 0.58, 0.4);
+      addSeedbedLine(-55.5, -133.8, -30.9, -118.7, 0.32, [0.28, 0.72], 0.58, 1.3);
+      addSeedbedLine(-2.2, -104.8, 35.6, -108.4, 0.32, [0.26, 0.74], 0.62, 2.2);
+      addSeedbedLine(49.8, -109.7, 79.2, -113.2, 0.32, [0.28, 0.72], 0.58, 3.1);
+
+      // Central 30'-0" spine sidewalks (14 palms, z = -50..154, strictly along x = 39.8 & 46.4)
+      let k = 0;
+      for (let z = -50; z <= 158; z += 34) {
+        pushPalm(39.8, 0.24, z, 0.56 + (k % 3) * 0.04, z * 0.23, false);
+        const zRight = z + 17 <= 165 ? z + 17 : z;
+        pushPalm(46.4, 0.24, zRight, 0.6 + ((k + 1) % 3) * 0.04, z * 0.37 + 1.4, false);
+        k++;
       }
     }
 
-    // 2. Desert Acacia Umbrella Trees
-    attempts = 0;
-    while (acacias.length < maxAcacias && attempts < 1000) {
-      attempts++;
-      const x = -410 + rng() * 690;
-      const z = -500 + rng() * 815;
-      if (!inCompactBounds(x, z)) continue;
-      const c = clearanceField.getClearanceMeters(x, z);
-      if (c < 20) continue;
-      const y = getDesertHeight(x, z, c, baseY);
-      if (y - baseY > 20) continue;
-      if (!isFarEnough(houseSpots, x, z, 14)) continue;
-      if (!isFarEnough(acaciaSpots, x, z, 28)) continue;
-      if (!isFarEnough(palmSpots, x, z, 10)) continue;
-
-      const s = 0.8 + rng() * 0.55;
-      dummy.position.set(x, y - 0.2, z);
-      dummy.rotation.set((rng() - 0.5) * 0.08, rng() * Math.PI * 2, (rng() - 0.5) * 0.08);
-      dummy.scale.set(s * (0.95 + rng() * 0.18), s * (0.9 + rng() * 0.15), s * (0.95 + rng() * 0.18));
-      dummy.updateMatrix();
-
-      acacias.push({
-        matrix: dummy.matrix.clone(),
-        color: acaciaColors[Math.floor(rng() * acaciaColors.length)],
-      });
-      acaciaSpots.push([x, z]);
-    }
-
-    // 3. Sand-matched Sandstone Boulders in compact natural clusters
-    attempts = 0;
-    while (rocks.length < maxRocks && attempts < 900) {
-      attempts++;
-      const cx = -410 + rng() * 690;
-      const cz = -500 + rng() * 815;
-      if (!inCompactBounds(cx, cz)) continue;
-      const c = clearanceField.getClearanceMeters(cx, cz);
-      if (c < 16) continue;
-      if (!isFarEnough(houseSpots, cx, cz, 14)) continue;
-      if (!isFarEnough(rockClusterSpots, cx, cz, 26)) continue;
-      rockClusterSpots.push([cx, cz]);
-
-      const countInCluster = 2 + Math.floor(rng() * 3);
-      for (let r = 0; r < countInCluster && rocks.length < maxRocks; r++) {
-        const isMain = r === 0;
-        const ang = rng() * Math.PI * 2;
-        const dist = isMain ? 0 : 2.6 + rng() * 6.5;
-        const rx = cx + Math.cos(ang) * dist;
-        const rz = cz + Math.sin(ang) * dist;
-        if (!inCompactBounds(rx, rz)) continue;
-        const rc = clearanceField.getClearanceMeters(rx, rz);
-        if (rc < 15) continue;
-        if (!isFarEnough(houseSpots, rx, rz, 11)) continue;
-
-        const ry = getDesertHeight(rx, rz, rc, baseY);
-        const baseScale = isMain ? 2.1 + rng() * 2.6 : 0.8 + rng() * 1.4;
-        dummy.position.set(rx, ry - 0.15, rz);
-        dummy.rotation.set((rng() - 0.5) * 0.22, rng() * Math.PI * 2, (rng() - 0.5) * 0.22);
-        dummy.scale.set(
-          baseScale * (1.05 + rng() * 0.3),
-          baseScale * (0.55 + rng() * 0.25),
-          baseScale * (0.95 + rng() * 0.3)
-        );
-        dummy.updateMatrix();
-
-        rocks.push({
-          matrix: dummy.matrix.clone(),
-          color: rockColors[Math.floor(rng() * rockColors.length)],
-        });
+    // 2. Outer Palms along ALL 7 boundary walls & Main Gate 40' highway shoulders (both sides)
+    const maxPalms = isMobile ? 145 : 160;
+    const wallPalmStep = isMobile ? 21 : 17;
+    for (const seg of BOUNDARY_WALL_SEGMENTS) {
+      const dx = seg.b[0] - seg.a[0];
+      const dz = seg.b[1] - seg.a[1];
+      const len = Math.hypot(dx, dz);
+      const tx = dx / len;
+      const tz = dz / len;
+      for (let d = 8; d <= len - 8 && palms.length < maxPalms; d += wallPalmStep) {
+        const px = seg.a[0] + tx * d + seg.outN[0] * 5.8;
+        const pz = seg.a[1] + tz * d + seg.outN[1] * 5.8;
+        if (isNearSarena(px, pz) || isInsideEstateOrAgri(px, pz) || isOnAnyRoad(px, pz, 1.4)) continue;
+        if (!isFarEnough(occupiedTrees, px, pz, 9.0)) continue;
+        pushPalm(px, groundYAt(px, pz) - 0.14, pz, 0.8 + rng() * 0.34, rng() * Math.PI * 2);
       }
     }
 
-    // 4. Low Arid Desert Shrubs
-    const anchorPool = [...rockClusterSpots, ...palmSpots];
-    attempts = 0;
-    while (shrubs.length < maxShrubs && attempts < 900) {
-      attempts++;
-      let sx: number;
-      let sz: number;
-      if (shrubs.length < maxShrubs * 0.55 && anchorPool.length > 0) {
-        const [ax, az] = anchorPool[Math.floor(rng() * anchorPool.length)];
-        const ang = rng() * Math.PI * 2;
-        const dist = 2.4 + rng() * 8.5;
-        sx = ax + Math.cos(ang) * dist;
-        sz = az + Math.sin(ang) * dist;
-      } else {
-        sx = -410 + rng() * 690;
-        sz = -500 + rng() * 815;
+    // Main Gate 40' highway (Cube.427 span + NW + NE continuations) lined with palms + medium bushes
+    const highwayAvenuePolys = [
+      { points: [[-295.92, -9.85] as [number, number], [-64.63, -208.82] as [number, number]], width: 14.5 },
+      ...HIGHWAY_POLYLINES,
+    ];
+    for (const poly of highwayAvenuePolys) {
+      const step = isMobile ? 22 : 20;
+      const offset = poly.width * 0.5 + 5.8;
+      for (let i = 0; i < poly.points.length - 1; i++) {
+        const [ax, az] = poly.points[i];
+        const [bx, bz] = poly.points[i + 1];
+        const dx = bx - ax;
+        const dz = bz - az;
+        const len = Math.hypot(dx, dz);
+        if (len < 16) continue;
+        const tx = dx / len;
+        const tz = dz / len;
+        const nx = -tz;
+        const nz = tx;
+        const maxD = Math.min(len - 8, 650);
+        for (let d = 10; d <= maxD; d += step) {
+          for (const side of [-1, 1]) {
+            const px = ax + tx * d + nx * side * offset;
+            const pz = az + tz * d + nz * side * offset;
+            if (isNearSarena(px, pz) || isInsideEstateOrAgri(px, pz) || isInsideVillageBox(px, pz)) continue;
+            if (isOnAnyRoad(px, pz, 2.0) || !isFarEnough(houseSpots, px, pz, 11)) continue;
+            if (palms.length < maxPalms && isFarEnough(occupiedTrees, px, pz, 8.8)) {
+              pushPalm(px, groundYAt(px, pz) - 0.14, pz, 0.82 + rng() * 0.34, rng() * Math.PI * 2);
+            }
+            // Medium roadside bush tucked midway between palms
+            const bMidX = ax + tx * (d + step * 0.5) + nx * side * (offset - 1.2);
+            const bMidZ = az + tz * (d + step * 0.5) + nz * side * (offset - 1.2);
+            if (
+              !isNearSarena(bMidX, bMidZ) &&
+              !isInsideEstateOrAgri(bMidX, bMidZ) &&
+              !isInsideVillageBox(bMidX, bMidZ) &&
+              !isOnAnyRoad(bMidX, bMidZ, 1.5) &&
+              isFarEnough(houseSpots, bMidX, bMidZ, 9)
+            ) {
+              pushItem(bushes, bMidX, groundYAt(bMidX, bMidZ) - 0.08, bMidZ, 1.15 + rng() * 0.55, rng() * Math.PI * 2, false);
+            }
+          }
+        }
       }
-      if (!inCompactBounds(sx, sz)) continue;
-      const sc = clearanceField.getClearanceMeters(sx, sz);
-      if (sc < 14) continue;
-      if (!isFarEnough(houseSpots, sx, sz, 10)) continue;
-
-      const sy = getDesertHeight(sx, sz, sc, baseY);
-      const scale = 0.7 + rng() * 0.9;
-      dummy.position.set(sx, sy - 0.1, sz);
-      dummy.rotation.set((rng() - 0.5) * 0.12, rng() * Math.PI * 2, (rng() - 0.5) * 0.12);
-      dummy.scale.set(scale * (1.0 + rng() * 0.25), scale * (0.75 + rng() * 0.3), scale);
-      dummy.updateMatrix();
-
-      shrubs.push({
-        matrix: dummy.matrix.clone(),
-        color: shrubColors[Math.floor(rng() * shrubColors.length)],
-      });
     }
 
-    return { palms, acacias, rocks, shrubs, houses };
-  }, [clearanceField, roadNetwork.houseAnchors, baseY, isMobile]);
-
-  const sandstormLayer = useMemo(() => {
-    const puffTex = createSandstormPuffTexture();
-    const count = isMobile ? 60 : 180;
-    const rng = createRng(904517);
-
-    const positions = new Float32Array(count * 3);
-    const colors = new Float32Array(count * 3);
-    const palette = ['#E5C594', '#D9B27A', '#ECCFA4', '#CFA56B', '#DFBA84'].map(
-      (c) => new THREE.Color(c)
-    );
-
-    const innerCount = Math.floor(count * 0.3);
-    for (let i = 0; i < count; i++) {
-      const isOuter = i >= innerCount;
-      const baseAngle = rng() * Math.PI * 2;
-      // Subtle diagonal wind-swept clustering around the terrain perimeter
-      const bandShift = Math.sin(baseAngle * 3.0 + 0.6) * 0.14;
-      const angle = baseAngle + bandShift;
-
-      const r = isOuter ? 480 + rng() * 280 : 340 + rng() * 160;
-      const wx = TERRAIN_CENTER_X + Math.cos(angle) * r;
-      const wz = TERRAIN_CENTER_Z + Math.sin(angle) * r;
-      const clearance = clearanceField.getClearanceMeters(wx, wz);
-      const groundY = getDesertHeight(wx, wz, clearance, baseY);
-      const wy = isOuter ? groundY + 12 + rng() * 54 : groundY + 5 + rng() * 19;
-
-      positions[i * 3] = wx;
-      positions[i * 3 + 1] = wy;
-      positions[i * 3 + 2] = wz;
-
-      const c = palette[Math.floor(rng() * palette.length)];
-      colors[i * 3] = c.r;
-      colors[i * 3 + 1] = c.g;
-      colors[i * 3 + 2] = c.b;
+    // 2b. West/Sarena City Road & W/NW Collector Road lined with CUSTOM Shade & Acacia trees + medium bushes
+    for (const poly of SUBROAD_POLYLINES) {
+      const step = isMobile ? 20 : 18;
+      const offset = poly.width * 0.5 + 5.8;
+      let toggle = 0;
+      for (let i = 0; i < poly.points.length - 1; i++) {
+        const [ax, az] = poly.points[i];
+        const [bx, bz] = poly.points[i + 1];
+        const dx = bx - ax;
+        const dz = bz - az;
+        const len = Math.hypot(dx, dz);
+        if (len < 16) continue;
+        const tx = dx / len;
+        const tz = dz / len;
+        const nx = -tz;
+        const nz = tx;
+        const maxD = Math.min(len - 8, 650);
+        for (let d = 10; d <= maxD; d += step) {
+          for (const side of [-1, 1]) {
+            const px = ax + tx * d + nx * side * offset;
+            const pz = az + tz * d + nz * side * offset;
+            if (isNearSarena(px, pz) || isInsideEstateOrAgri(px, pz) || isInsideVillageBox(px, pz)) continue;
+            if (isOnAnyRoad(px, pz, 2.0) || !isFarEnough(houseSpots, px, pz, 11)) continue;
+            if (isFarEnough(occupiedTrees, px, pz, 8.2)) {
+              const target = toggle % 2 === 0 ? shadeTrees : acaciaTrees;
+              toggle++;
+              pushItem(target, px, groundYAt(px, pz) - 0.16, pz, 0.9 + rng() * 0.38, rng() * Math.PI * 2, true);
+            }
+            // Medium bush midway between roadside custom trees
+            const bMidX = ax + tx * (d + step * 0.5) + nx * side * (offset - 1.1);
+            const bMidZ = az + tz * (d + step * 0.5) + nz * side * (offset - 1.1);
+            if (
+              !isNearSarena(bMidX, bMidZ) &&
+              !isInsideEstateOrAgri(bMidX, bMidZ) &&
+              !isInsideVillageBox(bMidX, bMidZ) &&
+              !isOnAnyRoad(bMidX, bMidZ, 1.5) &&
+              isFarEnough(houseSpots, bMidX, bMidZ, 9)
+            ) {
+              pushItem(bushes, bMidX, groundYAt(bMidX, bMidZ) - 0.08, bMidZ, 1.15 + rng() * 0.65, rng() * Math.PI * 2, false);
+            }
+          }
+        }
+      }
     }
 
-    const geo = new THREE.BufferGeometry();
-    geo.setAttribute('position', new THREE.BufferAttribute(positions, 3));
-    geo.setAttribute('color', new THREE.BufferAttribute(colors, 3));
+    // Helper to populate a region with custom Shade/Acacia trees, medium bushes & wild accidental plants
+    const populateZone = (cfg: {
+      xMin: number;
+      xMax: number;
+      zMin: number;
+      zMax: number;
+      treeGoal: number;
+      shadeRatio: number;
+      groveCount: number;
+      groveRadius: number;
+      minTreeSpacing: number;
+      bushGoal: number;
+      wildGoal: number;
+      bushSpread: number;
+      wildFromTreesRatio: number;
+    }) => {
+      const zoneTrees: Array<[number, number]> = [];
+      const centers: Array<[number, number]> = [];
 
-    const mat = new THREE.PointsMaterial({
-      map: puffTex,
-      size: isMobile ? 98 : 138,
-      sizeAttenuation: true,
-      transparent: true,
-      opacity: isMobile ? 0.28 : 0.34,
-      depthWrite: false,
-      vertexColors: true,
-      fog: true,
+      let tries = 0;
+      while (centers.length < cfg.groveCount && tries < cfg.groveCount * 80) {
+        tries++;
+        const cx = cfg.xMin + rng() * (cfg.xMax - cfg.xMin);
+        const cz = cfg.zMin + rng() * (cfg.zMax - cfg.zMin);
+        if (isNearSarena(cx, cz) || isInsideEstateOrAgri(cx, cz) || isInsideVillageBox(cx, cz)) continue;
+        if (isOnAnyRoad(cx, cz, 4.5) || !isFarEnough(houseSpots, cx, cz, 13)) continue;
+        if (!isFarEnough(centers, cx, cz, cfg.groveRadius * 1.1)) continue;
+        centers.push([cx, cz]);
+      }
+
+      let tAdded = 0;
+      const perGrove = Math.max(5, Math.ceil(cfg.treeGoal / Math.max(1, centers.length)));
+      for (const [cx, cz] of centers) {
+        for (let k = 0; k < perGrove * 2 && tAdded < cfg.treeGoal; k++) {
+          const ang = rng() * Math.PI * 2;
+          const dist = k === 0 ? 0 : 4 + rng() * cfg.groveRadius;
+          const px = cx + Math.cos(ang) * dist;
+          const pz = cz + Math.sin(ang) * dist;
+          if (px < cfg.xMin || px > cfg.xMax || pz < cfg.zMin || pz > cfg.zMax) continue;
+          if (isNearSarena(px, pz) || isInsideEstateOrAgri(px, pz) || isInsideVillageBox(px, pz)) continue;
+          if (isOnAnyRoad(px, pz, 2.2) || !isFarEnough(houseSpots, px, pz, 10)) continue;
+          if (!isFarEnough(occupiedTrees, px, pz, cfg.minTreeSpacing)) continue;
+          const target = rng() < cfg.shadeRatio ? shadeTrees : acaciaTrees;
+          pushItem(target, px, groundYAt(px, pz) - 0.16, pz, 0.84 + rng() * 0.46, rng() * Math.PI * 2, true);
+          zoneTrees.push([px, pz]);
+          tAdded++;
+        }
+      }
+      tries = 0;
+      while (tAdded < cfg.treeGoal && tries < cfg.treeGoal * 35) {
+        tries++;
+        const px = cfg.xMin + rng() * (cfg.xMax - cfg.xMin);
+        const pz = cfg.zMin + rng() * (cfg.zMax - cfg.zMin);
+        if (isNearSarena(px, pz) || isInsideEstateOrAgri(px, pz) || isInsideVillageBox(px, pz)) continue;
+        if (isOnAnyRoad(px, pz, 2.2) || !isFarEnough(houseSpots, px, pz, 10)) continue;
+        if (!isFarEnough(occupiedTrees, px, pz, cfg.minTreeSpacing)) continue;
+        const target = rng() < cfg.shadeRatio ? shadeTrees : acaciaTrees;
+        pushItem(target, px, groundYAt(px, pz) - 0.16, pz, 0.82 + rng() * 0.46, rng() * Math.PI * 2, true);
+        zoneTrees.push([px, pz]);
+        tAdded++;
+      }
+
+      // Medium clustered bushes under and between trees
+      let bAdded = 0;
+      tries = 0;
+      while (bAdded < cfg.bushGoal && tries < cfg.bushGoal * 18) {
+        tries++;
+        let bx: number;
+        let bz: number;
+        if (zoneTrees.length > 0 && rng() < 0.78) {
+          const [tx, tz] = zoneTrees[Math.floor(rng() * zoneTrees.length)];
+          const ang = rng() * Math.PI * 2;
+          const dist = 2.4 + rng() * cfg.bushSpread;
+          bx = tx + Math.cos(ang) * dist;
+          bz = tz + Math.sin(ang) * dist;
+        } else {
+          bx = cfg.xMin + rng() * (cfg.xMax - cfg.xMin);
+          bz = cfg.zMin + rng() * (cfg.zMax - cfg.zMin);
+        }
+        if (isNearSarena(bx, bz) || isInsideEstateOrAgri(bx, bz) || isInsideVillageBox(bx, bz)) continue;
+        if (isOnAnyRoad(bx, bz, 1.5) || !isFarEnough(houseSpots, bx, bz, 9)) continue;
+        pushItem(bushes, bx, groundYAt(bx, bz) - 0.08, bz, 1.15 + rng() * 0.65, rng() * Math.PI * 2, false);
+        bAdded++;
+      }
+
+      // Self-grown wild accidental plants (medium-full scale 0.95 - 1.90)
+      let wAdded = 0;
+      tries = 0;
+      while (wAdded < cfg.wildGoal && tries < cfg.wildGoal * 16) {
+        tries++;
+        let wx: number;
+        let wz: number;
+        if (zoneTrees.length > 0 && rng() < cfg.wildFromTreesRatio) {
+          const [tx, tz] = zoneTrees[Math.floor(rng() * zoneTrees.length)];
+          const ang = rng() * Math.PI * 2;
+          const dist = 3.0 + rng() * 18;
+          wx = tx + Math.cos(ang) * dist;
+          wz = tz + Math.sin(ang) * dist;
+        } else {
+          wx = cfg.xMin + rng() * (cfg.xMax - cfg.xMin);
+          wz = cfg.zMin + rng() * (cfg.zMax - cfg.zMin);
+        }
+        if (isNearSarena(wx, wz) || isInsideEstateOrAgri(wx, wz) || isInsideVillageBox(wx, wz)) continue;
+        if (isOnAnyRoad(wx, wz, 1.0) || !isFarEnough(houseSpots, wx, wz, 8)) continue;
+        pushItem(wildPlants, wx, groundYAt(wx, wz) - 0.04, wz, 0.95 + rng() * 0.95, rng() * Math.PI * 2, false);
+        wAdded++;
+      }
+    };
+
+    // 3. NORTH / BEHIND THE PLAN (-X): Heavy bulk trees + medium bushes + wild plants
+    populateZone({
+      xMin: -660,
+      xMax: -55,
+      zMin: -480,
+      zMax: 220,
+      treeGoal: isMobile ? 150 : 175,
+      shadeRatio: 0.6,
+      groveCount: isMobile ? 10 : 14,
+      groveRadius: 34,
+      minTreeSpacing: 7.4,
+      bushGoal: isMobile ? 200 : 225,
+      wildGoal: isMobile ? 140 : 160,
+      bushSpread: 11.5,
+      wildFromTreesRatio: 0.65,
     });
 
-    return { geo, mat };
-  }, [clearanceField, baseY, isMobile]);
+    // 4. NORTH-EAST / RIGHT SIDE (-Z, Village, Olive Farmhouse, Agri & NE highway)
+    populateZone({
+      xMin: -260,
+      xMax: 520,
+      zMin: -640,
+      zMax: -135,
+      treeGoal: isMobile ? 120 : 140,
+      shadeRatio: 0.55,
+      groveCount: isMobile ? 8 : 11,
+      groveRadius: 32,
+      minTreeSpacing: 7.8,
+      bushGoal: isMobile ? 160 : 180,
+      wildGoal: isMobile ? 120 : 135,
+      bushSpread: 11.0,
+      wildFromTreesRatio: 0.6,
+    });
+
+    // 5. SOUTH / LEFT SIDE (+Z, around Sarena City road, keeping [10, 232] clear)
+    populateZone({
+      xMin: -480,
+      xMax: 500,
+      zMin: 190,
+      zMax: 540,
+      treeGoal: isMobile ? 95 : 112,
+      shadeRatio: 0.5,
+      groveCount: isMobile ? 7 : 10,
+      groveRadius: 30,
+      minTreeSpacing: 8.2,
+      bushGoal: isMobile ? 135 : 155,
+      wildGoal: isMobile ? 155 : 175,
+      bushSpread: 10.5,
+      wildFromTreesRatio: 0.52,
+    });
+
+    // 6. EAST / FRONT / BOTTOM SIDE (+X)
+    populateZone({
+      xMin: 148,
+      xMax: 540,
+      zMin: -220,
+      zMax: 280,
+      treeGoal: isMobile ? 90 : 105,
+      shadeRatio: 0.55,
+      groveCount: isMobile ? 6 : 9,
+      groveRadius: 30,
+      minTreeSpacing: 8.2,
+      bushGoal: isMobile ? 125 : 145,
+      wildGoal: isMobile ? 130 : 145,
+      bushSpread: 10.5,
+      wildFromTreesRatio: 0.52,
+    });
+
+    // 6a. Targeted Dense Foliage for All 4 Red-Circled Open Pockets
+    // Red Circle 1 — Center-Top Pocket (behind Mosque, Admin, Plots 2-9 & SW notch)
+    populateZone({
+      xMin: -265,
+      xMax: -36,
+      zMin: -155,
+      zMax: 135,
+      treeGoal: isMobile ? 80 : 95,
+      shadeRatio: 0.6,
+      groveCount: isMobile ? 6 : 9,
+      groveRadius: 24,
+      minTreeSpacing: 7.0,
+      bushGoal: isMobile ? 115 : 135,
+      wildGoal: isMobile ? 90 : 105,
+      bushSpread: 10.5,
+      wildFromTreesRatio: 0.62,
+    });
+
+    // Red Circle 2 — Bottom-Right Triangle (outside NE wall / Agri & below Village highway)
+    populateZone({
+      xMin: 15,
+      xMax: 420,
+      zMin: -480,
+      zMax: -92,
+      treeGoal: isMobile ? 95 : 112,
+      shadeRatio: 0.55,
+      groveCount: isMobile ? 7 : 10,
+      groveRadius: 26,
+      minTreeSpacing: 7.2,
+      bushGoal: isMobile ? 135 : 155,
+      wildGoal: isMobile ? 110 : 125,
+      bushSpread: 11.0,
+      wildFromTreesRatio: 0.6,
+    });
+
+    // Red Circle 3 — Left/South Strip (between SE/SW walls & Sarena City road)
+    populateZone({
+      xMin: -150,
+      xMax: 320,
+      zMin: 178,
+      zMax: 286,
+      treeGoal: isMobile ? 52 : 62,
+      shadeRatio: 0.55,
+      groveCount: isMobile ? 5 : 8,
+      groveRadius: 20,
+      minTreeSpacing: 7.4,
+      bushGoal: isMobile ? 85 : 100,
+      wildGoal: isMobile ? 85 : 98,
+      bushSpread: 9.5,
+      wildFromTreesRatio: 0.55,
+    });
+
+    // Red Circle 4 — Far Top-Left Corner (under Al Jannat Discovery logo, outside Sarena/NW roads)
+    populateZone({
+      xMin: -820,
+      xMax: -150,
+      zMin: 180,
+      zMax: 720,
+      treeGoal: isMobile ? 110 : 130,
+      shadeRatio: 0.55,
+      groveCount: isMobile ? 8 : 11,
+      groveRadius: 34,
+      minTreeSpacing: 8.0,
+      bushGoal: isMobile ? 150 : 175,
+      wildGoal: isMobile ? 150 : 170,
+      bushSpread: 11.5,
+      wildFromTreesRatio: 0.58,
+    });
+
+    // 6b. Vacant Sand Filler Pass across [-680..540] x [-660..540] (leave very little bare sand)
+    {
+      const extraTrees = isMobile ? 55 : 65;
+      let addedT = 0;
+      let fTries = 0;
+      while (addedT < extraTrees && fTries < extraTrees * 40) {
+        fTries++;
+        const px = -680 + rng() * 1220;
+        const pz = -660 + rng() * 1200;
+        if (isNearSarena(px, pz) || isInsideEstateOrAgri(px, pz) || isInsideVillageBox(px, pz)) continue;
+        if (isOnAnyRoad(px, pz, 2.2) || !isFarEnough(houseSpots, px, pz, 10)) continue;
+        const c = clearanceField.getClearanceMeters(px, pz);
+        if (c <= 12) continue;
+        if (!isFarEnough(occupiedTrees, px, pz, 7.8)) continue;
+        const target = rng() < 0.55 ? shadeTrees : acaciaTrees;
+        pushItem(target, px, groundYAt(px, pz) - 0.16, pz, 0.85 + rng() * 0.48, rng() * Math.PI * 2, true);
+        addedT++;
+      }
+
+      const extraBushes = isMobile ? 95 : 110;
+      let addedB = 0;
+      fTries = 0;
+      while (addedB < extraBushes && fTries < extraBushes * 25) {
+        fTries++;
+        const bx = -680 + rng() * 1220;
+        const bz = -660 + rng() * 1200;
+        if (isNearSarena(bx, bz) || isInsideEstateOrAgri(bx, bz) || isInsideVillageBox(bx, bz)) continue;
+        if (isOnAnyRoad(bx, bz, 1.5) || !isFarEnough(houseSpots, bx, bz, 9)) continue;
+        const c = clearanceField.getClearanceMeters(bx, bz);
+        if (c <= 12) continue;
+        pushItem(bushes, bx, groundYAt(bx, bz) - 0.08, bz, 1.15 + rng() * 0.65, rng() * Math.PI * 2, false);
+        addedB++;
+      }
+
+      const extraWild = isMobile ? 130 : 145;
+      let addedW = 0;
+      fTries = 0;
+      while (addedW < extraWild && fTries < extraWild * 20) {
+        fTries++;
+        const wx = -680 + rng() * 1220;
+        const wz = -660 + rng() * 1200;
+        if (isNearSarena(wx, wz) || isInsideEstateOrAgri(wx, wz) || isInsideVillageBox(wx, wz)) continue;
+        if (isOnAnyRoad(wx, wz, 1.0) || !isFarEnough(houseSpots, wx, wz, 8)) continue;
+        const c = clearanceField.getClearanceMeters(wx, wz);
+        if (c <= 12) continue;
+        pushItem(wildPlants, wx, groundYAt(wx, wz) - 0.04, wz, 0.95 + rng() * 0.95, rng() * Math.PI * 2, false);
+        addedW++;
+      }
+    }
+
+    // 7. Compact medium-small bushes tucked cleanly inside the 7 perimeter green seedbeds
+    for (const s of BOUNDARY_WALL_SEGMENTS) {
+      const dx = s.b[0] - s.a[0];
+      const dz = s.b[1] - s.a[1];
+      const len = Math.hypot(dx, dz);
+      const tx = dx / len;
+      const tz = dz / len;
+      const step = isMobile ? 26 : 20;
+      for (let d = 14; d <= len - 14; d += step) {
+        const bx = s.a[0] + tx * d + s.inN[0] * s.inW;
+        const bz = s.a[1] + tz * d + s.inN[1] * s.inW;
+        pushItem(bushes, bx, 0.22, bz, 0.55 + rng() * 0.18, rng() * Math.PI * 2, false);
+      }
+    }
+
+    // 8. Sandstone rock clusters matched to warm sand
+    const maxRocks = isMobile ? 20 : 34;
+    let tries = 0;
+    while (rocks.length < maxRocks && tries < 600) {
+      tries++;
+      const rx = -460 + rng() * 900;
+      const rz = -500 + rng() * 900;
+      if (isNearSarena(rx, rz) || isOnAnyRoad(rx, rz, 10)) continue;
+      const c = clearanceField.getClearanceMeters(rx, rz);
+      if (c < 22) continue;
+      if (!isFarEnough(houseSpots, rx, rz, 16)) continue;
+      const ry = groundYAt(rx, rz);
+      const baseScale = 1.4 + rng() * 1.8;
+      dummy.position.set(rx, ry - 0.14, rz);
+      dummy.rotation.set((rng() - 0.5) * 0.16, rng() * Math.PI * 2, (rng() - 0.5) * 0.16);
+      dummy.scale.set(
+        baseScale * (1.05 + rng() * 0.25),
+        baseScale * (0.55 + rng() * 0.22),
+        baseScale * (0.95 + rng() * 0.25)
+      );
+      dummy.updateMatrix();
+      rocks.push({
+        matrix: dummy.matrix.clone(),
+        color: rockColors[Math.floor(rng() * rockColors.length)],
+      });
+    }
+
+    return { palms, shadeTrees, acaciaTrees, bushes, wildPlants, rocks, houses };
+  }, [
+    clearanceField,
+    roadNetwork.houseAnchors,
+    roadNetwork.roadSegments,
+    roadNetwork.outerRoadSegments,
+    baseY,
+    isMobile,
+  ]);
 
   useLayoutEffect(() => {
     const applyInstances = (
@@ -1064,12 +1560,7 @@ export const SurroundingLandscape = memo(function SurroundingLandscape({
       }
     };
 
-    applyInstances(palmTrunkRef.current, placements.palms, false);
-    applyInstances(palmCrownRef.current, placements.palms, true);
-    applyInstances(acaciaTrunkRef.current, placements.acacias, false);
-    applyInstances(acaciaCrownRef.current, placements.acacias, true);
     applyInstances(rockRef.current, placements.rocks, true);
-    applyInstances(shrubRef.current, placements.shrubs, true);
     applyInstances(houseWallRef.current, placements.houses, true);
     applyInstances(houseTrimRef.current, placements.houses, false);
 
@@ -1086,37 +1577,35 @@ export const SurroundingLandscape = memo(function SurroundingLandscape({
       roadNetwork.asphaltGeo.dispose();
       roadNetwork.societyAsphaltGeo.dispose();
       roadNetwork.societyDashGeo.dispose();
-      roadNetwork.dirtTrackGeo.dispose();
-      roadMaterials.disposeAsphalt();
+      roadNetwork.outerDashGeo.dispose();
+      roadNetwork.outerEdgeLineGeo.dispose();
+      roadNetwork.outerCurbGeo.dispose();
+      roadMaterials.disposeOuterAsphalt();
       roadMaterials.disposeSocietyAsphalt();
-      roadMaterials.societyDashMat.dispose();
-      roadMaterials.dirtTrackMat.dispose();
-      propAssets.palmTrunkGeo.dispose();
-      propAssets.palmCrownGeo.dispose();
-      propAssets.acaciaTrunkGeo.dispose();
-      propAssets.acaciaCrownGeo.dispose();
+      roadMaterials.whiteMarkingMat.dispose();
+      roadMaterials.curbMat.dispose();
+      customFoliageAssets.shadeGeo.dispose();
+      customFoliageAssets.acaciaGeo.dispose();
+      customFoliageAssets.bushGeo.dispose();
+      customFoliageAssets.wildGeo.dispose();
+      customFoliageAssets.shadeMat.dispose();
+      customFoliageAssets.acaciaMat.dispose();
+      customFoliageAssets.bushMat.dispose();
+      customFoliageAssets.wildMat.dispose();
       propAssets.rockGeo.dispose();
-      propAssets.shrubGeo.dispose();
       propAssets.houseWallGeo.dispose();
       propAssets.houseTrimGeo.dispose();
-      propAssets.palmTrunkMat.dispose();
-      propAssets.palmCrownMat.dispose();
-      propAssets.acaciaTrunkMat.dispose();
-      propAssets.acaciaCrownMat.dispose();
       propAssets.rockMat.dispose();
-      propAssets.shrubMat.dispose();
       propAssets.houseWallMat.dispose();
       propAssets.houseTrimMat.dispose();
-      sandstormLayer.geo.dispose();
-      sandstormLayer.mat.dispose();
     };
-  }, [terrainGeo, terrainMat, roadNetwork, roadMaterials, propAssets, sandstormLayer]);
+  }, [terrainGeo, terrainMat, roadNetwork, roadMaterials, customFoliageAssets, propAssets]);
 
   return (
     <group name="SurroundingLandscape">
-      {/* Golden Desert Sky Dome with Sandstorm Horizon */}
+      {/* Warm Golden Desert Sky Dome */}
       <mesh renderOrder={-10} raycast={noopRaycast}>
-        <sphereGeometry args={[2200, 18, 12]} />
+        <sphereGeometry args={[2600, 18, 12]} />
         <shaderMaterial
           side={THREE.BackSide}
           depthWrite={false}
@@ -1126,45 +1615,61 @@ export const SurroundingLandscape = memo(function SurroundingLandscape({
         />
       </mesh>
 
-      {/* Wide Sculpted Gadap Desert Sand, Dunes & Mesas */}
-      <mesh geometry={terrainGeo} material={terrainMat} receiveShadow raycast={noopRaycast} />
+      {/* Restored Previous Seamless Gadap Sand Terrain Plane (3000x3000) */}
+      <mesh geometry={terrainGeo} material={terrainMat} receiveShadow={!isMobile} raycast={noopRaycast} />
 
-      {/* Outer Road Network (reusing Cube.427's exact Asphalt Road material) */}
+      {/* Unified Realistic Dark Asphalt Roads Extended Past ±1400m */}
       <mesh
         geometry={roadNetwork.asphaltGeo}
-        material={roadMaterials.asphaltMaterial}
-        receiveShadow
+        material={roadMaterials.outerAsphaltMaterial}
+        receiveShadow={!isMobile}
         raycast={noopRaycast}
       />
-      {/* Seamless Mitered Society Roads (world-planar UVs, zero Z-fighting) */}
       <mesh
         geometry={roadNetwork.societyAsphaltGeo}
         material={roadMaterials.societyAsphaltMaterial}
-        receiveShadow
+        receiveShadow={!isMobile}
         raycast={noopRaycast}
       />
+
+      {/* Crisp White Dashed Center Lane Markings & Edge Lines */}
       <mesh
         geometry={roadNetwork.societyDashGeo}
-        material={roadMaterials.societyDashMat}
-        receiveShadow
+        material={roadMaterials.whiteMarkingMat}
+        receiveShadow={!isMobile}
         raycast={noopRaycast}
       />
       <mesh
-        geometry={roadNetwork.dirtTrackGeo}
-        material={roadMaterials.dirtTrackMat}
-        receiveShadow
+        geometry={roadNetwork.outerDashGeo}
+        material={roadMaterials.whiteMarkingMat}
+        receiveShadow={!isMobile}
+        raycast={noopRaycast}
+      />
+      <mesh
+        geometry={roadNetwork.outerEdgeLineGeo}
+        material={roadMaterials.whiteMarkingMat}
+        receiveShadow={!isMobile}
         raycast={noopRaycast}
       />
 
-      {/* Merged Farmhouse Oasis Compounds (Al Jannat Village & Olive Farmhouse only) */}
+      {/* Elevated Concrete Curbs along Outer Roads */}
+      <mesh
+        geometry={roadNetwork.outerCurbGeo}
+        material={roadMaterials.curbMat}
+        castShadow={!isMobile}
+        receiveShadow={!isMobile}
+        raycast={noopRaycast}
+      />
+
+      {/* Merged Farmhouse Oasis Compounds (Al Jannat Village & Olive Farmhouse) */}
       <NearbyFarmhouses />
 
-      {/* Compact Rural Desert Houses */}
+      {/* Rural Houses beside outer collector/Sarena roads */}
       <instancedMesh
         ref={houseWallRef}
         args={[propAssets.houseWallGeo, propAssets.houseWallMat, Math.max(1, placements.houses.length)]}
         castShadow={!isMobile}
-        receiveShadow
+        receiveShadow={!isMobile}
         frustumCulled={false}
         raycast={noopRaycast}
       />
@@ -1172,73 +1677,56 @@ export const SurroundingLandscape = memo(function SurroundingLandscape({
         ref={houseTrimRef}
         args={[propAssets.houseTrimGeo, propAssets.houseTrimMat, Math.max(1, placements.houses.length)]}
         castShadow={!isMobile}
-        receiveShadow
+        receiveShadow={!isMobile}
         frustumCulled={false}
         raycast={noopRaycast}
       />
 
-      {/* Tall Date Palm Trees */}
-      <instancedMesh
-        ref={palmTrunkRef}
-        args={[propAssets.palmTrunkGeo, propAssets.palmTrunkMat, Math.max(1, placements.palms.length)]}
-        castShadow={!isMobile}
-        receiveShadow
-        frustumCulled={false}
-        raycast={noopRaycast}
+      {/* 4x4 Frustum-Culled GLB Palm2 Palms (inner spine + all 7 walls + road shoulders) */}
+      <SpatialPalmChunks model={treeKit.palm2} items={placements.palms} isMobile={isMobile} />
+
+      {/* 4x4 Frustum- & Distance-Culled Custom Procedural Foliage Chunks */}
+      <SpatialInstancedChunks
+        geometry={customFoliageAssets.shadeGeo}
+        material={customFoliageAssets.shadeMat}
+        items={placements.shadeTrees}
+        isMobile={isMobile}
+        allowShadow
       />
-      <instancedMesh
-        ref={palmCrownRef}
-        args={[propAssets.palmCrownGeo, propAssets.palmCrownMat, Math.max(1, placements.palms.length)]}
-        castShadow={!isMobile}
-        receiveShadow
-        frustumCulled={false}
-        raycast={noopRaycast}
+      <SpatialInstancedChunks
+        geometry={customFoliageAssets.acaciaGeo}
+        material={customFoliageAssets.acaciaMat}
+        items={placements.acaciaTrees}
+        isMobile={isMobile}
+        allowShadow
+      />
+      <SpatialInstancedChunks
+        geometry={customFoliageAssets.bushGeo}
+        material={customFoliageAssets.bushMat}
+        items={placements.bushes}
+        isMobile={isMobile}
+        allowReceiveShadow={false}
+        maxDistance={isMobile ? 560 : 660}
+      />
+      <SpatialInstancedChunks
+        geometry={customFoliageAssets.wildGeo}
+        material={customFoliageAssets.wildMat}
+        items={placements.wildPlants}
+        isMobile={isMobile}
+        allowReceiveShadow={false}
+        maxDistance={isMobile ? 360 : 480}
       />
 
-      {/* Desert Acacia Umbrella Trees */}
-      <instancedMesh
-        ref={acaciaTrunkRef}
-        args={[propAssets.acaciaTrunkGeo, propAssets.acaciaTrunkMat, Math.max(1, placements.acacias.length)]}
-        castShadow={!isMobile}
-        receiveShadow
-        frustumCulled={false}
-        raycast={noopRaycast}
-      />
-      <instancedMesh
-        ref={acaciaCrownRef}
-        args={[propAssets.acaciaCrownGeo, propAssets.acaciaCrownMat, Math.max(1, placements.acacias.length)]}
-        castShadow={!isMobile}
-        receiveShadow
-        frustumCulled={false}
-        raycast={noopRaycast}
-      />
-
-      {/* Sand-Matched Sandstone Rocks & Boulders */}
-      <instancedMesh
-        ref={rockRef}
-        args={[propAssets.rockGeo, propAssets.rockMat, Math.max(1, placements.rocks.length)]}
-        receiveShadow
-        frustumCulled={false}
-        raycast={noopRaycast}
-      />
-
-      {/* Low Arid Desert Shrubs */}
-      <instancedMesh
-        ref={shrubRef}
-        args={[propAssets.shrubGeo, propAssets.shrubMat, Math.max(1, placements.shrubs.length)]}
-        receiveShadow
-        frustumCulled={false}
-        raycast={noopRaycast}
-      />
-
-      {/* Volumetric 1-Draw-Call Desert Sandstorm Dust Clouds */}
-      <points
-        geometry={sandstormLayer.geo}
-        material={sandstormLayer.mat}
-        renderOrder={4}
-        frustumCulled={false}
-        raycast={noopRaycast}
-      />
+      {/* Sandstone Rocks & Boulders */}
+      {placements.rocks.length > 0 && (
+        <instancedMesh
+          ref={rockRef}
+          args={[propAssets.rockGeo, propAssets.rockMat, placements.rocks.length]}
+          receiveShadow={!isMobile}
+          frustumCulled={false}
+          raycast={noopRaycast}
+        />
+      )}
     </group>
   );
 });

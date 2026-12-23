@@ -8,13 +8,15 @@ import {
   computeHotspotCamera,
   computeOverviewCamera,
   computePlotTopViewCamera,
+  computeTopOverviewCamera,
 } from '@/lib/plotDiscovery';
-import type { CameraCommand, DiscoveredPlot, SceneBoundsInfo } from '@/types/plot';
+import type { CameraCommand, DiscoveredPlot, SceneBoundsInfo, ViewMode } from '@/types/plot';
 
 interface PlotCameraRigProps {
   sceneBounds: SceneBoundsInfo | null;
   plots: DiscoveredPlot[];
   cameraCommand: CameraCommand;
+  viewMode: ViewMode;
 }
 
 interface ActiveTransition {
@@ -34,6 +36,7 @@ export function PlotCameraRig({
   sceneBounds,
   plots,
   cameraCommand,
+  viewMode,
 }: PlotCameraRigProps) {
   const controlsRef = useRef<ComponentRef<typeof OrbitControls>>(null);
   const transitionRef = useRef<ActiveTransition | null>(null);
@@ -56,6 +59,20 @@ export function PlotCameraRig({
     return computeOverviewCamera(sceneBounds, aspect);
   }, [sceneBounds, aspect]);
 
+  const topOverviewPose = useMemo(() => {
+    if (!sceneBounds) {
+      return {
+        position: new THREE.Vector3(-33.65, 384, -15),
+        target: new THREE.Vector3(-34, 4, -15),
+        minDistance: 55,
+        maxDistance: 470,
+      };
+    }
+    return computeTopOverviewCamera(sceneBounds, aspect);
+  }, [sceneBounds, aspect]);
+
+  const activeOverviewPose = viewMode === 'top' ? topOverviewPose : overviewPose;
+
   // Snap camera to straight plot-side overview once .glb bounds are measured
   // and keep framing responsive on resize until the user pans/zooms/selects
   useEffect(() => {
@@ -63,15 +80,15 @@ export function PlotCameraRig({
     if (initializedRef.current && (userInteractedRef.current || cameraCommand.nonce > 0)) return;
     initializedRef.current = true;
 
-    camera.position.copy(overviewPose.position);
+    camera.position.copy(activeOverviewPose.position);
     if (controlsRef.current) {
-      controlsRef.current.target.copy(overviewPose.target);
+      controlsRef.current.target.copy(activeOverviewPose.target);
       controlsRef.current.update();
     } else {
-      camera.lookAt(overviewPose.target);
+      camera.lookAt(activeOverviewPose.target);
     }
     invalidate();
-  }, [sceneBounds, overviewPose, camera, cameraCommand.nonce, invalidate]);
+  }, [sceneBounds, activeOverviewPose, camera, cameraCommand.nonce, invalidate]);
 
   // Trigger smooth camera flight whenever cameraCommand increments
   useEffect(() => {
@@ -82,14 +99,14 @@ export function PlotCameraRig({
 
     const currentTarget = controlsRef.current
       ? controlsRef.current.target.clone()
-      : overviewPose.target.clone();
+      : activeOverviewPose.target.clone();
 
     let nextPose: { position: THREE.Vector3; target: THREE.Vector3 } | null = null;
 
     if (cameraCommand.type === 'overview') {
       nextPose = {
-        position: overviewPose.position.clone(),
-        target: overviewPose.target.clone(),
+        position: activeOverviewPose.position.clone(),
+        target: activeOverviewPose.target.clone(),
       };
     } else if (cameraCommand.type === 'plot' && cameraCommand.plotName) {
       const plot = plots.find((p) => p.meshName === cameraCommand.plotName);
@@ -122,11 +139,11 @@ export function PlotCameraRig({
       startTarget: currentTarget,
       endTarget: nextPose.target,
       elapsed: 0,
-      duration: 0.75,
+      duration: 0.8,
     };
 
     invalidate();
-  }, [cameraCommand, plots, overviewPose, aspect, camera, invalidate]);
+  }, [cameraCommand, plots, activeOverviewPose, aspect, camera, invalidate]);
 
   // Step active camera animation on demand; idle when finished
   useFrame((_, delta) => {
@@ -185,8 +202,8 @@ export function PlotCameraRig({
       dampingFactor={0.08}
       minPolarAngle={0.002}
       maxPolarAngle={1.05}
-      minDistance={isFocused ? 35 : overviewPose.minDistance}
-      maxDistance={overviewPose.maxDistance}
+      minDistance={isFocused ? 35 : activeOverviewPose.minDistance}
+      maxDistance={Math.max(overviewPose.maxDistance, topOverviewPose.maxDistance)}
       zoomSpeed={0.95}
       panSpeed={0.9}
       mouseButtons={{

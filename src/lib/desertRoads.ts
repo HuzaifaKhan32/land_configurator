@@ -128,64 +128,68 @@ function buildSocietyRoadPolylines(): RoadPolyline[] {
   ];
 }
 
-const HIGHWAY_POLYLINES: RoadPolyline[] = [
-  // Exact Main Gate north/NW road continuation copied from Cube.427 end edge
+export const HIGHWAY_POLYLINES: RoadPolyline[] = [
+  // Exact Main Gate north/NW road continuation extended past ±1400m
   {
     points: [
       [-295.92, -9.85],
-      [-430, 105],
+      [-1340, 886],
     ],
     width: 13.89,
     topY: 0.291,
-    uStart: -122.803,
-    uDir: -1,
-    isHighway: false,
+    isHighway: true,
   },
-  // Main Gate NE continuation spanning cleanly past the full Al Jannat Village society frontage
+  // Main Gate NE continuation past Al Jannat Village extended past ±1400m
   {
     points: [
       [-64.63, -208.82],
-      [235, -468],
+      [1050, -1172],
     ],
     width: 15.1,
     topY: 0.291,
-    isHighway: false,
+    isHighway: true,
   },
 ];
 
-const SUBROAD_POLYLINES: RoadPolyline[] = [
-  // Compact West / Northwest zigzag collector road
+export const SUBROAD_POLYLINES: RoadPolyline[] = [
+  // W/NW Collector Road (T-junction at [-255, -45] on Cube.427, +0.005m avoids Z-fighting)
   {
     points: [
       [-255, -45],
       [-345, -150],
       [-310, -280],
+      [-430, -1420],
     ],
-    width: 10,
-    topY: 0.291,
+    width: 10.5,
+    topY: 0.296,
   },
-  // Compact Southwest zigzag & southern local loop
+  // SW / Sarena City Road (T-junction at [-350, 36.5] on NW Highway, +0.005m avoids Z-fighting)
   {
     points: [
-      [-350, 38],
+      [-350, 36.5],
       [-255, 215],
       [-90, 290],
       [120, 275],
+      [1420, 180],
     ],
-    width: 10,
-    topY: 0.291,
+    width: 10.5,
+    topY: 0.296,
   },
 ];
 
-const DIRT_TRACK_POLYLINES: RoadPolyline[] = [
-  // Compact NW desert tyre-mark trail
-  {
-    points: [
-      [-310, -280],
-      [-405, -335],
-    ],
-    width: 7.5,
-  },
+const CUBE427_MARKING_POLYLINE: RoadPolyline = {
+  points: [
+    [-295.92, -9.85],
+    [-64.63, -208.82],
+  ],
+  width: 14.5,
+  topY: 0.291,
+};
+
+const OUTER_DASH_SKIP_ZONES: Array<[number, number, number]> = [
+  [-146, -137, 16],
+  [-92, -184, 16],
+  [-93.2, -157.5, 16],
 ];
 
 let cachedDirtTrackTexture: THREE.CanvasTexture | null = null;
@@ -729,26 +733,282 @@ function buildSocietyDashGeometry(
   return geo;
 }
 
+function buildOuterDashGeometry(
+  polylines: RoadPolyline[],
+  defaultTopY: number
+): THREE.BufferGeometry {
+  const positions: number[] = [];
+  const normals: number[] = [];
+  const dashLen = 3.4;
+  const gapLen = 5.0;
+  const halfW = 0.12;
+
+  const shouldSkip = (x: number, z: number) => {
+    for (const [sx, sz, r] of OUTER_DASH_SKIP_ZONES) {
+      if (Math.hypot(x - sx, z - sz) < r) return true;
+    }
+    return false;
+  };
+
+  for (const poly of polylines) {
+    const pts = poly.points;
+    if (pts.length < 2) continue;
+    const y = (poly.topY ?? defaultTopY) + 0.027;
+    for (let i = 0; i < pts.length - 1; i++) {
+      const [ax, az] = pts[i];
+      const [bx, bz] = pts[i + 1];
+      const dx = bx - ax;
+      const dz = bz - az;
+      const len = Math.hypot(dx, dz);
+      if (len < dashLen + 4) continue;
+      const tx = dx / len;
+      const tz = dz / len;
+      const nx = -tz;
+      const nz = tx;
+
+      for (let d = 3.0; d + dashLen <= len - 2.0; d += dashLen + gapLen) {
+        const midD = d + dashLen * 0.5;
+        if (shouldSkip(ax + tx * midD, az + tz * midD)) continue;
+
+        const p0x = ax + tx * d;
+        const p0z = az + tz * d;
+        const p1x = ax + tx * (d + dashLen);
+        const p1z = az + tz * (d + dashLen);
+        const l0x = p0x + nx * halfW;
+        const l0z = p0z + nz * halfW;
+        const r0x = p0x - nx * halfW;
+        const r0z = p0z - nz * halfW;
+        const l1x = p1x + nx * halfW;
+        const l1z = p1z + nz * halfW;
+        const r1x = p1x - nx * halfW;
+        const r1z = p1z - nz * halfW;
+
+        positions.push(
+          l0x, y, l0z,
+          l1x, y, l1z,
+          r1x, y, r1z,
+          l0x, y, l0z,
+          r1x, y, r1z,
+          r0x, y, r0z
+        );
+        normals.push(0, 1, 0, 0, 1, 0, 0, 1, 0, 0, 1, 0, 0, 1, 0, 0, 1, 0);
+      }
+    }
+  }
+
+  const geo = new THREE.BufferGeometry();
+  geo.setAttribute('position', new THREE.Float32BufferAttribute(positions, 3));
+  geo.setAttribute('normal', new THREE.Float32BufferAttribute(normals, 3));
+  return geo;
+}
+
+function buildOuterEdgeLineGeometry(
+  polylines: RoadPolyline[],
+  defaultTopY: number
+): THREE.BufferGeometry {
+  const positions: number[] = [];
+  const normals: number[] = [];
+  const lineHalfW = 0.09;
+  const edgeInset = 0.55;
+
+  const pushStrip = (
+    y: number,
+    ax: number,
+    az: number,
+    bx: number,
+    bz: number,
+    nx: number,
+    nz: number
+  ) => {
+    const l0x = ax + nx * lineHalfW;
+    const l0z = az + nz * lineHalfW;
+    const r0x = ax - nx * lineHalfW;
+    const r0z = az - nz * lineHalfW;
+    const l1x = bx + nx * lineHalfW;
+    const l1z = bz + nz * lineHalfW;
+    const r1x = bx - nx * lineHalfW;
+    const r1z = bz - nz * lineHalfW;
+
+    positions.push(
+      l0x, y, l0z,
+      l1x, y, l1z,
+      r1x, y, r1z,
+      l0x, y, l0z,
+      r1x, y, r1z,
+      r0x, y, r0z
+    );
+    normals.push(0, 1, 0, 0, 1, 0, 0, 1, 0, 0, 1, 0, 0, 1, 0, 0, 1, 0);
+  };
+
+  for (const poly of polylines) {
+    const pts = poly.points;
+    if (pts.length < 2) continue;
+    const hw = Math.max(1.2, poly.width * 0.5 - edgeInset);
+    const y = (poly.topY ?? defaultTopY) + 0.024;
+    const isCube427 = poly === CUBE427_MARKING_POLYLINE;
+
+    for (let i = 0; i < pts.length - 1; i++) {
+      const [x0, z0] = pts[i];
+      const [x1, z1] = pts[i + 1];
+      const dx = x1 - x0;
+      const dz = z1 - z0;
+      const len = Math.hypot(dx, dz);
+      if (len < 2) continue;
+      const tx = dx / len;
+      const tz = dz / len;
+      const nx = -tz;
+      const nz = tx;
+
+      for (const side of [-1, 1]) {
+        const ox = nx * side * hw;
+        const oz = nz * side * hw;
+        if (!isCube427) {
+          pushStrip(y, x0 + ox, z0 + oz, x1 + ox, z1 + oz, nx, nz);
+          continue;
+        }
+        const chunkLen = 10;
+        for (let d = 0; d < len; d += chunkLen) {
+          const dEnd = Math.min(len, d + chunkLen);
+          const midD = (d + dEnd) * 0.5;
+          const mx = x0 + tx * midD + ox;
+          const mz = z0 + tz * midD + oz;
+          if (Math.hypot(mx - -93.2, mz - -157.5) < 16) continue;
+          pushStrip(
+            y,
+            x0 + tx * d + ox,
+            z0 + tz * d + oz,
+            x0 + tx * dEnd + ox,
+            z0 + tz * dEnd + oz,
+            nx,
+            nz
+          );
+        }
+      }
+    }
+  }
+
+  const geo = new THREE.BufferGeometry();
+  geo.setAttribute('position', new THREE.Float32BufferAttribute(positions, 3));
+  geo.setAttribute('normal', new THREE.Float32BufferAttribute(normals, 3));
+  return geo;
+}
+
+function buildOuterCurbGeometry(
+  polylines: RoadPolyline[],
+  defaultTopY: number,
+  bottomY: number
+): THREE.BufferGeometry {
+  const positions: number[] = [];
+  const normals: number[] = [];
+  const curbW = 0.36;
+
+  const pushQuad = (
+    ax: number, ay: number, az: number,
+    bx: number, by: number, bz: number,
+    cx: number, cy: number, cz: number,
+    dx: number, dy: number, dz: number,
+    nx: number, ny: number, nz: number
+  ) => {
+    positions.push(
+      ax, ay, az,
+      bx, by, bz,
+      cx, cy, cz,
+      ax, ay, az,
+      cx, cy, cz,
+      dx, dy, dz
+    );
+    for (let i = 0; i < 6; i++) normals.push(nx, ny, nz);
+  };
+
+  for (const poly of polylines) {
+    const pts = poly.points;
+    if (pts.length < 2) continue;
+    const hw = poly.width * 0.5;
+    const curbTopY = (poly.topY ?? defaultTopY) + 0.24;
+
+    for (let i = 0; i < pts.length - 1; i++) {
+      const [x0, z0] = pts[i];
+      const [x1, z1] = pts[i + 1];
+      const dx = x1 - x0;
+      const dz = z1 - z0;
+      const len = Math.hypot(dx, dz);
+      if (len < 8) continue;
+
+      const tx = dx / len;
+      const tz = dz / len;
+      const nx = -tz;
+      const nz = tx;
+
+      const startInset = i === 0 ? 6.0 : 0;
+      const sx = x0 + tx * startInset;
+      const sz = z0 + tz * startInset;
+
+      for (const side of [-1, 1]) {
+        const innerOff = hw * side;
+        const outerOff = (hw + curbW) * side;
+        const i0x = sx + nx * innerOff;
+        const i0z = sz + nz * innerOff;
+        const i1x = x1 + nx * innerOff;
+        const i1z = z1 + nz * innerOff;
+        const o0x = sx + nx * outerOff;
+        const o0z = sz + nz * outerOff;
+        const o1x = x1 + nx * outerOff;
+        const o1z = z1 + nz * outerOff;
+
+        if (side > 0) {
+          pushQuad(i0x, curbTopY, i0z, i1x, curbTopY, i1z, o1x, curbTopY, o1z, o0x, curbTopY, o0z, 0, 1, 0);
+          pushQuad(o0x, curbTopY, o0z, o1x, curbTopY, o1z, o1x, bottomY, o1z, o0x, bottomY, o0z, nx, 0, nz);
+          pushQuad(i1x, curbTopY, i1z, i0x, curbTopY, i0z, i0x, bottomY, i0z, i1x, bottomY, i1z, -nx, 0, -nz);
+        } else {
+          pushQuad(o0x, curbTopY, o0z, o1x, curbTopY, o1z, i1x, curbTopY, i1z, i0x, curbTopY, i0z, 0, 1, 0);
+          pushQuad(o1x, curbTopY, o1z, o0x, curbTopY, o0z, o0x, bottomY, o0z, o1x, bottomY, o1z, -nx, 0, -nz);
+          pushQuad(i0x, curbTopY, i0z, i1x, curbTopY, i1z, i1x, bottomY, i1z, i0x, bottomY, i0z, nx, 0, nz);
+        }
+      }
+    }
+  }
+
+  const geo = new THREE.BufferGeometry();
+  geo.setAttribute('position', new THREE.Float32BufferAttribute(positions, 3));
+  geo.setAttribute('normal', new THREE.Float32BufferAttribute(normals, 3));
+  return geo;
+}
+
 export interface RoadNetworkResult {
   asphaltGeo: THREE.BufferGeometry;
   societyAsphaltGeo: THREE.BufferGeometry;
   societyDashGeo: THREE.BufferGeometry;
-  dirtTrackGeo: THREE.BufferGeometry;
+  outerDashGeo: THREE.BufferGeometry;
+  outerEdgeLineGeo: THREE.BufferGeometry;
+  outerCurbGeo: THREE.BufferGeometry;
   roadSegments: RoadSegment2D[];
+  outerRoadSegments: RoadSegment2D[];
   houseAnchors: HouseAnchor[];
 }
 
 export function buildRoadNetwork(baseY: number): RoadNetworkResult {
   const asphaltPolys = [...HIGHWAY_POLYLINES, ...SUBROAD_POLYLINES];
   const societyPolys = buildSocietyRoadPolylines();
+  const markedOuterPolys = [...asphaltPolys, CUBE427_MARKING_POLYLINE];
 
-  const asphaltGeo = buildRibbonGeometry(asphaltPolys, 0.291, 'asphaltSlab', 5.272, baseY);
+  const asphaltGeo = buildMiteredRibbonGeometry(asphaltPolys, 0.291, baseY, 12);
   const societyAsphaltGeo = buildMiteredRibbonGeometry(societyPolys, 0.298, baseY, 12);
   const societyDashGeo = buildSocietyDashGeometry(societyPolys, 0.298);
-  const dirtTrackGeo = buildRibbonGeometry(DIRT_TRACK_POLYLINES, baseY + 0.24, 'alongTrack', 14);
+  const outerDashGeo = buildOuterDashGeometry(markedOuterPolys, 0.291);
+  const outerEdgeLineGeo = buildOuterEdgeLineGeometry(markedOuterPolys, 0.291);
+  const outerCurbGeo = buildOuterCurbGeometry(asphaltPolys, 0.291, baseY);
 
-  const roadSegments: RoadSegment2D[] = [];
-  for (const poly of [...asphaltPolys, ...societyPolys, ...DIRT_TRACK_POLYLINES]) {
+  const outerRoadSegments: RoadSegment2D[] = [];
+  for (const poly of markedOuterPolys) {
+    for (let i = 0; i < poly.points.length - 1; i++) {
+      const [ax, az] = poly.points[i];
+      const [bx, bz] = poly.points[i + 1];
+      outerRoadSegments.push({ ax, az, bx, bz, halfWidth: poly.width * 0.5 });
+    }
+  }
+
+  const roadSegments: RoadSegment2D[] = [...outerRoadSegments];
+  for (const poly of societyPolys) {
     for (let i = 0; i < poly.points.length - 1; i++) {
       const [ax, az] = poly.points[i];
       const [bx, bz] = poly.points[i + 1];
@@ -756,14 +1016,17 @@ export function buildRoadNetwork(baseY: number): RoadNetworkResult {
     }
   }
 
-  const houseAnchors = buildHouseAnchors([...SUBROAD_POLYLINES, ...DIRT_TRACK_POLYLINES]);
+  const houseAnchors = buildHouseAnchors(SUBROAD_POLYLINES);
 
   return {
     asphaltGeo,
     societyAsphaltGeo,
     societyDashGeo,
-    dirtTrackGeo,
+    outerDashGeo,
+    outerEdgeLineGeo,
+    outerCurbGeo,
     roadSegments,
+    outerRoadSegments,
     houseAnchors,
   };
 }

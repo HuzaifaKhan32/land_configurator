@@ -449,7 +449,7 @@ export function computeOverviewCamera(
 
   const effectiveWidth = Math.min(sceneBounds.size[2], 420);
   const minDistForWidth = (effectiveWidth * 0.52) / tanHalfH;
-  const maxHorizDist = safeAspect < 1.0 ? 395 : 335;
+  const maxHorizDist = safeAspect < 1.0 ? 420 : 335;
   const horizDist = Math.min(maxHorizDist, Math.max(315, minDistForWidth * Math.cos(elevRad)));
   const height = horizDist * Math.tan(elevRad);
 
@@ -457,13 +457,55 @@ export function computeOverviewCamera(
   const position = new THREE.Vector3(target.x + horizDist, target.y + height, target.z);
   const totalDist = Math.hypot(horizDist, height);
 
-  const maxDistance = Math.round(totalDist + 20);
+  const maxDistance = Math.round(totalDist + (safeAspect < 1.0 ? 75 : 20));
 
   return {
     position,
     target,
     minDistance: 55,
     maxDistance,
+  };
+}
+
+/**
+ * Computes a strict 90° top-down orthographic-like overview camera centered on
+ * the masterplan (facing North up with a tiny +0.35 X offset to prevent gimbal flip).
+ */
+export function computeTopOverviewCamera(
+  sceneBounds: SceneBoundsInfo,
+  aspect = 16 / 9
+): {
+  position: THREE.Vector3;
+  target: THREE.Vector3;
+  minDistance: number;
+  maxDistance: number;
+} {
+  const safeAspect = Math.max(0.45, aspect);
+  const targetX = sceneBounds.size[0] > 500 ? -34 : sceneBounds.center[0] - 18;
+  const targetZ =
+    sceneBounds.size[2] > 500
+      ? -15
+      : Math.min(sceneBounds.max[2] - 210, Math.max(sceneBounds.min[2] + 210, -15));
+  const target = new THREE.Vector3(
+    targetX,
+    sceneBounds.min[1] + 4,
+    Number.isFinite(targetZ) ? targetZ : sceneBounds.center[2]
+  );
+
+  const fovHalfRad = THREE.MathUtils.degToRad(24);
+  const tanHalfH = Math.tan(fovHalfRad) * safeAspect;
+  const fitHeight = Math.max(
+    (Math.min(sceneBounds.size[2], 440) * 0.54) / tanHalfH,
+    375
+  );
+  const height = safeAspect < 1.0 ? Math.min(520, fitHeight) : Math.min(430, Math.max(375, fitHeight));
+  const position = new THREE.Vector3(target.x + 0.35, target.y + height, target.z);
+
+  return {
+    position,
+    target,
+    minDistance: 55,
+    maxDistance: Math.round(height + 90),
   };
 }
 

@@ -2,7 +2,7 @@
 
 import dynamic from 'next/dynamic';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { RotateCcw } from 'lucide-react';
+import { Box, Map as MapIcon, RotateCcw } from 'lucide-react';
 import { PlotDetailDrawer } from '@/components/PlotDetailDrawer';
 import { PlotSearchBox } from '@/components/PlotSearchBox';
 import { StatusFilterBar } from '@/components/StatusFilterBar';
@@ -14,6 +14,7 @@ import type {
   PlotStatus,
   SceneBoundsInfo,
   StatusFilter,
+  ViewMode,
 } from '@/types/plot';
 
 const LandCanvas = dynamic(
@@ -32,6 +33,7 @@ export function LandShowcaseApp() {
   const [selectedPlotName, setSelectedPlotName] = useState<string | null>(null);
   const [hoveredPlotName, setHoveredPlotName] = useState<string | null>(null);
   const [statusFilter, setStatusFilter] = useState<StatusFilter>('all');
+  const [viewMode, setViewMode] = useState<ViewMode>('3d');
 
   const [isSceneReady, setIsSceneReady] = useState(false);
   const [loaderFading, setLoaderFading] = useState(false);
@@ -109,6 +111,15 @@ export function LandShowcaseApp() {
     }));
   }, []);
 
+  const handleSwitchViewMode = useCallback((nextMode: ViewMode) => {
+    setViewMode(nextMode);
+    setSelectedPlotName(null);
+    setCameraCommand((prev) => ({
+      type: 'overview',
+      nonce: prev.nonce + 1,
+    }));
+  }, []);
+
   // Escape key returns to overview
   useEffect(() => {
     const onKeyDown = (e: KeyboardEvent) => {
@@ -177,7 +188,7 @@ export function LandShowcaseApp() {
       onPointerLeave={() => {
         setHoveredPlotName(null);
       }}
-      className="relative h-[100dvh] w-screen overflow-hidden bg-[#ede6d8] select-none"
+      className="relative h-[100dvh] w-screen overflow-hidden bg-[#16120c] select-none"
     >
       {/* Full-Viewport Interactive 3D Scene */}
       <LandCanvas
@@ -186,6 +197,7 @@ export function LandShowcaseApp() {
         statusFilter={statusFilter}
         statusOverrides={statusOverrides}
         cameraCommand={cameraCommand}
+        viewMode={viewMode}
         onSceneDiscovered={handleSceneDiscovered}
         onHoverPlot={setHoveredPlotName}
         onSelectPlot={handleSelectPlot}
@@ -198,18 +210,17 @@ export function LandShowcaseApp() {
           aria-live="polite"
           aria-busy={!isSceneReady}
           aria-label="Loading Al Jannat Farmhouse Discovery"
-          className={`fixed inset-0 z-50 flex items-center justify-center bg-[#ede6d8] transition-opacity duration-300 ease-out ${
-            loaderFading ? 'pointer-events-none opacity-0' : 'opacity-100'
-          }`}
+          className={`fixed inset-0 z-50 flex items-center justify-center bg-[#16120c] transition-opacity duration-300 ease-out ${loaderFading ? 'pointer-events-none opacity-0' : 'opacity-100'
+            }`}
         >
           <div className="relative flex h-44 w-44 items-center justify-center sm:h-52 sm:w-52">
             <span
               aria-hidden="true"
-              className="animate-logo-ring absolute inset-0 rounded-full border-2 border-[#245539]/35 bg-[#d9b675]/15"
+              className="animate-logo-ring absolute inset-0 rounded-full border-2 border-[#d4af64]/45 bg-[#d4af64]/10"
             />
             <span
               aria-hidden="true"
-              className="animate-logo-ring-delayed absolute inset-0 rounded-full border border-[#b4843a]/35"
+              className="animate-logo-ring-delayed absolute inset-0 rounded-full border border-[#e5be67]/30"
             />
             <img
               src="/images/logos/al-jannat-logo.webp"
@@ -224,9 +235,8 @@ export function LandShowcaseApp() {
 
       {/* Top HUD Bar */}
       <header
-        className={`pointer-events-none fixed left-3 right-3 top-3 flex items-center justify-between gap-2 sm:left-5 sm:right-5 sm:top-4 ${
-          selectedPlot ? 'z-20' : 'z-30'
-        }`}
+        className={`pointer-events-none fixed left-3 right-3 top-3 flex items-center justify-between gap-2 sm:left-5 sm:right-5 sm:top-4 ${selectedPlot ? 'z-20' : 'z-30'
+          }`}
       >
         <button
           type="button"
@@ -241,15 +251,14 @@ export function LandShowcaseApp() {
           />
         </button>
 
-        {/* Search Box (hidden smoothly when inspecting a plot) & Reset View Controls */}
-        <div className="pointer-events-auto flex items-center gap-2">
+        {/* Search Box, 3D/90° Top Switcher & Reset View Controls */}
+        <div className="pointer-events-auto flex items-center gap-1.5 sm:gap-2">
           <div
             aria-hidden={Boolean(selectedPlot)}
-            className={`transition-all duration-200 ease-out ${
-              selectedPlot
-                ? 'pointer-events-none w-0 scale-95 overflow-hidden opacity-0'
-                : 'scale-100 opacity-100'
-            }`}
+            className={`transition-all duration-200 ease-out ${selectedPlot
+              ? 'pointer-events-none w-0 scale-95 overflow-hidden opacity-0'
+              : 'scale-100 opacity-100'
+              }`}
           >
             <PlotSearchBox
               plots={effectivePlots}
@@ -257,14 +266,50 @@ export function LandShowcaseApp() {
               onSelectPlot={handleSelectPlot}
             />
           </div>
+
+          <div
+            role="group"
+            aria-label="Camera View Mode"
+            className="inline-flex items-center rounded-full border border-[#d4af64]/40 bg-[#18140f]/90 p-0.5 shadow-xl shadow-black/30 sm:backdrop-blur-2xl"
+          >
+            <button
+              type="button"
+              onClick={() => handleSwitchViewMode('3d')}
+              aria-pressed={viewMode === '3d'}
+              className={`inline-flex items-center gap-1 rounded-full px-2.5 py-1.5 text-[11px] font-semibold transition-all duration-200 sm:px-3 sm:text-xs ${
+                viewMode === '3d'
+                  ? 'bg-[#e5be67] text-[#1a140c] shadow-sm'
+                  : 'text-[#dfd4be] hover:text-[#fbf7ee]'
+              }`}
+            >
+              <Box className="h-3 w-3 shrink-0" />
+              <span className="sm:hidden">3D</span>
+              <span className="hidden sm:inline">3D View</span>
+            </button>
+            <button
+              type="button"
+              onClick={() => handleSwitchViewMode('top')}
+              aria-pressed={viewMode === 'top'}
+              className={`inline-flex items-center gap-1 rounded-full px-2.5 py-1.5 text-[11px] font-semibold transition-all duration-200 sm:px-3 sm:text-xs ${
+                viewMode === 'top'
+                  ? 'bg-[#e5be67] text-[#1a140c] shadow-sm'
+                  : 'text-[#dfd4be] hover:text-[#fbf7ee]'
+              }`}
+            >
+              <MapIcon className="h-3 w-3 shrink-0" />
+              <span className="sm:hidden">90°</span>
+              <span className="hidden sm:inline">90° Top</span>
+            </button>
+          </div>
+
           <button
             type="button"
             onClick={handleBackToOverview}
             aria-label="Reset View"
             title="Reset View"
-            className="group inline-flex items-center gap-1.5 rounded-full border border-[#c5b69d]/90 bg-[#f4ecdd]/95 p-2 text-xs font-semibold text-[#262019] shadow-glass transition-all duration-200 hover:-translate-y-0.5 hover:bg-[#ebe0cb] active:translate-y-0 sm:px-4 sm:py-2 sm:backdrop-blur-2xl"
+            className="group inline-flex items-center gap-1.5 rounded-full border border-[#d4af64]/40 bg-[#18140f]/90 p-2 text-xs font-semibold text-[#f7f1e3] shadow-xl shadow-black/30 transition-all duration-200 hover:-translate-y-0.5 hover:border-[#e5be67]/70 hover:bg-[#231d15] active:translate-y-0 sm:px-4 sm:py-2 sm:backdrop-blur-2xl"
           >
-            <RotateCcw className="h-3.5 w-3.5 text-[#245539] transition-transform duration-300 group-hover:-rotate-45" />
+            <RotateCcw className="h-3.5 w-3.5 text-[#e5be67] transition-transform duration-300 group-hover:-rotate-45" />
             <span className="hidden sm:inline">Reset View</span>
           </button>
         </div>
@@ -273,9 +318,8 @@ export function LandShowcaseApp() {
       {/* Bottom Filter Bar & Controls Hint (smooth slide+fade when a plot is focused) */}
       <div
         aria-hidden={Boolean(selectedPlot)}
-        className={`pointer-events-none fixed bottom-12 left-3 right-3 z-20 flex flex-col items-center gap-2 transition-all duration-300 ease-out sm:bottom-4 sm:left-4 sm:right-4 ${
-          selectedPlot ? 'translate-y-4 opacity-0' : 'translate-y-0 opacity-100'
-        }`}
+        className={`pointer-events-none fixed bottom-12 left-3 right-3 z-20 flex flex-col items-center gap-2 transition-all duration-300 ease-out sm:bottom-4 sm:left-4 sm:right-4 ${selectedPlot ? 'translate-y-4 opacity-0' : 'translate-y-0 opacity-100'
+          }`}
       >
         <StatusFilterBar
           plots={effectivePlots}
@@ -284,9 +328,9 @@ export function LandShowcaseApp() {
           disabled={Boolean(selectedPlot)}
         />
 
-        <p className="hidden rounded-full border border-[#c5b69d]/90 bg-[#f4ecdd]/95 px-3.5 py-1 text-[11px] font-medium text-[#5c5144] shadow-sm backdrop-blur-xl sm:block">
+        <p className="hidden rounded-full border border-[#d4af64]/30 bg-[#18140f]/85 px-3.5 py-1 text-[11px] font-medium text-[#cfc4ae] shadow-lg backdrop-blur-xl sm:block">
           Drag to pan · Scroll to zoom · Click any plot for 90° top view ·{' '}
-          <kbd className="rounded border border-[#c9bda8] bg-[#ede6d8] px-1.5 py-0.5 font-mono text-[10px] font-semibold text-[#3c3328]">
+          <kbd className="rounded border border-[#d4af64]/40 bg-[#2a2319] px-1.5 py-0.5 font-mono text-[10px] font-semibold text-[#e5be67]">
             Esc
           </kbd>{' '}
           to reset
@@ -296,9 +340,8 @@ export function LandShowcaseApp() {
       {/* HyperHex Company Watermark */}
       <div
         aria-hidden="true"
-        className={`pointer-events-none fixed bottom-2.5 right-3 z-20 select-none transition-opacity duration-200 sm:bottom-4 sm:right-5 ${
-          selectedPlot ? 'opacity-0 md:opacity-80' : 'opacity-85'
-        }`}
+        className={`pointer-events-none fixed bottom-2.5 right-3 z-20 select-none transition-opacity duration-200 sm:bottom-4 sm:right-5 ${selectedPlot ? 'opacity-0 md:opacity-80' : 'opacity-85'
+          }`}
       >
         <img
           src="/images/logos/hyperhex-logo.webp"
