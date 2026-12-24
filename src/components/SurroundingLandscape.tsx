@@ -997,30 +997,13 @@ export const SurroundingLandscape = memo(function SurroundingLandscape({
   // Unified realistic dark asphalt roads with shader-baked anti-aliased markings
   const roadMaterials = useMemo(() => {
     const outerAsphalt = createMarkedAsphaltRoadMaterial('outer');
-    outerAsphalt.material.polygonOffset = true;
-    outerAsphalt.material.polygonOffsetFactor = -1;
-    outerAsphalt.material.polygonOffsetUnits = -1;
-    outerAsphalt.material.needsUpdate = true;
-
     const societyAsphalt = createMarkedAsphaltRoadMaterial('society');
-    societyAsphalt.material.polygonOffset = true;
-    societyAsphalt.material.polygonOffsetFactor = -1;
-    societyAsphalt.material.polygonOffsetUnits = -1;
-    societyAsphalt.material.needsUpdate = true;
-
-    const curbMat = new THREE.MeshStandardMaterial({
-      color: '#cfc6b6',
-      roughness: 0.86,
-      metalness: 0.02,
-      flatShading: false,
-    });
 
     return {
       outerAsphaltMaterial: outerAsphalt.material,
       disposeOuterAsphalt: () => outerAsphalt.dispose(),
       societyAsphaltMaterial: societyAsphalt.material,
       disposeSocietyAsphalt: () => societyAsphalt.dispose(),
-      curbMat,
     };
   }, []);
 
@@ -1845,10 +1828,8 @@ if (plantUv.x >= 0.0 && plantUv.x <= 1.0 && plantUv.y >= 0.0 && plantUv.y <= 1.0
       plantMaskTex.dispose();
       roadNetwork.asphaltGeo.dispose();
       roadNetwork.societyAsphaltGeo.dispose();
-      roadNetwork.outerCurbGeo.dispose();
       roadMaterials.disposeOuterAsphalt();
       roadMaterials.disposeSocietyAsphalt();
-      roadMaterials.curbMat.dispose();
       customFoliageAssets.shadeGeo.dispose();
       customFoliageAssets.acaciaGeo.dispose();
       customFoliageAssets.bushGeo.dispose();
@@ -1893,15 +1874,6 @@ if (plantUv.x >= 0.0 && plantUv.x <= 1.0 && plantUv.y >= 0.0 && plantUv.y <= 1.0
       <mesh
         geometry={roadNetwork.societyAsphaltGeo}
         material={roadMaterials.societyAsphaltMaterial}
-        receiveShadow={!isMobile}
-        raycast={noopRaycast}
-      />
-
-      {/* Elevated Concrete Curbs along Outer Roads */}
-      <mesh
-        geometry={roadNetwork.outerCurbGeo}
-        material={roadMaterials.curbMat}
-        castShadow={!isMobile}
         receiveShadow={!isMobile}
         raycast={noopRaycast}
       />

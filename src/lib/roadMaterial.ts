@@ -83,6 +83,9 @@ function getSharedRoadBaseTexture(): THREE.Texture {
   texture.wrapT = THREE.RepeatWrapping;
   texture.anisotropy = 8;
   texture.colorSpace = THREE.SRGBColorSpace;
+  texture.minFilter = THREE.LinearMipmapLinearFilter;
+  texture.magFilter = THREE.LinearFilter;
+  texture.generateMipmaps = true;
   sharedRoadBaseTexture = texture;
   return texture;
 }
@@ -113,15 +116,15 @@ export type RoadMarkingMode = 'outer' | 'society' | 'cube427' | 'plan';
 
 const ROAD_MARKING_COMMON_GLSL = /* glsl */ `
 float roadAAStrip(float dist, float halfW, float fw) {
-  float w = max(fw * 1.35, 0.02);
+  float w = max(fw * 1.6, 0.025);
   float lo = max(-halfW, dist - 0.5 * w);
   float hi = min(halfW, dist + 0.5 * w);
-  return pow(max(0.0, hi - lo) / w, 0.82);
+  return pow(max(0.0, hi - lo) / w, 0.92);
 }
 
 float roadAADash(float along, float dashLen, float gapLen, float fwY) {
   float period = dashLen + gapLen;
-  float w = max(fwY * 1.35, 0.02);
+  float w = max(fwY * 1.55, 0.025);
   float phase = mod(along, period) - period * 0.5;
   float halfDash = dashLen * 0.5;
   float lo = max(-halfDash, phase - 0.5 * w);

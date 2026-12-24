@@ -153,30 +153,30 @@ export const HIGHWAY_POLYLINES: RoadPolyline[] = [
 ];
 
 export const SUBROAD_POLYLINES: RoadPolyline[] = [
-  // W/NW Collector Road (trimmed to 4.5m from Cube.427 centerline — zero T-junction overlap)
+  // W/NW Collector Road (tightly tucked at Cube.427 shoulder — zero gap or overlap flicker)
   {
     points: [
-      [-257.93, -48.42],
+      [-259.49, -50.24],
       [-345, -150],
       [-310, -280],
       [-430, -1420],
     ],
     width: 10.5,
     topY: 0.275,
-    startSkipMeters: 3.6,
+    startSkipMeters: 1.2,
   },
-  // SW / Sarena City Road (trimmed to 4.5m from NW Highway centerline — zero T-junction overlap)
+  // SW / Sarena City Road (tightly tucked at NW Highway shoulder — zero gap or overlap flicker)
   {
     points: [
-      [-347.88, 40.47],
+      [-347.37, 41.44],
       [-255, 215],
       [-90, 290],
       [120, 275],
       [1420, 180],
     ],
     width: 10.5,
-    topY: 0.275,
-    startSkipMeters: 3.6,
+    topY: 0.265,
+    startSkipMeters: 2.6,
   },
 ];
 
@@ -677,91 +677,9 @@ function buildMiteredRibbonGeometry(
   return geo;
 }
 
-function buildOuterCurbGeometry(
-  polylines: RoadPolyline[],
-  defaultTopY: number,
-  bottomY: number
-): THREE.BufferGeometry {
-  const positions: number[] = [];
-  const normals: number[] = [];
-  const curbW = 0.44;
-
-  const pushQuad = (
-    ax: number, ay: number, az: number,
-    bx: number, by: number, bz: number,
-    cx: number, cy: number, cz: number,
-    dx: number, dy: number, dz: number,
-    nx: number, ny: number, nz: number
-  ) => {
-    positions.push(
-      ax, ay, az,
-      bx, by, bz,
-      cx, cy, cz,
-      ax, ay, az,
-      cx, cy, cz,
-      dx, dy, dz
-    );
-    for (let i = 0; i < 6; i++) normals.push(nx, ny, nz);
-  };
-
-  for (const poly of polylines) {
-    const pts = poly.points;
-    if (pts.length < 2) continue;
-    const hw = poly.width * 0.5;
-    const curbTopY = (poly.topY ?? defaultTopY) + 0.24;
-
-    for (let i = 0; i < pts.length - 1; i++) {
-      const [x0, z0] = pts[i];
-      const [x1, z1] = pts[i + 1];
-      const dx = x1 - x0;
-      const dz = z1 - z0;
-      const len = Math.hypot(dx, dz);
-      if (len < 8) continue;
-
-      const tx = dx / len;
-      const tz = dz / len;
-      const nx = -tz;
-      const nz = tx;
-
-      const startInset = i === 0 ? (poly.startSkipMeters ? 3.2 : 6.0) : 0;
-      const sx = x0 + tx * startInset;
-      const sz = z0 + tz * startInset;
-
-      for (const side of [-1, 1]) {
-        const innerOff = hw * side;
-        const outerOff = (hw + curbW) * side;
-        const i0x = sx + nx * innerOff;
-        const i0z = sz + nz * innerOff;
-        const i1x = x1 + nx * innerOff;
-        const i1z = z1 + nz * innerOff;
-        const o0x = sx + nx * outerOff;
-        const o0z = sz + nz * outerOff;
-        const o1x = x1 + nx * outerOff;
-        const o1z = z1 + nz * outerOff;
-
-        if (side > 0) {
-          pushQuad(i0x, curbTopY, i0z, i1x, curbTopY, i1z, o1x, curbTopY, o1z, o0x, curbTopY, o0z, 0, 1, 0);
-          pushQuad(o0x, curbTopY, o0z, o1x, curbTopY, o1z, o1x, bottomY, o1z, o0x, bottomY, o0z, nx, 0, nz);
-          pushQuad(i1x, curbTopY, i1z, i0x, curbTopY, i0z, i0x, bottomY, i0z, i1x, bottomY, i1z, -nx, 0, -nz);
-        } else {
-          pushQuad(o0x, curbTopY, o0z, o1x, curbTopY, o1z, i1x, curbTopY, i1z, i0x, curbTopY, i0z, 0, 1, 0);
-          pushQuad(o1x, curbTopY, o1z, o0x, curbTopY, o0z, o0x, bottomY, o0z, o1x, bottomY, o1z, -nx, 0, -nz);
-          pushQuad(i0x, curbTopY, i0z, i1x, curbTopY, i1z, i1x, bottomY, i1z, i0x, bottomY, i0z, nx, 0, nz);
-        }
-      }
-    }
-  }
-
-  const geo = new THREE.BufferGeometry();
-  geo.setAttribute('position', new THREE.Float32BufferAttribute(positions, 3));
-  geo.setAttribute('normal', new THREE.Float32BufferAttribute(normals, 3));
-  return geo;
-}
-
 export interface RoadNetworkResult {
   asphaltGeo: THREE.BufferGeometry;
   societyAsphaltGeo: THREE.BufferGeometry;
-  outerCurbGeo: THREE.BufferGeometry;
   roadSegments: RoadSegment2D[];
   outerRoadSegments: RoadSegment2D[];
   houseAnchors: HouseAnchor[];
@@ -774,7 +692,6 @@ export function buildRoadNetwork(baseY: number): RoadNetworkResult {
 
   const asphaltGeo = buildMiteredRibbonGeometry(asphaltPolys, 0.291, baseY, 12, false);
   const societyAsphaltGeo = buildMiteredRibbonGeometry(societyPolys, 0.298, baseY, 12, true);
-  const outerCurbGeo = buildOuterCurbGeometry(asphaltPolys, 0.291, baseY);
 
   const outerRoadSegments: RoadSegment2D[] = [];
   for (const poly of markedOuterPolys) {
@@ -799,7 +716,6 @@ export function buildRoadNetwork(baseY: number): RoadNetworkResult {
   return {
     asphaltGeo,
     societyAsphaltGeo,
-    outerCurbGeo,
     roadSegments,
     outerRoadSegments,
     houseAnchors,

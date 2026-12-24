@@ -619,6 +619,18 @@ function LandSceneContent({
       metalness: 0.0,
       envMapIntensity: 0.2,
     });
+    const smoothBorderMat = new THREE.MeshStandardMaterial({
+      color: '#cfc6b6',
+      roughness: 0.88,
+      metalness: 0.01,
+      envMapIntensity: 0.16,
+    });
+    const smoothPaverMat = new THREE.MeshStandardMaterial({
+      color: '#c8bca8',
+      roughness: 0.88,
+      metalness: 0.01,
+      envMapIntensity: 0.16,
+    });
 
     const maxAniso = isMobileViewport ? 4 : 2;
     const plotGreeneryTex = getPlotGreeneryTexture(maxAniso, () => invalidate());
@@ -729,15 +741,33 @@ function LandSceneContent({
         obj.material = roadCurbMat;
         obj.receiveShadow = true;
       } else {
-        // Turn white/blank Grass seedbeds on Plane.914, Plane.022 & unnamed corner patch on Plane.024 lush green
+        // Smooth flickering road-side borders/checkerboards/pavers & tint Grass seedbeds lush green
         const isPlane024 = logicalKey === 'plane024';
+        const isMedian = logicalKey === 'plane914' || logicalKey === 'plane022';
+        const mapBorderOrSeedbedMaterial = (m: THREE.Material | null | undefined): THREE.Material | null => {
+          const name = m?.name || '';
+          if (/^Grass/i.test(name) || (isPlane024 && !name)) {
+            return seedbedGrassMat;
+          }
+          if (/Yellow and Black Checkerboard/i.test(name)) {
+            return smoothBorderMat;
+          }
+          if (/Interlocking Paver|Herringbone Concrete Pavers/i.test(name)) {
+            return smoothPaverMat;
+          }
+          if (isMedian && /^Asphalt Road/i.test(name)) {
+            return smoothBorderMat;
+          }
+          return null;
+        };
+
         if (Array.isArray(obj.material)) {
           let replaced = false;
           const nextMats = obj.material.map((m) => {
-            const name = m?.name || '';
-            if (/^Grass/i.test(name) || (isPlane024 && !name)) {
+            const mapped = mapBorderOrSeedbedMaterial(m);
+            if (mapped) {
               replaced = true;
-              return seedbedGrassMat;
+              return mapped;
             }
             return m;
           });
@@ -747,10 +777,10 @@ function LandSceneContent({
             obj.receiveShadow = true;
           }
         } else if (obj.material) {
-          const name = obj.material.name || '';
-          if (/^Grass/i.test(name) || (isPlane024 && !name)) {
+          const mapped = mapBorderOrSeedbedMaterial(obj.material);
+          if (mapped) {
             nonPlotOriginals.set(obj, obj.material);
-            obj.material = seedbedGrassMat;
+            obj.material = mapped;
             obj.receiveShadow = true;
           }
         }
@@ -822,6 +852,8 @@ function LandSceneContent({
       cube427Asphalt.dispose();
       roadCurbMat.dispose();
       seedbedGrassMat.dispose();
+      smoothBorderMat.dispose();
+      smoothPaverMat.dispose();
       originals.clear();
       nonPlotOriginals.clear();
       origRaycasts.clear();

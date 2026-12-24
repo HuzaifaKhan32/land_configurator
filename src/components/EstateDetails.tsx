@@ -249,7 +249,7 @@ export const EstateDetails = memo(function EstateDetails({
       metalness: 0.15,
     });
 
-    const seedbedGeo = new THREE.BoxGeometry(1, 0.28, 1);
+    const seedbedGeo = new THREE.BoxGeometry(1, 0.30, 1);
     const seedbedMat = new THREE.MeshStandardMaterial({
       color: '#3f5e2c',
       roughness: 0.92,
@@ -449,16 +449,17 @@ export const EstateDetails = memo(function EstateDetails({
       const tx = dx / len;
       const tz = dz / len;
       const yaw = -Math.atan2(dz, dx);
-      const halfW = strip.width * 0.5;
+      const effectiveW = Math.max(0.7, strip.width - 0.08);
+      const halfW = effectiveW * 0.5;
       const sx0 = strip.a[0] + tx * strip.trimStart + strip.inN[0] * halfW;
       const sz0 = strip.a[1] + tz * strip.trimStart + strip.inN[1] * halfW;
       const trimmedLen = len - strip.trimStart - strip.trimEnd;
 
       const midX = sx0 + tx * (trimmedLen * 0.5);
       const midZ = sz0 + tz * (trimmedLen * 0.5);
-      dummy.position.set(midX, 0.14, midZ);
+      dummy.position.set(midX, 0.17, midZ);
       dummy.rotation.set(0, yaw, 0);
-      dummy.scale.set(trimmedLen, 1, strip.width);
+      dummy.scale.set(trimmedLen, 1, effectiveW);
       dummy.updateMatrix();
       seedbeds.push(dummy.matrix.clone());
     });
