@@ -39,6 +39,12 @@ const TERRAIN_CENTER_X = -20;
 const TERRAIN_CENTER_Z = -95;
 const SARENA_CITY_X = 10;
 const SARENA_CITY_Z = 232;
+const PLANT_MASK_MIN_X = -820;
+const PLANT_MASK_MAX_X = 580;
+const PLANT_MASK_MIN_Z = -700;
+const PLANT_MASK_MAX_Z = 720;
+const PLANT_MASK_SPAN_X = PLANT_MASK_MAX_X - PLANT_MASK_MIN_X;
+const PLANT_MASK_SPAN_Z = PLANT_MASK_MAX_Z - PLANT_MASK_MIN_Z;
 
 // Exact 10-vertex polygon matching Plane.020 walls + Mosque + Main Gate + Agriculture Land
 const ESTATE_POLYGON: Array<[number, number]> = [
@@ -213,6 +219,231 @@ function createDesertSandTexture(maxAnisotropy: number): THREE.CanvasTexture {
   tex.needsUpdate = true;
 
   cachedDesertSandTexture = tex;
+  return tex;
+}
+
+/**
+ * Seamless 256x256 olive-meadow grass texture used ONLY beneath placed foliage.
+ * RGB is sRGB olive-meadow (decoded in GLSL); Alpha holds organic tuft breakup noise.
+ */
+function createPlantGrassTexture(maxAnisotropy: number): THREE.CanvasTexture {
+  const size = 256;
+  const canvas = document.createElement('canvas');
+  canvas.width = size;
+  canvas.height = size;
+  const ctx = canvas.getContext('2d')!;
+  const img = ctx.createImageData(size, size);
+  const data = img.data;
+
+  const hash = (ix: number, iy: number, seed: number) => {
+    let n = Math.imul(ix, 374761393) + Math.imul(iy, 668265263) + Math.imul(seed, 1442695041);
+    n = (n ^ (n >>> 13)) >>> 0;
+    n = Math.imul(n, 1274126177) >>> 0;
+    return ((n ^ (n >>> 16)) >>> 0) / 4294967295;
+  };
+  const pNoise = (x: number, y: number, fx: number, fy: number, seed: number) => {
+    const px = (x / size) * fx;
+    const py = (y / size) * fy;
+    const x0 = Math.floor(px);
+    const y0 = Math.floor(py);
+    const tx = px - x0;
+    const ty = py - y0;
+    const ux = tx * tx * (3 - 2 * tx);
+    const uy = ty * ty * (3 - 2 * ty);
+    const ix0 = ((x0 % fx) + fx) % fx;
+    const ix1 = (ix0 + 1) % fx;
+    const iy0 = ((y0 % fy) + fy) % fy;
+    const iy1 = (iy0 + 1) % fy;
+    const a = hash(ix0, iy0, seed);
+    const b = hash(ix1, iy0, seed);
+    const c = hash(ix0, iy1, seed);
+    const d = hash(ix1, iy1, seed);
+    return a + (b - a) * ux + (c - a) * uy + (a - b - c + d) * ux * uy;
+  };
+
+  for (let y = 0; y < size; y++) {
+    for (let x = 0; x < size; x++) {
+      const nMacro = pNoise(x, y, 4, 4, 101);
+      const nMid = pNoise(x, y, 10, 10, 211);
+      const nFine = pNoise(x, y, 28, 28, 307);
+      const nBlade = pNoise(x, y, 52, 52, 401);
+
+      const gMix = nMacro * 0.5 + nMid * 0.32 + nFine * 0.18;
+      // Olive-meadow gradient: #4c6b31 (76,107,49) -> #5e803c (94,128,60) -> #709148 (112,145,72)
+      let r: number;
+      let g: number;
+      let b: number;
+      if (gMix < 0.5) {
+        const t = gMix * 2;
+        r = 76 + (94 - 76) * t;
+        g = 107 + (128 - 107) * t;
+        b = 49 + (60 - 49) * t;
+      } else {
+        const t = (gMix - 0.5) * 2;
+        r = 94 + (112 - 94) * t;
+        g = 128 + (145 - 128) * t;
+        b = 60 + (72 - 60) * t;
+      }
+
+      // Subtle #7fa053 (127,160,83) sunlit blade highlights
+      if (nBlade > 0.68) {
+        const ht = ((nBlade - 0.68) / 0.32) * 0.55;
+        r = r + (127 - r) * ht;
+        g = g + (160 - g) * ht;
+        b = b + (83 - b) * ht;
+      }
+
+      // Periodic multi-octave organic edge-breakup noise in Alpha
+      const edgeNoise = Math.max(
+        0,
+        Math.min(
+          1,
+          pNoise(x, y, 6, 6, 509) * 0.48 +
+            pNoise(x, y, 14, 14, 617) * 0.34 +
+            pNoise(x, y, 30, 30, 733) * 0.18
+        )
+      );
+
+      const idx = (y * size + x) * 4;
+      data[idx] = Math.round(Math.max(0, Math.min(255, r)));
+      data[idx + 1] = Math.round(Math.max(0, Math.min(255, g)));
+      data[idx + 2] = Math.round(Math.max(0, Math.min(255, b)));
+      data[idx + 3] = Math.round(edgeNoise * 255);
+    }
+  }
+  ctx.putImageData(img, 0, 0);
+
+  const tex = new THREE.CanvasTexture(canvas);
+  tex.wrapS = THREE.RepeatWrapping;
+  tex.wrapT = THREE.RepeatWrapping;
+  tex.anisotropy = Math.min(maxAnisotropy, 8);
+  tex.colorSpace = THREE.NoColorSpace;
+  tex.minFilter = THREE.LinearMipmapLinearFilter;
+  tex.magFilter = THREE.LinearFilter;
+  tex.generateMipmaps = true;
+  tex.needsUpdate = true;
+  return tex;
+}
+
+/**
+ * Linear 512x512 ground mask splatted strictly at the exact placed coordinates
+ * of trees, bushes, wild plants, and outer palms (zeros out estate, roads, Village, Sarena City).
+ */
+function createPlantGroundMaskTexture(
+  placements: {
+    palms: TreeInstanceItem[];
+    shadeTrees: InstancePlacement[];
+    acaciaTrees: InstancePlacement[];
+    bushes: InstancePlacement[];
+    wildPlants: InstancePlacement[];
+  },
+  roadSegments: RoadSegment2D[]
+): THREE.DataTexture {
+  const size = 512;
+  const mask = new Float32Array(size * size);
+  const invSpanX = size / PLANT_MASK_SPAN_X;
+  const invSpanZ = size / PLANT_MASK_SPAN_Z;
+
+  const splat = (wx: number, wz: number, radius: number, peak: number) => {
+    const px0 = Math.max(0, Math.floor((wx - radius - PLANT_MASK_MIN_X) * invSpanX));
+    const px1 = Math.min(size - 1, Math.ceil((wx + radius - PLANT_MASK_MIN_X) * invSpanX));
+    const pz0 = Math.max(0, Math.floor((wz - radius - PLANT_MASK_MIN_Z) * invSpanZ));
+    const pz1 = Math.min(size - 1, Math.ceil((wz + radius - PLANT_MASK_MIN_Z) * invSpanZ));
+    const invR = 1 / Math.max(0.01, radius);
+
+    for (let pz = pz0; pz <= pz1; pz++) {
+      const cz = PLANT_MASK_MIN_Z + ((pz + 0.5) / size) * PLANT_MASK_SPAN_Z;
+      const dz = (cz - wz) * invR;
+      const dzSq = dz * dz;
+      if (dzSq >= 1) continue;
+      const row = pz * size;
+      for (let px = px0; px <= px1; px++) {
+        const cx = PLANT_MASK_MIN_X + ((px + 0.5) / size) * PLANT_MASK_SPAN_X;
+        const dx = (cx - wx) * invR;
+        const dSq = dx * dx + dzSq;
+        if (dSq >= 1) continue;
+        const t = 1 - dSq;
+        const w = t * t * peak;
+        const idx = row + px;
+        mask[idx] = 1 - (1 - mask[idx]) * (1 - w);
+      }
+    }
+  };
+
+  const splatList = (items: Array<{ matrix: THREE.Matrix4 }>, radiusMult: number, peak: number, skipEstate = false) => {
+    for (let i = 0; i < items.length; i++) {
+      const e = items[i].matrix.elements;
+      const wx = e[12];
+      const wz = e[14];
+      if (skipEstate && isInsideEstateFootprint(wx, wz, 0)) continue;
+      const scale = Math.max(0.25, Math.hypot(e[0], e[2]));
+      splat(wx, wz, radiusMult * scale, peak);
+    }
+  };
+
+  splatList(placements.shadeTrees, 6.8, 0.92);
+  splatList(placements.acaciaTrees, 7.6, 0.88);
+  splatList(placements.bushes, 3.8, 0.95);
+  splatList(placements.wildPlants, 2.9, 0.78);
+  splatList(placements.palms, 4.2, 0.72, true);
+
+  // Zero out pixels inside estate, Al Jannat Village box, Sarena City bounds, or on any road
+  const data = new Uint8Array(size * size * 4);
+  for (let pz = 0; pz < size; pz++) {
+    const wz = PLANT_MASK_MIN_Z + ((pz + 0.5) / size) * PLANT_MASK_SPAN_Z;
+    const row = pz * size;
+    for (let px = 0; px < size; px++) {
+      const idx = row + px;
+      let val = mask[idx];
+      if (val > 0.005) {
+        const wx = PLANT_MASK_MIN_X + ((px + 0.5) / size) * PLANT_MASK_SPAN_X;
+        let blocked = false;
+
+        if (isInsideEstateFootprint(wx, wz, 2.0)) {
+          blocked = true;
+        } else if (Math.abs(wx - SARENA_CITY_X) < 32 && Math.abs(wz - SARENA_CITY_Z) < 16) {
+          blocked = true;
+        } else {
+          const vdx = wx - SOCIETY_ORIGIN[0];
+          const vdz = wz - SOCIETY_ORIGIN[1];
+          const u = vdx * SOCIETY_T[0] + vdz * SOCIETY_T[1];
+          const v = vdx * SOCIETY_N[0] + vdz * SOCIETY_N[1];
+          if (u > -38 && u < 38 && v > -2 && v < 60) {
+            blocked = true;
+          }
+        }
+
+        if (!blocked) {
+          for (let i = 0; i < roadSegments.length; i++) {
+            const s = roadSegments[i];
+            if (pointToSegDist(wx, wz, s.ax, s.az, s.bx, s.bz) < s.halfWidth + 1.2) {
+              blocked = true;
+              break;
+            }
+          }
+        }
+
+        if (blocked) val = 0;
+      }
+
+      const b = Math.min(255, Math.round(val * 255));
+      const o = idx * 4;
+      data[o] = b;
+      data[o + 1] = b;
+      data[o + 2] = b;
+      data[o + 3] = 255;
+    }
+  }
+
+  const tex = new THREE.DataTexture(data, size, size, THREE.RGBAFormat, THREE.UnsignedByteType);
+  tex.flipY = false;
+  tex.colorSpace = THREE.NoColorSpace;
+  tex.wrapS = THREE.ClampToEdgeWrapping;
+  tex.wrapT = THREE.ClampToEdgeWrapping;
+  tex.minFilter = THREE.LinearFilter;
+  tex.magFilter = THREE.LinearFilter;
+  tex.generateMipmaps = false;
+  tex.needsUpdate = true;
   return tex;
 }
 
@@ -803,63 +1034,6 @@ export const SurroundingLandscape = memo(function SurroundingLandscape({
     };
   }, []);
 
-  // Restored previous seamless warm Gadap sand terrain plane with vertex colors
-  const { terrainGeo, terrainMat } = useMemo(() => {
-    const sandTex = createDesertSandTexture(isMobile ? 4 : gl.capabilities.getMaxAnisotropy());
-    const terrainSegs = isMobile ? 36 : 44;
-    const geo = new THREE.PlaneGeometry(3000, 3000, terrainSegs, terrainSegs);
-    geo.rotateX(-Math.PI / 2);
-
-    const pos = geo.getAttribute('position') as THREE.BufferAttribute;
-    const colors = new Float32Array(pos.count * 3);
-
-    const cFlatSand = new THREE.Color('#F0DEC0');
-    const cDryWash = new THREE.Color('#E4CA9E');
-    const cSandstone = new THREE.Color('#CCA876');
-    const cMesa = new THREE.Color('#B9915E');
-    const cHorizonHaze = new THREE.Color('#DFC496');
-    const tmp = new THREE.Color();
-
-    for (let i = 0; i < pos.count; i++) {
-      const wx = pos.getX(i) + TERRAIN_CENTER_X;
-      const wz = pos.getZ(i) + TERRAIN_CENTER_Z;
-      pos.setX(i, wx);
-      pos.setZ(i, wz);
-
-      const clearance = clearanceField.getClearanceMeters(wx, wz);
-      const wy = getDesertHeight(wx, wz, clearance, baseY, roadNetwork.outerRoadSegments);
-      pos.setY(i, wy);
-
-      const washT = 0.5 + 0.5 * Math.sin(wx * 0.015 - wz * 0.012);
-      const hillSlope = smoothstep(2.0, 15, wy - baseY);
-      const mesaT = smoothstep(14, 40, wy - baseY);
-      const radialDist = Math.hypot(wx - TERRAIN_CENTER_X, wz - TERRAIN_CENTER_Z);
-      const horizonT = smoothstep(640, 1380, radialDist);
-
-      tmp.copy(cFlatSand).lerp(cDryWash, washT * 0.48);
-      tmp.lerp(cSandstone, hillSlope * 0.72);
-      tmp.lerp(cMesa, mesaT * 0.75);
-      tmp.lerp(cHorizonHaze, horizonT * 0.85);
-
-      colors[i * 3] = tmp.r;
-      colors[i * 3 + 1] = tmp.g;
-      colors[i * 3 + 2] = tmp.b;
-    }
-
-    geo.setAttribute('color', new THREE.BufferAttribute(colors, 3));
-    geo.computeVertexNormals();
-
-    const mat = new THREE.MeshStandardMaterial({
-      map: sandTex,
-      vertexColors: true,
-      roughness: 0.96,
-      metalness: 0.01,
-      envMapIntensity: 0.2,
-    });
-
-    return { terrainGeo: geo, terrainMat: mat };
-  }, [gl, baseY, clearanceField, roadNetwork.outerRoadSegments, isMobile]);
-
   // 4 custom procedural vertex-colored foliage assets (4 draw calls total)
   const customFoliageAssets = useMemo(() => {
     const shadeGeo = createCustomShadeTreeGeometry();
@@ -1083,23 +1257,8 @@ export const SurroundingLandscape = memo(function SurroundingLandscape({
       }
     }
 
-    // 2. Outer Palms along ALL 7 boundary walls & Main Gate 40' highway shoulders (both sides)
+    // 2. Outer Palms along Main Gate 40' highway shoulders (both sides — uniform boundary-wall line removed)
     const maxPalms = isMobile ? 145 : 160;
-    const wallPalmStep = isMobile ? 21 : 17;
-    for (const seg of BOUNDARY_WALL_SEGMENTS) {
-      const dx = seg.b[0] - seg.a[0];
-      const dz = seg.b[1] - seg.a[1];
-      const len = Math.hypot(dx, dz);
-      const tx = dx / len;
-      const tz = dz / len;
-      for (let d = 8; d <= len - 8 && palms.length < maxPalms; d += wallPalmStep) {
-        const px = seg.a[0] + tx * d + seg.outN[0] * 5.8;
-        const pz = seg.a[1] + tz * d + seg.outN[1] * 5.8;
-        if (isNearSarena(px, pz) || isInsideEstateOrAgri(px, pz) || isOnAnyRoad(px, pz, 1.4)) continue;
-        if (!isFarEnough(occupiedTrees, px, pz, 9.0)) continue;
-        pushPalm(px, groundYAt(px, pz) - 0.14, pz, 0.8 + rng() * 0.34, rng() * Math.PI * 2);
-      }
-    }
 
     // Main Gate 40' highway (Cube.427 span + NW + NE continuations) lined with palms + medium bushes
     const highwayAvenuePolys = [
@@ -1540,6 +1699,124 @@ export const SurroundingLandscape = memo(function SurroundingLandscape({
     isMobile,
   ]);
 
+  // Seamless warm Gadap sand terrain plane with localized grass ONLY beneath placed plants
+  const { terrainGeo, terrainMat, plantGrassTex, plantMaskTex } = useMemo(() => {
+    const maxAniso = isMobile ? 4 : gl.capabilities.getMaxAnisotropy();
+    const sandTex = createDesertSandTexture(maxAniso);
+    const grassTex = createPlantGrassTexture(maxAniso);
+    const maskTex = createPlantGroundMaskTexture(placements, roadNetwork.roadSegments);
+    const terrainSegs = isMobile ? 36 : 44;
+    const geo = new THREE.PlaneGeometry(3000, 3000, terrainSegs, terrainSegs);
+    geo.rotateX(-Math.PI / 2);
+
+    const pos = geo.getAttribute('position') as THREE.BufferAttribute;
+    const colors = new Float32Array(pos.count * 3);
+
+    const cFlatSand = new THREE.Color('#F0DEC0');
+    const cDryWash = new THREE.Color('#E4CA9E');
+    const cSandstone = new THREE.Color('#CCA876');
+    const cMesa = new THREE.Color('#B9915E');
+    const cHorizonHaze = new THREE.Color('#DFC496');
+    const tmp = new THREE.Color();
+
+    for (let i = 0; i < pos.count; i++) {
+      const wx = pos.getX(i) + TERRAIN_CENTER_X;
+      const wz = pos.getZ(i) + TERRAIN_CENTER_Z;
+      pos.setX(i, wx);
+      pos.setZ(i, wz);
+
+      const clearance = clearanceField.getClearanceMeters(wx, wz);
+      const wy = getDesertHeight(wx, wz, clearance, baseY, roadNetwork.outerRoadSegments);
+      pos.setY(i, wy);
+
+      const washT = 0.5 + 0.5 * Math.sin(wx * 0.015 - wz * 0.012);
+      const hillSlope = smoothstep(2.0, 15, wy - baseY);
+      const mesaT = smoothstep(14, 40, wy - baseY);
+      const radialDist = Math.hypot(wx - TERRAIN_CENTER_X, wz - TERRAIN_CENTER_Z);
+      const horizonT = smoothstep(640, 1380, radialDist);
+
+      tmp.copy(cFlatSand).lerp(cDryWash, washT * 0.48);
+      tmp.lerp(cSandstone, hillSlope * 0.72);
+      tmp.lerp(cMesa, mesaT * 0.75);
+      tmp.lerp(cHorizonHaze, horizonT * 0.85);
+
+      colors[i * 3] = tmp.r;
+      colors[i * 3 + 1] = tmp.g;
+      colors[i * 3 + 2] = tmp.b;
+    }
+
+    geo.setAttribute('color', new THREE.BufferAttribute(colors, 3));
+    geo.computeVertexNormals();
+
+    const mat = new THREE.MeshStandardMaterial({
+      map: sandTex,
+      vertexColors: true,
+      roughness: 0.96,
+      metalness: 0.01,
+      envMapIntensity: 0.2,
+    });
+    mat.customProgramCacheKey = () => 'terrain-plant-grass-mask-v1';
+    mat.onBeforeCompile = (shader) => {
+      shader.uniforms.uPlantMask = { value: maskTex };
+      shader.uniforms.uPlantGrass = { value: grassTex };
+      shader.uniforms.uPlantBounds = {
+        value: new THREE.Vector4(
+          PLANT_MASK_MIN_X,
+          PLANT_MASK_MIN_Z,
+          1 / PLANT_MASK_SPAN_X,
+          1 / PLANT_MASK_SPAN_Z
+        ),
+      };
+
+      shader.vertexShader = shader.vertexShader
+        .replace(
+          '#include <common>',
+          `#include <common>
+varying vec3 vPlantWorldPos;`
+        )
+        .replace(
+          '#include <worldpos_vertex>',
+          `#include <worldpos_vertex>
+vec4 plantWp = modelMatrix * vec4(transformed, 1.0);
+vPlantWorldPos = plantWp.xyz;`
+        );
+
+      shader.fragmentShader = shader.fragmentShader
+        .replace(
+          '#include <common>',
+          `#include <common>
+uniform sampler2D uPlantMask;
+uniform sampler2D uPlantGrass;
+uniform vec4 uPlantBounds;
+varying vec3 vPlantWorldPos;`
+        )
+        .replace(
+          '#include <color_fragment>',
+          `#include <color_fragment>
+vec2 plantUv = (vPlantWorldPos.xz - uPlantBounds.xy) * uPlantBounds.zw;
+if (plantUv.x >= 0.0 && plantUv.x <= 1.0 && plantUv.y >= 0.0 && plantUv.y <= 1.0) {
+  float rawMask = texture2D(uPlantMask, plantUv).r;
+  if (rawMask > 0.015) {
+    vec4 grassSample = texture2D(uPlantGrass, vPlantWorldPos.xz * 0.045);
+    float grassBlend = smoothstep(0.08, 0.68, rawMask + (grassSample.a - 0.5) * 0.36) * 0.86;
+    vec3 grassLinear = pow(grassSample.rgb, vec3(2.2));
+    diffuseColor.rgb = mix(diffuseColor.rgb, grassLinear, grassBlend);
+  }
+}`
+        );
+    };
+
+    return { terrainGeo: geo, terrainMat: mat, plantGrassTex: grassTex, plantMaskTex: maskTex };
+  }, [
+    gl,
+    baseY,
+    clearanceField,
+    roadNetwork.outerRoadSegments,
+    roadNetwork.roadSegments,
+    placements,
+    isMobile,
+  ]);
+
   useLayoutEffect(() => {
     const applyInstances = (
       mesh: THREE.InstancedMesh | null,
@@ -1574,6 +1851,8 @@ export const SurroundingLandscape = memo(function SurroundingLandscape({
     return () => {
       terrainGeo.dispose();
       terrainMat.dispose();
+      plantGrassTex.dispose();
+      plantMaskTex.dispose();
       roadNetwork.asphaltGeo.dispose();
       roadNetwork.societyAsphaltGeo.dispose();
       roadNetwork.societyDashGeo.dispose();
@@ -1599,7 +1878,7 @@ export const SurroundingLandscape = memo(function SurroundingLandscape({
       propAssets.houseWallMat.dispose();
       propAssets.houseTrimMat.dispose();
     };
-  }, [terrainGeo, terrainMat, roadNetwork, roadMaterials, customFoliageAssets, propAssets]);
+  }, [terrainGeo, terrainMat, plantGrassTex, plantMaskTex, roadNetwork, roadMaterials, customFoliageAssets, propAssets]);
 
   return (
     <group name="SurroundingLandscape">

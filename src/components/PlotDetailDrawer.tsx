@@ -147,14 +147,14 @@ export function PlotDetailDrawer({
           isOpen && !isMobileExpanded ? 'translate-y-0 opacity-100' : 'translate-y-1 opacity-0'
         }`}
       >
-        <span className="rounded-full border border-[#d4af64]/50 bg-[#16130e] px-2.5 py-1 text-[11px] font-semibold tracking-tight text-[#fbf7ee] shadow-lg">
+        <span className="rounded-full border border-[#d4af64]/45 bg-[#18140f]/95 px-2.5 py-1 text-[11px] font-semibold tracking-tight text-[#fbf7ee] shadow-lg">
           Click for details
         </span>
-        <span className="mr-4 h-2 w-2 -translate-y-1 rotate-45 border-b border-r border-[#d4af64]/50 bg-[#16130e]" />
+        <span className="mr-4 h-2 w-2 -translate-y-1 rotate-45 border-b border-r border-[#d4af64]/45 bg-[#18140f]/95" />
       </div>
 
       <div
-        className={`flex flex-col overflow-hidden rounded-3xl border border-[#d4af64]/40 bg-[#16130e]/94 text-[#fbf7ee] shadow-2xl shadow-black/50 transition-all duration-300 ease-out sm:backdrop-blur-xl md:h-full md:max-h-none ${
+        className={`flex flex-col overflow-hidden rounded-3xl border border-[#d4af64]/45 bg-[#18140f]/95 text-[#fbf7ee] shadow-2xl shadow-black/50 transition-all duration-300 ease-out sm:backdrop-blur-xl md:h-full md:max-h-none ${
           isMobileExpanded ? 'max-h-[76vh]' : 'max-h-[34vh]'
         }`}
       >
@@ -245,7 +245,7 @@ export function PlotDetailDrawer({
         <PlotImageCarousel images={PLOT_GALLERY_IMAGES} />
 
         {/* Price & Specs */}
-        <div className="rounded-2xl border border-[#d4af64]/25 bg-[#1e1a13]/90 p-3.5">
+        <div className="rounded-2xl border border-[#d4af64]/25 bg-[#221d15]/95 p-3.5">
           <div className="flex items-baseline justify-between">
             <span className="text-[11px] font-semibold uppercase tracking-wider text-[#b9ac94]">
               Listed Price
@@ -297,7 +297,7 @@ export function PlotDetailDrawer({
           href={GOOGLE_MAPS_URL}
           target="_blank"
           rel="noopener noreferrer"
-          className="flex items-center justify-between gap-2 rounded-2xl border border-[#d4af64]/25 bg-[#1e1a13]/90 px-3.5 py-2.5 text-xs transition hover:border-[#e5be67]/55 hover:bg-[#272117]"
+          className="flex items-center justify-between gap-2 rounded-2xl border border-[#d4af64]/25 bg-[#221d15]/95 px-3.5 py-2.5 text-xs transition hover:border-[#e5be67]/55 hover:bg-[#272117]"
         >
           <span className="flex min-w-0 items-center gap-2 font-medium text-[#e5dcc9]">
             <MapPin className="h-3.5 w-3.5 shrink-0 text-[#e5be67]" />
@@ -311,7 +311,7 @@ export function PlotDetailDrawer({
       </div>
 
       {/* Footer Actions */}
-      <div className="space-y-2 border-t border-[#d4af64]/20 bg-[#14110c]/95 px-4 py-2.5 sm:px-5 md:py-3.5">
+      <div className="space-y-2 border-t border-[#d4af64]/20 bg-[#18140f]/95 px-4 py-2.5 sm:px-5 md:py-3.5">
         <div className="flex items-center justify-between gap-2">
           <div className="flex items-center gap-1.5">
             <button

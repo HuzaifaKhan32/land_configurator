@@ -54,7 +54,7 @@ export function StatusFilterBar({
     <div
       role="tablist"
       aria-label="Filter plots by availability status"
-      className={`custom-scrollbar inline-flex max-w-[calc(100vw-24px)] flex-nowrap items-center gap-0.5 overflow-x-auto rounded-full border border-[#d4af64]/40 bg-[#18140f]/90 p-1 shadow-2xl shadow-black/40 sm:gap-1 sm:p-1.5 sm:backdrop-blur-xl ${
+      className={`custom-scrollbar inline-flex max-w-[calc(100vw-24px)] flex-nowrap items-center gap-0.5 overflow-x-auto rounded-full border border-[#d4af64]/45 bg-[#18140f]/95 p-1 shadow-2xl shadow-black/40 sm:gap-1 sm:p-1.5 sm:backdrop-blur-xl ${
         disabled ? 'pointer-events-none' : 'pointer-events-auto'
       }`}
     >

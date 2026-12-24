@@ -64,7 +64,7 @@ export function PlotImageCarousel({ images }: PlotImageCarouselProps) {
         onPointerMove={handlePointerMove}
         onPointerUp={finishDrag}
         onPointerCancel={finishDrag}
-        className={`group relative aspect-[16/10] w-full overflow-hidden rounded-2xl border border-[#c9bda8]/80 bg-[#e6decb] shadow-sm touch-pan-y ${
+        className={`group relative aspect-[16/10] w-full overflow-hidden rounded-2xl border border-[#d4af64]/35 bg-[#18140f] shadow-sm touch-pan-y ${
           isDragging ? 'cursor-grabbing' : 'cursor-grab'
         }`}
       >
@@ -86,7 +86,7 @@ export function PlotImageCarousel({ images }: PlotImageCarouselProps) {
                 decoding="async"
                 className="h-full w-full object-cover"
               />
-              <span className="pointer-events-none absolute left-2.5 top-2.5 rounded-full border border-[#c9bda8]/70 bg-[#f6f1e7]/90 px-2.5 py-0.5 text-[10px] font-semibold tracking-wide text-[#262019] backdrop-blur-md">
+              <span className="pointer-events-none absolute left-2.5 top-2.5 rounded-full border border-[#d4af64]/45 bg-[#18140f]/90 px-2.5 py-0.5 text-[10px] font-semibold tracking-wide text-[#fbf7ee] backdrop-blur-md">
                 {img.tag}
               </span>
             </div>
@@ -99,7 +99,7 @@ export function PlotImageCarousel({ images }: PlotImageCarouselProps) {
               type="button"
               onClick={() => goTo(activeIndex - 1)}
               aria-label="Previous image"
-              className="absolute left-2 top-1/2 -translate-y-1/2 rounded-full border border-[#c9bda8]/80 bg-[#f6f1e7]/90 p-1.5 text-[#262019] shadow-sm backdrop-blur-md transition hover:scale-105 hover:bg-[#fbf8f2]"
+              className="absolute left-2 top-1/2 -translate-y-1/2 rounded-full border border-[#d4af64]/45 bg-[#18140f]/90 p-1.5 text-[#e5be67] shadow-sm backdrop-blur-md transition hover:scale-105 hover:border-[#e5be67]/75 hover:bg-[#231d15]"
             >
               <ChevronLeft className="h-4 w-4" />
             </button>
@@ -107,7 +107,7 @@ export function PlotImageCarousel({ images }: PlotImageCarouselProps) {
               type="button"
               onClick={() => goTo(activeIndex + 1)}
               aria-label="Next image"
-              className="absolute right-2 top-1/2 -translate-y-1/2 rounded-full border border-[#c9bda8]/80 bg-[#f6f1e7]/90 p-1.5 text-[#262019] shadow-sm backdrop-blur-md transition hover:scale-105 hover:bg-[#fbf8f2]"
+              className="absolute right-2 top-1/2 -translate-y-1/2 rounded-full border border-[#d4af64]/45 bg-[#18140f]/90 p-1.5 text-[#e5be67] shadow-sm backdrop-blur-md transition hover:scale-105 hover:border-[#e5be67]/75 hover:bg-[#231d15]"
             >
               <ChevronRight className="h-4 w-4" />
             </button>
@@ -116,12 +116,12 @@ export function PlotImageCarousel({ images }: PlotImageCarouselProps) {
 
         {/* Slide Dots */}
         {total > 1 && (
-          <div className="pointer-events-none absolute bottom-2 left-1/2 flex -translate-x-1/2 items-center gap-1.5 rounded-full bg-[#262019]/45 px-2.5 py-1 backdrop-blur-sm">
+          <div className="pointer-events-none absolute bottom-2 left-1/2 flex -translate-x-1/2 items-center gap-1.5 rounded-full border border-[#d4af64]/30 bg-[#18140f]/85 px-2.5 py-1 backdrop-blur-sm">
             {images.map((img, i) => (
               <span
                 key={img.src}
                 className={`h-1.5 rounded-full transition-all ${
-                  i === activeIndex ? 'w-4 bg-[#f6f1e7]' : 'w-1.5 bg-[#f6f1e7]/50'
+                  i === activeIndex ? 'w-4 bg-[#e5be67]' : 'w-1.5 bg-[#fbf7ee]/45'
                 }`}
               />
             ))}

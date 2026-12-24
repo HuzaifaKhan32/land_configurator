@@ -270,7 +270,7 @@ export function LandShowcaseApp() {
           <div
             role="group"
             aria-label="Camera View Mode"
-            className="inline-flex items-center rounded-full border border-[#d4af64]/40 bg-[#18140f]/90 p-0.5 shadow-xl shadow-black/30 sm:backdrop-blur-2xl"
+            className="inline-flex items-center rounded-full border border-[#d4af64]/45 bg-[#18140f]/95 p-0.5 shadow-xl shadow-black/30 sm:backdrop-blur-2xl"
           >
             <button
               type="button"
@@ -307,7 +307,7 @@ export function LandShowcaseApp() {
             onClick={handleBackToOverview}
             aria-label="Reset View"
             title="Reset View"
-            className="group inline-flex items-center gap-1.5 rounded-full border border-[#d4af64]/40 bg-[#18140f]/90 p-2 text-xs font-semibold text-[#f7f1e3] shadow-xl shadow-black/30 transition-all duration-200 hover:-translate-y-0.5 hover:border-[#e5be67]/70 hover:bg-[#231d15] active:translate-y-0 sm:px-4 sm:py-2 sm:backdrop-blur-2xl"
+            className="group inline-flex items-center gap-1.5 rounded-full border border-[#d4af64]/45 bg-[#18140f]/95 p-2 text-xs font-semibold text-[#fbf7ee] shadow-xl shadow-black/30 transition-all duration-200 hover:-translate-y-0.5 hover:border-[#e5be67]/70 hover:bg-[#231d15] active:translate-y-0 sm:px-4 sm:py-2 sm:backdrop-blur-2xl"
           >
             <RotateCcw className="h-3.5 w-3.5 text-[#e5be67] transition-transform duration-300 group-hover:-rotate-45" />
             <span className="hidden sm:inline">Reset View</span>
@@ -328,7 +328,7 @@ export function LandShowcaseApp() {
           disabled={Boolean(selectedPlot)}
         />
 
-        <p className="hidden rounded-full border border-[#d4af64]/30 bg-[#18140f]/85 px-3.5 py-1 text-[11px] font-medium text-[#cfc4ae] shadow-lg backdrop-blur-xl sm:block">
+        <p className="hidden rounded-full border border-[#d4af64]/45 bg-[#18140f]/95 px-3.5 py-1 text-[11px] font-medium text-[#fbf7ee] shadow-lg backdrop-blur-xl sm:block">
           Drag to pan · Scroll to zoom · Click any plot for 90° top view ·{' '}
           <kbd className="rounded border border-[#d4af64]/40 bg-[#2a2319] px-1.5 py-0.5 font-mono text-[10px] font-semibold text-[#e5be67]">
             Esc

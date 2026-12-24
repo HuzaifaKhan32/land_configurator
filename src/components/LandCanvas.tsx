@@ -118,14 +118,14 @@ class SceneErrorBoundary extends Component<{ children: ReactNode }, ErrorBoundar
   render() {
     if (this.state.error) {
       return (
-        <div className="flex h-full w-full items-center justify-center bg-[#ede6d8] p-6">
-          <div className="max-w-md rounded-2xl border border-rose-500/25 bg-[#f6f1e7] p-6 text-center shadow-glass">
-            <h2 className="text-base font-semibold text-rose-800">Unable to load 3D showcase</h2>
-            <p className="mt-2 text-xs leading-relaxed text-[#5c5144]">
+        <div className="flex h-full w-full items-center justify-center bg-[#16120c] p-6">
+          <div className="max-w-md rounded-2xl border border-[#d4af64]/45 bg-[#18140f]/95 p-6 text-center text-[#fbf7ee] shadow-2xl shadow-black/50">
+            <h2 className="text-base font-semibold text-[#e5be67]">Unable to load 3D showcase</h2>
+            <p className="mt-2 text-xs leading-relaxed text-[#cfc4ae]">
               Please refresh the page or try again on a WebGL-enabled browser.
             </p>
             {process.env.NODE_ENV === 'development' && (
-              <p className="mt-2 font-mono text-[11px] text-rose-700">
+              <p className="mt-2 font-mono text-[11px] text-rose-300">
                 {this.state.error.message}
               </p>
             )}
@@ -1060,8 +1060,8 @@ export const LandCanvas = memo(function LandCanvas(props: LandCanvasProps) {
   return (
     <div className="relative h-full w-full">
       {contextLost && (
-        <div className="absolute inset-0 z-30 flex items-center justify-center bg-[#ede6d8]/90 p-6 text-center backdrop-blur-md">
-          <div className="rounded-2xl border border-[#c9bda8] bg-[#f6f1e7] p-5 text-sm text-[#262019] shadow-glass">
+        <div className="absolute inset-0 z-30 flex items-center justify-center bg-[#16120c]/90 p-6 text-center backdrop-blur-md">
+          <div className="rounded-2xl border border-[#d4af64]/45 bg-[#18140f]/95 p-5 text-sm text-[#fbf7ee] shadow-2xl shadow-black/50">
             WebGL context was lost. Reload the page to restore the 3D scene.
           </div>
         </div>
@@ -1123,8 +1123,8 @@ export const LandCanvas = memo(function LandCanvas(props: LandCanvasProps) {
               <div
                 className={
                   isParent
-                    ? 'flex items-center gap-2 whitespace-nowrap rounded-full border border-[#e5be67]/75 bg-[#16130e]/92 px-4 py-1.5 text-[13px] font-extrabold tracking-tight text-[#fbf7ee] shadow-xl shadow-black/40'
-                    : 'flex items-center gap-1.5 whitespace-nowrap rounded-full border border-[#d4af64]/55 bg-[#16130e]/90 px-3 py-1 text-[11px] font-bold tracking-tight text-[#fbf7ee] shadow-lg shadow-black/35'
+                    ? 'flex items-center gap-2 whitespace-nowrap rounded-full border border-[#e5be67]/75 bg-[#18140f]/95 px-4 py-1.5 text-[13px] font-extrabold tracking-tight text-[#fbf7ee] shadow-xl shadow-black/40'
+                    : 'flex items-center gap-1.5 whitespace-nowrap rounded-full border border-[#d4af64]/45 bg-[#18140f]/95 px-3 py-1 text-[11px] font-bold tracking-tight text-[#fbf7ee] shadow-lg shadow-black/35'
                 }
               >
                 {pin.id === 'gate' ? (
@@ -1181,7 +1181,7 @@ export const LandCanvas = memo(function LandCanvas(props: LandCanvasProps) {
         <div
           ref={hoverInnerRef}
           style={{ transform: 'scale(0.9)' }}
-          className="relative inline-flex items-center gap-2 whitespace-nowrap rounded-full border border-[#d4af64]/60 bg-[#16130e]/95 px-3.5 py-1.5 text-xs font-bold tracking-tight text-[#fbf7ee] shadow-2xl shadow-black/45 transition-transform duration-150 ease-out sm:px-4 sm:py-2 sm:text-[13px] sm:backdrop-blur-xl"
+          className="relative inline-flex items-center gap-2 whitespace-nowrap rounded-full border border-[#d4af64]/45 bg-[#18140f]/95 px-3.5 py-1.5 text-xs font-bold tracking-tight text-[#fbf7ee] shadow-2xl shadow-black/45 transition-transform duration-150 ease-out sm:px-4 sm:py-2 sm:text-[13px] sm:backdrop-blur-xl"
         >
           <span
             ref={hoverBadgeRef}
@@ -1204,7 +1204,7 @@ export const LandCanvas = memo(function LandCanvas(props: LandCanvasProps) {
           <span ref={hoverCodeRef} className="font-bold text-[#fbf7ee]" />
           <span className="h-3.5 w-px bg-[#d4af64]/35" />
           <span ref={hoverStatusRef} className="text-[11px] font-semibold text-[#e5be67] sm:text-xs" />
-          <span className="pointer-events-none absolute -bottom-[5px] left-1/2 h-2.5 w-2.5 -translate-x-1/2 rotate-45 border-b border-r border-[#d4af64]/60 bg-[#16130e]/95" />
+          <span className="pointer-events-none absolute -bottom-[5px] left-1/2 h-2.5 w-2.5 -translate-x-1/2 rotate-45 border-b border-r border-[#d4af64]/45 bg-[#18140f]/95" />
         </div>
       </div>
 
