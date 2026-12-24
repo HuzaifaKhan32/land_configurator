@@ -31,6 +31,7 @@ import {
 import {
   applyWorldPlanarXZUVs,
   createAsphaltRoadMaterial,
+  createMarkedAsphaltRoadMaterial,
   getAgricultureFarmTexture,
   getPlotGreeneryTexture,
 } from '@/lib/roadMaterial';
@@ -605,6 +606,7 @@ function LandSceneContent({
     const origRaycasts = new Map<THREE.Mesh, THREE.Mesh['raycast']>();
 
     const roadAsphalt = createAsphaltRoadMaterial(1, 1);
+    const cube427Asphalt = createMarkedAsphaltRoadMaterial('cube427');
     const roadCurbMat = new THREE.MeshStandardMaterial({
       color: '#cfc6b6',
       roughness: 0.84,
@@ -712,7 +714,7 @@ function LandSceneContent({
       if (ROAD_SURFACE_KEYS.has(logicalKey)) {
         nonPlotOriginals.set(obj, obj.material);
         applyWorldPlanarXZUVs(obj, 12, true);
-        obj.material = roadAsphalt.material;
+        obj.material = logicalKey === 'cube427' ? cube427Asphalt.material : roadAsphalt.material;
         obj.castShadow = false;
         obj.receiveShadow = true;
       } else if (ROAD_CURB_KEYS.has(logicalKey)) {
@@ -810,6 +812,7 @@ function LandSceneContent({
       Object.values(pool.agri).forEach((m) => m.dispose());
       plotMatPoolRef.current = null;
       roadAsphalt.dispose();
+      cube427Asphalt.dispose();
       roadCurbMat.dispose();
       seedbedGrassMat.dispose();
       originals.clear();

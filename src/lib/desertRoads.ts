@@ -9,6 +9,7 @@ export interface RoadPolyline {
   uStart?: number;
   uDir?: 1 | -1;
   isHighway?: boolean;
+  startSkipMeters?: number;
 }
 
 export interface RoadSegment2D {
@@ -152,28 +153,30 @@ export const HIGHWAY_POLYLINES: RoadPolyline[] = [
 ];
 
 export const SUBROAD_POLYLINES: RoadPolyline[] = [
-  // W/NW Collector Road (T-junction at [-255, -45] on Cube.427, +0.005m avoids Z-fighting)
+  // W/NW Collector Road (trimmed to 4.5m from Cube.427 centerline — zero T-junction overlap)
   {
     points: [
-      [-255, -45],
+      [-257.93, -48.42],
       [-345, -150],
       [-310, -280],
       [-430, -1420],
     ],
     width: 10.5,
-    topY: 0.296,
+    topY: 0.275,
+    startSkipMeters: 3.6,
   },
-  // SW / Sarena City Road (T-junction at [-350, 36.5] on NW Highway, +0.005m avoids Z-fighting)
+  // SW / Sarena City Road (trimmed to 4.5m from NW Highway centerline — zero T-junction overlap)
   {
     points: [
-      [-350, 36.5],
+      [-347.88, 40.47],
       [-255, 215],
       [-90, 290],
       [120, 275],
       [1420, 180],
     ],
     width: 10.5,
-    topY: 0.296,
+    topY: 0.275,
+    startSkipMeters: 3.6,
   },
 ];
 
@@ -185,12 +188,6 @@ const CUBE427_MARKING_POLYLINE: RoadPolyline = {
   width: 14.5,
   topY: 0.291,
 };
-
-const OUTER_DASH_SKIP_ZONES: Array<[number, number, number]> = [
-  [-146, -137, 16],
-  [-92, -184, 16],
-  [-93.2, -157.5, 16],
-];
 
 let cachedDirtTrackTexture: THREE.CanvasTexture | null = null;
 
@@ -528,11 +525,13 @@ function buildMiteredRibbonGeometry(
   polylines: RoadPolyline[],
   defaultTopY: number,
   bottomY: number,
-  tileMeters = 12
+  tileMeters = 12,
+  storeSegmentLength = false
 ): THREE.BufferGeometry {
   const positions: number[] = [];
   const normals: number[] = [];
   const uvs: number[] = [];
+  const roadCoords: number[] = [];
 
   const pushTri = (
     y: number,
@@ -541,7 +540,10 @@ function buildMiteredRibbonGeometry(
     bx: number,
     bz: number,
     cx: number,
-    cz: number
+    cz: number,
+    ra: [number, number, number, number],
+    rb: [number, number, number, number],
+    rc: [number, number, number, number]
   ) => {
     positions.push(ax, y, az, bx, y, bz, cx, y, cz);
     normals.push(0, 1, 0, 0, 1, 0, 0, 1, 0);
@@ -553,6 +555,7 @@ function buildMiteredRibbonGeometry(
       cx / tileMeters,
       cz / tileMeters
     );
+    roadCoords.push(...ra, ...rb, ...rc);
   };
 
   const pushSkirt = (
@@ -563,7 +566,8 @@ function buildMiteredRibbonGeometry(
     topY: number,
     botY: number,
     nx: number,
-    nz: number
+    nz: number,
+    hw: number
   ) => {
     if (topY <= botY) return;
     positions.push(
@@ -583,6 +587,9 @@ function buildMiteredRibbonGeometry(
       bx / tileMeters, bz / tileMeters,
       bx / tileMeters, bz / tileMeters
     );
+    for (let k = 0; k < 6; k++) {
+      roadCoords.push(0, 0, hw, 0.0);
+    }
   };
 
   for (const poly of polylines) {
@@ -591,14 +598,20 @@ function buildMiteredRibbonGeometry(
 
     const hw = poly.width * 0.5;
     const topY = poly.topY ?? defaultTopY;
+    const startSkip = poly.startSkipMeters ?? 0;
     const segNormals: Point2D[] = [];
+    const cumDists: number[] = [0];
 
     for (let i = 0; i < pts.length - 1; i++) {
       const dx = pts[i + 1][0] - pts[i][0];
       const dz = pts[i + 1][1] - pts[i][1];
       const len = Math.hypot(dx, dz) || 1;
       segNormals.push([-dz / len, dx / len]);
+      cumDists.push(cumDists[i] + len);
     }
+
+    const segLen = cumDists[cumDists.length - 1];
+    const zCoord = storeSegmentLength ? segLen : hw;
 
     const leftPts: Point2D[] = [];
     const rightPts: Point2D[] = [];
@@ -642,10 +655,17 @@ function buildMiteredRibbonGeometry(
       const [r1x, r1z] = rightPts[i + 1];
       const [nx, nz] = segNormals[i];
 
-      pushTri(topY, l0x, l0z, l1x, l1z, r1x, r1z);
-      pushTri(topY, l0x, l0z, r1x, r1z, r0x, r0z);
-      pushSkirt(l0x, l0z, l1x, l1z, topY, bottomY, nx, nz);
-      pushSkirt(r1x, r1z, r0x, r0z, topY, bottomY, -nx, -nz);
+      const d0 = cumDists[i] - startSkip;
+      const d1 = cumDists[i + 1] - startSkip;
+      const rl0: [number, number, number, number] = [hw, d0, zCoord, 1.0];
+      const rr0: [number, number, number, number] = [-hw, d0, zCoord, 1.0];
+      const rl1: [number, number, number, number] = [hw, d1, zCoord, 1.0];
+      const rr1: [number, number, number, number] = [-hw, d1, zCoord, 1.0];
+
+      pushTri(topY, l0x, l0z, l1x, l1z, r1x, r1z, rl0, rl1, rr1);
+      pushTri(topY, l0x, l0z, r1x, r1z, r0x, r0z, rl0, rr1, rr0);
+      pushSkirt(l0x, l0z, l1x, l1z, topY, bottomY, nx, nz, hw);
+      pushSkirt(r1x, r1z, r0x, r0z, topY, bottomY, -nx, -nz, hw);
     }
   }
 
@@ -653,243 +673,7 @@ function buildMiteredRibbonGeometry(
   geo.setAttribute('position', new THREE.Float32BufferAttribute(positions, 3));
   geo.setAttribute('normal', new THREE.Float32BufferAttribute(normals, 3));
   geo.setAttribute('uv', new THREE.Float32BufferAttribute(uvs, 2));
-  return geo;
-}
-
-/**
- * Builds a single merged low-poly BufferGeometry of yellow dashed road centerlines
- * matching the Main Plan's internal road markings, strictly for society roads.
- */
-function buildSocietyDashGeometry(
-  polylines: RoadPolyline[],
-  defaultTopY: number
-): THREE.BufferGeometry {
-  const positions: number[] = [];
-  const normals: number[] = [];
-
-  const dashLen = 2.2;
-  const gapLen = 2.8;
-  const halfW = 0.095;
-
-  for (const poly of polylines) {
-    const pts = poly.points;
-    if (pts.length < 2) continue;
-    const y = (poly.topY ?? defaultTopY) + 0.028;
-
-    for (let i = 0; i < pts.length - 1; i++) {
-      const [ax, az] = pts[i];
-      const [bx, bz] = pts[i + 1];
-      const dx = bx - ax;
-      const dz = bz - az;
-      const len = Math.hypot(dx, dz);
-      const inset = Math.min(1.8, len * 0.2);
-      const usableLen = len - 2 * inset;
-      if (usableLen < dashLen) continue;
-
-      const count = Math.floor((usableLen + gapLen) / (dashLen + gapLen));
-      if (count <= 0) continue;
-
-      const patternLen = count * dashLen + (count - 1) * gapLen;
-      const startD = (len - patternLen) * 0.5;
-      const tx = dx / len;
-      const tz = dz / len;
-      const nx = -tz;
-      const nz = tx;
-
-      for (let k = 0; k < count; k++) {
-        const d0 = startD + k * (dashLen + gapLen);
-        const d1 = d0 + dashLen;
-
-        const p0x = ax + tx * d0;
-        const p0z = az + tz * d0;
-        const p1x = ax + tx * d1;
-        const p1z = az + tz * d1;
-
-        const l0x = p0x + nx * halfW;
-        const l0z = p0z + nz * halfW;
-        const r0x = p0x - nx * halfW;
-        const r0z = p0z - nz * halfW;
-        const l1x = p1x + nx * halfW;
-        const l1z = p1z + nz * halfW;
-        const r1x = p1x - nx * halfW;
-        const r1z = p1z - nz * halfW;
-
-        positions.push(
-          l0x, y, l0z,
-          l1x, y, l1z,
-          r1x, y, r1z,
-          l0x, y, l0z,
-          r1x, y, r1z,
-          r0x, y, r0z
-        );
-        normals.push(0, 1, 0, 0, 1, 0, 0, 1, 0, 0, 1, 0, 0, 1, 0, 0, 1, 0);
-      }
-    }
-  }
-
-  const geo = new THREE.BufferGeometry();
-  geo.setAttribute('position', new THREE.Float32BufferAttribute(positions, 3));
-  geo.setAttribute('normal', new THREE.Float32BufferAttribute(normals, 3));
-  return geo;
-}
-
-function buildOuterDashGeometry(
-  polylines: RoadPolyline[],
-  defaultTopY: number
-): THREE.BufferGeometry {
-  const positions: number[] = [];
-  const normals: number[] = [];
-  const dashLen = 3.4;
-  const gapLen = 5.0;
-  const halfW = 0.12;
-
-  const shouldSkip = (x: number, z: number) => {
-    for (const [sx, sz, r] of OUTER_DASH_SKIP_ZONES) {
-      if (Math.hypot(x - sx, z - sz) < r) return true;
-    }
-    return false;
-  };
-
-  for (const poly of polylines) {
-    const pts = poly.points;
-    if (pts.length < 2) continue;
-    const y = (poly.topY ?? defaultTopY) + 0.027;
-    for (let i = 0; i < pts.length - 1; i++) {
-      const [ax, az] = pts[i];
-      const [bx, bz] = pts[i + 1];
-      const dx = bx - ax;
-      const dz = bz - az;
-      const len = Math.hypot(dx, dz);
-      if (len < dashLen + 4) continue;
-      const tx = dx / len;
-      const tz = dz / len;
-      const nx = -tz;
-      const nz = tx;
-
-      for (let d = 3.0; d + dashLen <= len - 2.0; d += dashLen + gapLen) {
-        const midD = d + dashLen * 0.5;
-        if (shouldSkip(ax + tx * midD, az + tz * midD)) continue;
-
-        const p0x = ax + tx * d;
-        const p0z = az + tz * d;
-        const p1x = ax + tx * (d + dashLen);
-        const p1z = az + tz * (d + dashLen);
-        const l0x = p0x + nx * halfW;
-        const l0z = p0z + nz * halfW;
-        const r0x = p0x - nx * halfW;
-        const r0z = p0z - nz * halfW;
-        const l1x = p1x + nx * halfW;
-        const l1z = p1z + nz * halfW;
-        const r1x = p1x - nx * halfW;
-        const r1z = p1z - nz * halfW;
-
-        positions.push(
-          l0x, y, l0z,
-          l1x, y, l1z,
-          r1x, y, r1z,
-          l0x, y, l0z,
-          r1x, y, r1z,
-          r0x, y, r0z
-        );
-        normals.push(0, 1, 0, 0, 1, 0, 0, 1, 0, 0, 1, 0, 0, 1, 0, 0, 1, 0);
-      }
-    }
-  }
-
-  const geo = new THREE.BufferGeometry();
-  geo.setAttribute('position', new THREE.Float32BufferAttribute(positions, 3));
-  geo.setAttribute('normal', new THREE.Float32BufferAttribute(normals, 3));
-  return geo;
-}
-
-function buildOuterEdgeLineGeometry(
-  polylines: RoadPolyline[],
-  defaultTopY: number
-): THREE.BufferGeometry {
-  const positions: number[] = [];
-  const normals: number[] = [];
-  const lineHalfW = 0.09;
-  const edgeInset = 0.55;
-
-  const pushStrip = (
-    y: number,
-    ax: number,
-    az: number,
-    bx: number,
-    bz: number,
-    nx: number,
-    nz: number
-  ) => {
-    const l0x = ax + nx * lineHalfW;
-    const l0z = az + nz * lineHalfW;
-    const r0x = ax - nx * lineHalfW;
-    const r0z = az - nz * lineHalfW;
-    const l1x = bx + nx * lineHalfW;
-    const l1z = bz + nz * lineHalfW;
-    const r1x = bx - nx * lineHalfW;
-    const r1z = bz - nz * lineHalfW;
-
-    positions.push(
-      l0x, y, l0z,
-      l1x, y, l1z,
-      r1x, y, r1z,
-      l0x, y, l0z,
-      r1x, y, r1z,
-      r0x, y, r0z
-    );
-    normals.push(0, 1, 0, 0, 1, 0, 0, 1, 0, 0, 1, 0, 0, 1, 0, 0, 1, 0);
-  };
-
-  for (const poly of polylines) {
-    const pts = poly.points;
-    if (pts.length < 2) continue;
-    const hw = Math.max(1.2, poly.width * 0.5 - edgeInset);
-    const y = (poly.topY ?? defaultTopY) + 0.024;
-    const isCube427 = poly === CUBE427_MARKING_POLYLINE;
-
-    for (let i = 0; i < pts.length - 1; i++) {
-      const [x0, z0] = pts[i];
-      const [x1, z1] = pts[i + 1];
-      const dx = x1 - x0;
-      const dz = z1 - z0;
-      const len = Math.hypot(dx, dz);
-      if (len < 2) continue;
-      const tx = dx / len;
-      const tz = dz / len;
-      const nx = -tz;
-      const nz = tx;
-
-      for (const side of [-1, 1]) {
-        const ox = nx * side * hw;
-        const oz = nz * side * hw;
-        if (!isCube427) {
-          pushStrip(y, x0 + ox, z0 + oz, x1 + ox, z1 + oz, nx, nz);
-          continue;
-        }
-        const chunkLen = 10;
-        for (let d = 0; d < len; d += chunkLen) {
-          const dEnd = Math.min(len, d + chunkLen);
-          const midD = (d + dEnd) * 0.5;
-          const mx = x0 + tx * midD + ox;
-          const mz = z0 + tz * midD + oz;
-          if (Math.hypot(mx - -93.2, mz - -157.5) < 16) continue;
-          pushStrip(
-            y,
-            x0 + tx * d + ox,
-            z0 + tz * d + oz,
-            x0 + tx * dEnd + ox,
-            z0 + tz * dEnd + oz,
-            nx,
-            nz
-          );
-        }
-      }
-    }
-  }
-
-  const geo = new THREE.BufferGeometry();
-  geo.setAttribute('position', new THREE.Float32BufferAttribute(positions, 3));
-  geo.setAttribute('normal', new THREE.Float32BufferAttribute(normals, 3));
+  geo.setAttribute('aRoadCoord', new THREE.Float32BufferAttribute(roadCoords, 4));
   return geo;
 }
 
@@ -939,7 +723,7 @@ function buildOuterCurbGeometry(
       const nx = -tz;
       const nz = tx;
 
-      const startInset = i === 0 ? 6.0 : 0;
+      const startInset = i === 0 ? (poly.startSkipMeters ? 3.2 : 6.0) : 0;
       const sx = x0 + tx * startInset;
       const sz = z0 + tz * startInset;
 
@@ -977,9 +761,6 @@ function buildOuterCurbGeometry(
 export interface RoadNetworkResult {
   asphaltGeo: THREE.BufferGeometry;
   societyAsphaltGeo: THREE.BufferGeometry;
-  societyDashGeo: THREE.BufferGeometry;
-  outerDashGeo: THREE.BufferGeometry;
-  outerEdgeLineGeo: THREE.BufferGeometry;
   outerCurbGeo: THREE.BufferGeometry;
   roadSegments: RoadSegment2D[];
   outerRoadSegments: RoadSegment2D[];
@@ -991,11 +772,8 @@ export function buildRoadNetwork(baseY: number): RoadNetworkResult {
   const societyPolys = buildSocietyRoadPolylines();
   const markedOuterPolys = [...asphaltPolys, CUBE427_MARKING_POLYLINE];
 
-  const asphaltGeo = buildMiteredRibbonGeometry(asphaltPolys, 0.291, baseY, 12);
-  const societyAsphaltGeo = buildMiteredRibbonGeometry(societyPolys, 0.298, baseY, 12);
-  const societyDashGeo = buildSocietyDashGeometry(societyPolys, 0.298);
-  const outerDashGeo = buildOuterDashGeometry(markedOuterPolys, 0.291);
-  const outerEdgeLineGeo = buildOuterEdgeLineGeometry(markedOuterPolys, 0.291);
+  const asphaltGeo = buildMiteredRibbonGeometry(asphaltPolys, 0.291, baseY, 12, false);
+  const societyAsphaltGeo = buildMiteredRibbonGeometry(societyPolys, 0.298, baseY, 12, true);
   const outerCurbGeo = buildOuterCurbGeometry(asphaltPolys, 0.291, baseY);
 
   const outerRoadSegments: RoadSegment2D[] = [];
@@ -1021,9 +799,6 @@ export function buildRoadNetwork(baseY: number): RoadNetworkResult {
   return {
     asphaltGeo,
     societyAsphaltGeo,
-    societyDashGeo,
-    outerDashGeo,
-    outerEdgeLineGeo,
     outerCurbGeo,
     roadSegments,
     outerRoadSegments,

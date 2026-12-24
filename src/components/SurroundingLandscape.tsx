@@ -25,7 +25,7 @@ import {
   createWildAccidentalPlantGeometry,
 } from '@/lib/foliageGeometries';
 import { useTreeKit } from '@/lib/natureKit';
-import { createAsphaltRoadMaterial } from '@/lib/roadMaterial';
+import { createMarkedAsphaltRoadMaterial } from '@/lib/roadMaterial';
 import type { SceneBoundsInfo } from '@/types/plot';
 
 interface SurroundingLandscapeProps {
@@ -994,28 +994,19 @@ export const SurroundingLandscape = memo(function SurroundingLandscape({
     [sceneRoot, roadNetwork.roadSegments]
   );
 
-  // Unified realistic dark asphalt roads matching the inner plot roads (untouched)
+  // Unified realistic dark asphalt roads with shader-baked anti-aliased markings
   const roadMaterials = useMemo(() => {
-    const outerAsphalt = createAsphaltRoadMaterial(1, 1);
+    const outerAsphalt = createMarkedAsphaltRoadMaterial('outer');
     outerAsphalt.material.polygonOffset = true;
     outerAsphalt.material.polygonOffsetFactor = -1;
     outerAsphalt.material.polygonOffsetUnits = -1;
     outerAsphalt.material.needsUpdate = true;
 
-    const societyAsphalt = createAsphaltRoadMaterial(1, 1);
+    const societyAsphalt = createMarkedAsphaltRoadMaterial('society');
     societyAsphalt.material.polygonOffset = true;
     societyAsphalt.material.polygonOffsetFactor = -1;
     societyAsphalt.material.polygonOffsetUnits = -1;
     societyAsphalt.material.needsUpdate = true;
-
-    const whiteMarkingMat = new THREE.MeshStandardMaterial({
-      color: '#f2eee4',
-      roughness: 0.72,
-      metalness: 0.02,
-      polygonOffset: true,
-      polygonOffsetFactor: -2,
-      polygonOffsetUnits: -2,
-    });
 
     const curbMat = new THREE.MeshStandardMaterial({
       color: '#cfc6b6',
@@ -1029,7 +1020,6 @@ export const SurroundingLandscape = memo(function SurroundingLandscape({
       disposeOuterAsphalt: () => outerAsphalt.dispose(),
       societyAsphaltMaterial: societyAsphalt.material,
       disposeSocietyAsphalt: () => societyAsphalt.dispose(),
-      whiteMarkingMat,
       curbMat,
     };
   }, []);
@@ -1855,13 +1845,9 @@ if (plantUv.x >= 0.0 && plantUv.x <= 1.0 && plantUv.y >= 0.0 && plantUv.y <= 1.0
       plantMaskTex.dispose();
       roadNetwork.asphaltGeo.dispose();
       roadNetwork.societyAsphaltGeo.dispose();
-      roadNetwork.societyDashGeo.dispose();
-      roadNetwork.outerDashGeo.dispose();
-      roadNetwork.outerEdgeLineGeo.dispose();
       roadNetwork.outerCurbGeo.dispose();
       roadMaterials.disposeOuterAsphalt();
       roadMaterials.disposeSocietyAsphalt();
-      roadMaterials.whiteMarkingMat.dispose();
       roadMaterials.curbMat.dispose();
       customFoliageAssets.shadeGeo.dispose();
       customFoliageAssets.acaciaGeo.dispose();
@@ -1907,26 +1893,6 @@ if (plantUv.x >= 0.0 && plantUv.x <= 1.0 && plantUv.y >= 0.0 && plantUv.y <= 1.0
       <mesh
         geometry={roadNetwork.societyAsphaltGeo}
         material={roadMaterials.societyAsphaltMaterial}
-        receiveShadow={!isMobile}
-        raycast={noopRaycast}
-      />
-
-      {/* Crisp White Dashed Center Lane Markings & Edge Lines */}
-      <mesh
-        geometry={roadNetwork.societyDashGeo}
-        material={roadMaterials.whiteMarkingMat}
-        receiveShadow={!isMobile}
-        raycast={noopRaycast}
-      />
-      <mesh
-        geometry={roadNetwork.outerDashGeo}
-        material={roadMaterials.whiteMarkingMat}
-        receiveShadow={!isMobile}
-        raycast={noopRaycast}
-      />
-      <mesh
-        geometry={roadNetwork.outerEdgeLineGeo}
-        material={roadMaterials.whiteMarkingMat}
         receiveShadow={!isMobile}
         raycast={noopRaycast}
       />

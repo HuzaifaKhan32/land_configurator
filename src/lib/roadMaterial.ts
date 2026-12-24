@@ -109,6 +109,152 @@ export function createAsphaltRoadTexture(repeatX = 1, repeatY = 1): THREE.Textur
   return clone;
 }
 
+export type RoadMarkingMode = 'outer' | 'society' | 'cube427';
+
+const ROAD_MARKING_COMMON_GLSL = /* glsl */ `
+float roadAAStrip(float dist, float halfW, float fw) {
+  float w = max(fw * 1.35, 0.02);
+  float lo = max(-halfW, dist - 0.5 * w);
+  float hi = min(halfW, dist + 0.5 * w);
+  return pow(max(0.0, hi - lo) / w, 0.82);
+}
+
+float roadAADash(float along, float dashLen, float gapLen, float fwY) {
+  float period = dashLen + gapLen;
+  float w = max(fwY * 1.35, 0.02);
+  float phase = mod(along, period) - period * 0.5;
+  float halfDash = dashLen * 0.5;
+  float lo = max(-halfDash, phase - 0.5 * w);
+  float hi = min(halfDash, phase + 0.5 * w);
+  float cov = max(0.0, hi - lo) / w;
+  float avgCov = dashLen / period;
+  float fade = smoothstep(period * 0.6, period * 1.15, w);
+  return mix(cov, avgCov, fade);
+}
+`;
+
+/**
+ * Creates a matte asphalt MeshStandardMaterial using the shared compressed road texture,
+ * with coverage-preserving analytic fwidth() road markings baked directly into the shader
+ * to eliminate mobile Z-fighting and sub-pixel line aliasing.
+ */
+export function createMarkedAsphaltRoadMaterial(
+  mode: RoadMarkingMode
+): { material: THREE.MeshStandardMaterial; texture: THREE.Texture; dispose: () => void } {
+  const base = createAsphaltRoadMaterial(1, 1);
+  const { material } = base;
+
+  material.customProgramCacheKey = () => `asphalt-road-markings-${mode}-v1`;
+  material.onBeforeCompile = (shader) => {
+    if (mode === 'outer' || mode === 'society') {
+      shader.vertexShader = shader.vertexShader
+        .replace(
+          '#include <common>',
+          `#include <common>
+attribute vec4 aRoadCoord;
+varying vec4 vRoadCoord;`
+        )
+        .replace(
+          '#include <begin_vertex>',
+          `#include <begin_vertex>
+vRoadCoord = aRoadCoord;`
+        );
+
+      const markingFragment =
+        mode === 'outer'
+          ? /* glsl */ `
+#include <map_fragment>
+if (vRoadCoord.w > 0.5) {
+  float startMask = smoothstep(-0.25, 0.25, vRoadCoord.y);
+  float fwX = max(fwidth(vRoadCoord.x), 1e-4);
+  float fwY = max(fwidth(vRoadCoord.y), 1e-4);
+  float centerMask = roadAAStrip(vRoadCoord.x, 0.16, fwX) * roadAADash(vRoadCoord.y, 3.4, 5.0, fwY);
+  float edgePos = max(1.2, vRoadCoord.z - 0.55);
+  float edgeDist = abs(vRoadCoord.x) - edgePos;
+  float edgeMask = roadAAStrip(edgeDist, 0.14, fwX);
+  float markAlpha = clamp(max(centerMask, edgeMask) * startMask, 0.0, 1.0);
+  diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.891, 0.859, 0.781), markAlpha);
+}`
+          : /* glsl */ `
+#include <map_fragment>
+if (vRoadCoord.w > 0.5) {
+  float segLen = vRoadCoord.z;
+  float inset = min(1.8, segLen * 0.2);
+  float endDist = min(vRoadCoord.y, segLen - vRoadCoord.y);
+  float endMask = smoothstep(inset - 0.15, inset + 0.15, endDist);
+  float fwX = max(fwidth(vRoadCoord.x), 1e-4);
+  float fwY = max(fwidth(vRoadCoord.y), 1e-4);
+  float centerMask = roadAAStrip(vRoadCoord.x, 0.11, fwX) * roadAADash(vRoadCoord.y, 2.2, 2.8, fwY) * endMask;
+  diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.891, 0.859, 0.781), clamp(centerMask, 0.0, 1.0));
+}`;
+
+      shader.fragmentShader = shader.fragmentShader
+        .replace(
+          '#include <common>',
+          `#include <common>
+varying vec4 vRoadCoord;
+${ROAD_MARKING_COMMON_GLSL}`
+        )
+        .replace('#include <map_fragment>', markingFragment);
+    } else {
+      shader.vertexShader = shader.vertexShader
+        .replace(
+          '#include <common>',
+          `#include <common>
+varying vec3 vRoadWorldPos;
+varying float vRoadTopMask;`
+        )
+        .replace(
+          '#include <beginnormal_vertex>',
+          `#include <beginnormal_vertex>
+vRoadTopMask = step(0.7, normalize(mat3(modelMatrix) * objectNormal).y);`
+        )
+        .replace(
+          '#include <worldpos_vertex>',
+          `#include <worldpos_vertex>
+vec4 roadWp = modelMatrix * vec4(transformed, 1.0);
+vRoadWorldPos = roadWp.xyz;`
+        );
+
+      shader.fragmentShader = shader.fragmentShader
+        .replace(
+          '#include <common>',
+          `#include <common>
+varying vec3 vRoadWorldPos;
+varying float vRoadTopMask;
+${ROAD_MARKING_COMMON_GLSL}`
+        )
+        .replace(
+          '#include <map_fragment>',
+          /* glsl */ `
+#include <map_fragment>
+if (vRoadTopMask > 0.5) {
+  vec2 rel = vRoadWorldPos.xz - vec2(-295.92, -9.85);
+  float along = dot(rel, vec2(0.75808, -0.65215));
+  float lat = dot(rel, vec2(0.65215, 0.75808));
+  float inSpan = smoothstep(-0.2, 0.2, along) * (1.0 - smoothstep(304.9, 305.3, along));
+  float fwX = max(fwidth(lat), 1e-4);
+  float fwY = max(fwidth(along), 1e-4);
+  float dashEndKeep = smoothstep(2.6, 3.2, along) * (1.0 - smoothstep(302.8, 303.4, along));
+  float skip1 = smoothstep(15.2, 16.5, length(vRoadWorldPos.xz - vec2(-146.0, -137.0)));
+  float skip2 = smoothstep(15.2, 16.5, length(vRoadWorldPos.xz - vec2(-92.0, -184.0)));
+  float skip3 = smoothstep(15.2, 16.5, length(vRoadWorldPos.xz - vec2(-93.2, -157.5)));
+  float dashKeep = dashEndKeep * skip1 * skip2 * skip3;
+  float edgeKeep = skip3;
+  float centerMask = roadAAStrip(lat, 0.16, fwX) * roadAADash(along, 3.4, 5.0, fwY) * dashKeep;
+  float edgeDist = abs(lat) - (7.25 - 0.55);
+  float edgeMask = roadAAStrip(edgeDist, 0.14, fwX) * edgeKeep;
+  float markAlpha = clamp(max(centerMask, edgeMask) * inSpan, 0.0, 1.0);
+  diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.891, 0.859, 0.781), markAlpha);
+}`
+        );
+    }
+  };
+  material.needsUpdate = true;
+
+  return base;
+}
+
 /**
  * Creates a matte asphalt MeshStandardMaterial using the shared compressed road texture.
  */
