@@ -109,7 +109,7 @@ export function createAsphaltRoadTexture(repeatX = 1, repeatY = 1): THREE.Textur
   return clone;
 }
 
-export type RoadMarkingMode = 'outer' | 'society' | 'cube427';
+export type RoadMarkingMode = 'outer' | 'society' | 'cube427' | 'plan';
 
 const ROAD_MARKING_COMMON_GLSL = /* glsl */ `
 float roadAAStrip(float dist, float halfW, float fw) {
@@ -130,6 +130,16 @@ float roadAADash(float along, float dashLen, float gapLen, float fwY) {
   float avgCov = dashLen / period;
   float fade = smoothstep(period * 0.6, period * 1.15, w);
   return mix(cov, avgCov, fade);
+}
+
+float planDashSeg(vec2 p, vec2 a, vec2 dir, float segLen, float dashLen, float gapLen) {
+  vec2 rel = p - a;
+  float along = dot(rel, dir);
+  float lat = dot(rel, vec2(-dir.y, dir.x));
+  float inSeg = smoothstep(2.5, 3.3, along) * (1.0 - smoothstep(segLen - 3.3, segLen - 2.5, along));
+  float fwX = max(fwidth(lat), 1e-4);
+  float fwY = max(fwidth(along), 1e-4);
+  return roadAAStrip(lat, 0.14, fwX) * roadAADash(along, dashLen, gapLen, fwY) * inSeg;
 }
 `;
 
@@ -216,17 +226,27 @@ vec4 roadWp = modelMatrix * vec4(transformed, 1.0);
 vRoadWorldPos = roadWp.xyz;`
         );
 
-      shader.fragmentShader = shader.fragmentShader
-        .replace(
-          '#include <common>',
-          `#include <common>
-varying vec3 vRoadWorldPos;
-varying float vRoadTopMask;
-${ROAD_MARKING_COMMON_GLSL}`
-        )
-        .replace(
-          '#include <map_fragment>',
-          /* glsl */ `
+      const planOrCubeFragment =
+        mode === 'plan'
+          ? /* glsl */ `
+#include <map_fragment>
+if (vRoadTopMask > 0.5) {
+  vec2 p = vRoadWorldPos.xz;
+  float d1 = planDashSeg(p, vec2(-91.0, -155.5), vec2(0.85458, 0.51932), 76.06, 3.4, 5.1);
+  float d2 = planDashSeg(p, vec2(-12.0, -111.0), vec2(0.99852, -0.05427), 92.14, 3.4, 5.1);
+  float d3 = planDashSeg(p, vec2(43.15, -90.0), vec2(0.0, 1.0), 266.0, 3.4, 5.4);
+  float d4 = planDashSeg(p, vec2(136.2, -78.0), vec2(0.0, 1.0), 243.0, 3.4, 5.4);
+  float m = max(max(d1, d2), max(d3, d4));
+  float lblKeep =
+    smoothstep(15.2, 16.5, length(p - vec2(-62.0, -137.5))) *
+    smoothstep(15.2, 16.5, length(p - vec2(24.0, -111.5))) *
+    smoothstep(15.2, 16.5, length(p - vec2(43.15, -12.0))) *
+    smoothstep(15.2, 16.5, length(p - vec2(43.15, 108.0))) *
+    smoothstep(15.2, 16.5, length(p - vec2(136.2, -15.0))) *
+    smoothstep(15.2, 16.5, length(p - vec2(136.2, 95.0)));
+  diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.891, 0.859, 0.781), clamp(m * lblKeep, 0.0, 1.0));
+}`
+          : /* glsl */ `
 #include <map_fragment>
 if (vRoadTopMask > 0.5) {
   vec2 rel = vRoadWorldPos.xz - vec2(-295.92, -9.85);
@@ -246,8 +266,17 @@ if (vRoadTopMask > 0.5) {
   float edgeMask = roadAAStrip(edgeDist, 0.14, fwX) * edgeKeep;
   float markAlpha = clamp(max(centerMask, edgeMask) * inSpan, 0.0, 1.0);
   diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.891, 0.859, 0.781), markAlpha);
-}`
-        );
+}`;
+
+      shader.fragmentShader = shader.fragmentShader
+        .replace(
+          '#include <common>',
+          `#include <common>
+varying vec3 vRoadWorldPos;
+varying float vRoadTopMask;
+${ROAD_MARKING_COMMON_GLSL}`
+        )
+        .replace('#include <map_fragment>', planOrCubeFragment);
     }
   };
   material.needsUpdate = true;

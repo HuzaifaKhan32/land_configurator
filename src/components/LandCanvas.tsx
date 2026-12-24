@@ -30,7 +30,6 @@ import {
 } from '@/lib/plotDiscovery';
 import {
   applyWorldPlanarXZUVs,
-  createAsphaltRoadMaterial,
   createMarkedAsphaltRoadMaterial,
   getAgricultureFarmTexture,
   getPlotGreeneryTexture,
@@ -604,14 +603,15 @@ function LandSceneContent({
     const originals = new Map<THREE.Mesh, THREE.Material | THREE.Material[]>();
     const nonPlotOriginals = new Map<THREE.Mesh, THREE.Material | THREE.Material[]>();
     const origRaycasts = new Map<THREE.Mesh, THREE.Mesh['raycast']>();
+    const origPosY = new Map<THREE.Mesh, number>();
 
-    const roadAsphalt = createAsphaltRoadMaterial(1, 1);
+    const planRoadAsphalt = createMarkedAsphaltRoadMaterial('plan');
     const cube427Asphalt = createMarkedAsphaltRoadMaterial('cube427');
     const roadCurbMat = new THREE.MeshStandardMaterial({
       color: '#cfc6b6',
       roughness: 0.84,
       metalness: 0.02,
-      flatShading: true,
+      flatShading: false,
     });
     const seedbedGrassMat = new THREE.MeshStandardMaterial({
       color: '#4c7e34',
@@ -630,9 +630,6 @@ function LandSceneContent({
           map,
           metalness: 0.02,
           envMapIntensity: 0.2,
-          polygonOffset: true,
-          polygonOffsetFactor: -1,
-          polygonOffsetUnits: -1,
           ...params,
         });
 
@@ -714,9 +711,16 @@ function LandSceneContent({
       if (ROAD_SURFACE_KEYS.has(logicalKey)) {
         nonPlotOriginals.set(obj, obj.material);
         applyWorldPlanarXZUVs(obj, 12, true);
-        obj.material = logicalKey === 'cube427' ? cube427Asphalt.material : roadAsphalt.material;
+        obj.material = logicalKey === 'cube427' ? cube427Asphalt.material : planRoadAsphalt.material;
         obj.castShadow = false;
         obj.receiveShadow = true;
+        if (logicalKey === 'plane003') {
+          origPosY.set(obj, obj.position.y);
+          obj.position.y += 0.02;
+        } else if (logicalKey === 'plane021') {
+          origPosY.set(obj, obj.position.y);
+          obj.position.y += 0.04;
+        }
       } else if (ROAD_CURB_KEYS.has(logicalKey)) {
         nonPlotOriginals.set(obj, obj.material);
         if (!obj.geometry.getAttribute('normal')) {
@@ -808,16 +812,20 @@ function LandSceneContent({
       for (const [mesh, origRaycast] of origRaycasts.entries()) {
         mesh.raycast = origRaycast;
       }
+      for (const [mesh, y] of origPosY.entries()) {
+        mesh.position.y = y;
+      }
       Object.values(pool.regular).forEach((m) => m.dispose());
       Object.values(pool.agri).forEach((m) => m.dispose());
       plotMatPoolRef.current = null;
-      roadAsphalt.dispose();
+      planRoadAsphalt.dispose();
       cube427Asphalt.dispose();
       roadCurbMat.dispose();
       seedbedGrassMat.dispose();
       originals.clear();
       nonPlotOriginals.clear();
       origRaycasts.clear();
+      origPosY.clear();
     };
   }, [gltf.scene, discovery, invalidate, isMobileViewport]);
 
@@ -1081,7 +1089,7 @@ export const LandCanvas = memo(function LandCanvas(props: LandCanvasProps) {
             toneMapping: THREE.ACESFilmicToneMapping,
             toneMappingExposure: 1.0,
           }}
-          camera={{ fov: 48, near: 5, far: 5000, position: [291, 248, -15] }}
+          camera={{ fov: 48, near: 12, far: 3600, position: [291, 248, -15] }}
           onCreated={({ gl }) => {
             const canvasEl = gl.domElement;
             const handleLost = (e: Event) => {

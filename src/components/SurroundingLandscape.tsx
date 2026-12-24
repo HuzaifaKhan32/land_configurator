@@ -1012,7 +1012,7 @@ export const SurroundingLandscape = memo(function SurroundingLandscape({
       color: '#cfc6b6',
       roughness: 0.86,
       metalness: 0.02,
-      flatShading: true,
+      flatShading: false,
     });
 
     return {

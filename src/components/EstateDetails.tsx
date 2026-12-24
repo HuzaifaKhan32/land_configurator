@@ -198,32 +198,21 @@ export const EstateDetails = memo(function EstateDetails({
 
   const wallRef = useRef<THREE.InstancedMesh>(null);
   const pillarRef = useRef<THREE.InstancedMesh>(null);
-  const dashRef = useRef<THREE.InstancedMesh>(null);
   const seedbedRef = useRef<THREE.InstancedMesh>(null);
 
   const assets = useMemo(() => {
     // Crisp white shared plot boundary walls & corner pillars popping cleanly against plots
-    const wallGeo = new THREE.BoxGeometry(1, 0.92, 0.44);
-    const pillarGeo = new THREE.BoxGeometry(0.58, 1.08, 0.58);
+    const wallGeo = new THREE.BoxGeometry(1, 0.96, 0.56);
+    const pillarGeo = new THREE.BoxGeometry(0.68, 1.18, 0.68);
     const wallMat = new THREE.MeshStandardMaterial({
-      color: '#f5f2eb',
+      color: '#efeae0',
       roughness: 0.88,
       metalness: 0.01,
-      polygonOffset: true,
-      polygonOffsetFactor: -1,
-      polygonOffsetUnits: -1,
     });
     const pillarMat = new THREE.MeshStandardMaterial({
-      color: '#e6e1d6',
+      color: '#e3ddd0',
       roughness: 0.86,
       metalness: 0.01,
-    });
-
-    const dashGeo = new THREE.BoxGeometry(3.4, 0.025, 0.24);
-    const dashMat = new THREE.MeshStandardMaterial({
-      color: '#f2eee4',
-      roughness: 0.72,
-      metalness: 0.02,
     });
 
     const pinDiscGeo = new THREE.CylinderGeometry(1.15, 1.15, 0.18, 16);
@@ -260,15 +249,12 @@ export const EstateDetails = memo(function EstateDetails({
       metalness: 0.15,
     });
 
-    const seedbedGeo = new THREE.BoxGeometry(1, 0.36, 1);
+    const seedbedGeo = new THREE.BoxGeometry(1, 0.28, 1);
     const seedbedMat = new THREE.MeshStandardMaterial({
       color: '#3f5e2c',
       roughness: 0.92,
       metalness: 0.0,
       envMapIntensity: 0.16,
-      polygonOffset: true,
-      polygonOffsetFactor: -1,
-      polygonOffsetUnits: -1,
     });
 
     return {
@@ -276,8 +262,6 @@ export const EstateDetails = memo(function EstateDetails({
       pillarGeo,
       wallMat,
       pillarMat,
-      dashGeo,
-      dashMat,
       pinDiscGeo,
       pinFinialGeo,
       pinStemGeo,
@@ -315,13 +299,40 @@ export const EstateDetails = memo(function EstateDetails({
         if (dx * dx + dz * dz < 1.96) return;
       }
       emittedPillars.push([x, z]);
-      dummy.position.set(x, baseY + 0.54, z);
+      dummy.position.set(x, baseY + 0.53, z);
       dummy.rotation.set(0, yaw, 0);
       dummy.scale.set(1, 1, 1);
       dummy.updateMatrix();
       pillars.push(dummy.matrix.clone());
     };
 
+    const hasNearbyPillar = (x: number, z: number) => {
+      for (const [px, pz] of emittedPillars) {
+        const dx = px - x;
+        const dz = pz - z;
+        if (dx * dx + dz * dz < 2.25) return true;
+      }
+      return false;
+    };
+
+    // Pass 1: collect all unique corner pillars so Pass 2 wall trims see every pillar
+    for (const plot of plots) {
+      const footprint = plot.bounds.footprint;
+      if (!footprint || footprint.length < 3) continue;
+      const baseY = plot.bounds.max[1];
+      const count = footprint.length;
+
+      for (let i = 0; i < count; i++) {
+        const [x0, z0] = footprint[i];
+        const [x1, z1] = footprint[(i + 1) % count];
+        const dx = x1 - x0;
+        const dz = z1 - z0;
+        if (Math.hypot(dx, dz) < 0.5) continue;
+        addPillarIfUnique(x0, z0, baseY, -Math.atan2(dz, dx));
+      }
+    }
+
+    // Pass 2: emit deduplicated walls inset cleanly inside pillars (zero corner overlap)
     for (const plot of plots) {
       const footprint = plot.bounds.footprint;
       if (!footprint || footprint.length < 3) continue;
@@ -342,8 +353,6 @@ export const EstateDetails = memo(function EstateDetails({
         const nx = -tz;
         const nz = tx;
         const yaw = -Math.atan2(dz, dx);
-
-        addPillarIfUnique(x0, z0, baseY, yaw);
 
         let remaining: Array<[number, number]> = [[0, edgeLen]];
         for (const s of emittedSegs) {
@@ -380,9 +389,19 @@ export const EstateDetails = memo(function EstateDetails({
           const bz = z0 + tz * u1;
           emittedSegs.push({ ax, az, bx, bz, tx, tz, len: segLen });
 
-          dummy.position.set((ax + bx) * 0.5, baseY + 0.46, (az + bz) * 0.5);
+          const startInset = hasNearbyPillar(ax, az) ? 0.30 : 0.28;
+          const endInset = hasNearbyPillar(bx, bz) ? 0.30 : 0.28;
+          const trimmedLen = segLen - startInset - endInset;
+          if (trimmedLen < 0.35) continue;
+
+          const sx = ax + tx * startInset;
+          const sz = az + tz * startInset;
+          const ex = bx - tx * endInset;
+          const ez = bz - tz * endInset;
+
+          dummy.position.set((sx + ex) * 0.5, baseY + 0.42, (sz + ez) * 0.5);
           dummy.rotation.set(0, yaw, 0);
-          dummy.scale.set(segLen + 0.08, 1, 1);
+          dummy.scale.set(trimmedLen, 1, 1);
           dummy.updateMatrix();
           walls.push(dummy.matrix.clone());
         }
@@ -403,19 +422,19 @@ export const EstateDetails = memo(function EstateDetails({
       trimEnd: number;
     }> = [
         // East boundary wall (1.0m wall-to-road gap)
-        { a: [141.2, -90.0], b: [141.2, 174.0], inN: [-1, 0], width: 1.05, trimStart: 0.6, trimEnd: 0.6 },
+        { a: [141.2, -90.0], b: [141.2, 174.0], inN: [-1, 0], width: 1.05, trimStart: 1.6, trimEnd: 1.6 },
         // Continuous NE boundary wall along Agri 1 & NE corner road (1.5m gap)
-        { a: [-58.1, -203.5], b: [141.2, -90.0], inN: [-0.495, 0.869], width: 1.5, trimStart: 0.8, trimEnd: 0.8 },
+        { a: [-58.1, -203.5], b: [141.2, -90.0], inN: [-0.495, 0.869], width: 1.5, trimStart: 1.6, trimEnd: 1.6 },
         // South-East boundary wall (1.5m gap)
-        { a: [141.2, 174.0], b: [1.0, 204.2], inN: [-0.211, -0.978], width: 1.5, trimStart: 0.8, trimEnd: 0.8 },
+        { a: [141.2, 174.0], b: [1.0, 204.2], inN: [-0.211, -0.978], width: 1.5, trimStart: 1.6, trimEnd: 1.6 },
         // South-West boundary wall (1.5m gap)
-        { a: [1.0, 204.2], b: [-94.2, 241.7], inN: [-0.366, -0.931], width: 1.5, trimStart: 0.8, trimEnd: 0.8 },
+        { a: [1.0, 204.2], b: [-94.2, 241.7], inN: [-0.366, -0.931], width: 1.5, trimStart: 1.6, trimEnd: 1.6 },
         // SW wing outer boundary wall (1.4-1.8m gap)
-        { a: [-94.2, 241.7], b: [-142.3, 118.6], inN: [0.931, -0.366], width: 1.45, trimStart: 0.8, trimEnd: 0.8 },
+        { a: [-94.2, 241.7], b: [-142.3, 118.6], inN: [0.931, -0.366], width: 1.45, trimStart: 1.6, trimEnd: 1.6 },
         // SW notch boundary wall (1.7-2.1m gap)
-        { a: [-142.3, 118.6], b: [-70.2, 131.3], inN: [0.174, 0.985], width: 1.65, trimStart: 0.8, trimEnd: 0.8 },
+        { a: [-142.3, 118.6], b: [-70.2, 131.3], inN: [0.174, 0.985], width: 1.65, trimStart: 1.6, trimEnd: 1.6 },
         // West main boundary wall up to Admin Office (1.6m gap; extra north trim for Admin Office clearance)
-        { a: [-70.2, 131.3], b: [-33.8, -94.6], inN: [0.987, 0.159], width: 1.55, trimStart: 0.8, trimEnd: 3.5 },
+        { a: [-70.2, 131.3], b: [-33.8, -94.6], inN: [0.987, 0.159], width: 1.55, trimStart: 1.6, trimEnd: 3.5 },
       ];
 
     const seedbeds: THREE.Matrix4[] = [];
@@ -437,7 +456,7 @@ export const EstateDetails = memo(function EstateDetails({
 
       const midX = sx0 + tx * (trimmedLen * 0.5);
       const midZ = sz0 + tz * (trimmedLen * 0.5);
-      dummy.position.set(midX, 0.16, midZ);
+      dummy.position.set(midX, 0.14, midZ);
       dummy.rotation.set(0, yaw, 0);
       dummy.scale.set(trimmedLen, 1, strip.width);
       dummy.updateMatrix();
@@ -445,53 +464,6 @@ export const EstateDetails = memo(function EstateDetails({
     });
 
     return { seedbeds };
-  }, []);
-
-  // Crisp yellow dashed road centerlines (skipping road text label zones)
-  const dashTransforms = useMemo(() => {
-    const dashes: THREE.Matrix4[] = [];
-    const dummy = new THREE.Object3D();
-
-    const addSegment = (
-      x0: number,
-      z0: number,
-      x1: number,
-      z1: number,
-      y: number,
-      spacing = 8.5
-    ) => {
-      const dx = x1 - x0;
-      const dz = z1 - z0;
-      const len = Math.hypot(dx, dz);
-      if (len < 6) return;
-      const yaw = -Math.atan2(dz, dx);
-      const steps = Math.floor(len / spacing);
-
-      for (let i = 1; i < steps; i++) {
-        const t = i / steps;
-        const px = x0 + dx * t;
-        const pz = z0 + dz * t;
-        const nearLabel = ROAD_LABELS.some(
-          (lbl) => Math.hypot(px - lbl.position[0], pz - lbl.position[2]) < 16
-        );
-        if (nearLabel) continue;
-
-        dummy.position.set(px, y, pz);
-        dummy.rotation.set(0, yaw, 0);
-        dummy.scale.set(1, 1, 1);
-        dummy.updateMatrix();
-        dashes.push(dummy.matrix.clone());
-      }
-    };
-
-    // 60'-0" entrance diagonal & north boulevard
-    addSegment(-91, -155.5, -26, -116, 0.275, 8.5);
-    addSegment(-12, -111, 80, -116, 0.275, 8.5);
-    // 30'-0" central spine & east outer road
-    addSegment(43.15, -90, 43.15, 176, 0.275, 8.8);
-    addSegment(136.2, -78, 136.2, 165, 0.275, 8.8);
-
-    return dashes;
   }, []);
 
   useEffect(() => {
@@ -506,14 +478,6 @@ export const EstateDetails = memo(function EstateDetails({
       pillarRef.current.computeBoundingSphere();
     }
   }, [wallTransforms]);
-
-  useEffect(() => {
-    if (dashRef.current) {
-      dashTransforms.forEach((m, i) => dashRef.current!.setMatrixAt(i, m));
-      dashRef.current.instanceMatrix.needsUpdate = true;
-      dashRef.current.computeBoundingSphere();
-    }
-  }, [dashTransforms]);
 
   useEffect(() => {
     if (seedbedRef.current) {
@@ -537,8 +501,6 @@ export const EstateDetails = memo(function EstateDetails({
       assets.pillarGeo.dispose();
       assets.wallMat.dispose();
       assets.pillarMat.dispose();
-      assets.dashGeo.dispose();
-      assets.dashMat.dispose();
       assets.pinDiscGeo.dispose();
       assets.pinFinialGeo.dispose();
       assets.pinStemGeo.dispose();
@@ -627,16 +589,6 @@ export const EstateDetails = memo(function EstateDetails({
 
   return (
     <group name="EstateDetails">
-      {/* Yellow Dashed Road Markings */}
-      {dashTransforms.length > 0 && (
-        <instancedMesh
-          ref={dashRef}
-          args={[assets.dashGeo, assets.dashMat, dashTransforms.length]}
-          receiveShadow
-          raycast={noopRaycast}
-        />
-      )}
-
       {/* Solid Low-Poly Plot Boundary Walls & Corner Pillars (anti-shimmer on mobile) */}
       {wallTransforms.walls.length > 0 && (
         <instancedMesh

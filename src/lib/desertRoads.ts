@@ -684,7 +684,7 @@ function buildOuterCurbGeometry(
 ): THREE.BufferGeometry {
   const positions: number[] = [];
   const normals: number[] = [];
-  const curbW = 0.36;
+  const curbW = 0.44;
 
   const pushQuad = (
     ax: number, ay: number, az: number,
