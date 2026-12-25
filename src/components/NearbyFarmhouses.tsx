@@ -458,7 +458,11 @@ function buildMergedFarmhouses() {
  * Al Jannat Village, Olive Farmhouse, perimeter boundary wall, entrance gate, and
  * 13 tiny farmhouses) merged into minimal draw calls for smooth mobile performance.
  */
-export const NearbyFarmhouses = memo(function NearbyFarmhouses() {
+export const NearbyFarmhouses = memo(function NearbyFarmhouses({
+  isMobile = false,
+}: {
+  isMobile?: boolean;
+}) {
   const assets = useMemo(() => buildMergedFarmhouses(), []);
 
   useEffect(() => {
@@ -472,21 +476,21 @@ export const NearbyFarmhouses = memo(function NearbyFarmhouses() {
 
   return (
     <group name="NearbyFarmhouses">
-      {g.lawn && <mesh geometry={g.lawn} material={m.lawn} receiveShadow raycast={noopRaycast} />}
-      {g.lawnLight && <mesh geometry={g.lawnLight} material={m.lawnLight} receiveShadow raycast={noopRaycast} />}
-      {g.stone && <mesh geometry={g.stone} material={m.stone} receiveShadow raycast={noopRaycast} />}
-      {g.poolDeck && <mesh geometry={g.poolDeck} material={m.poolDeck} receiveShadow raycast={noopRaycast} />}
-      {g.water && <mesh geometry={g.water} material={m.water} receiveShadow raycast={noopRaycast} />}
-      {g.stucco && <mesh geometry={g.stucco} material={m.stucco} castShadow receiveShadow raycast={noopRaycast} />}
-      {g.terracotta && <mesh geometry={g.terracotta} material={m.terracotta} castShadow receiveShadow raycast={noopRaycast} />}
+      {g.lawn && <mesh geometry={g.lawn} material={m.lawn} receiveShadow={!isMobile} raycast={noopRaycast} />}
+      {g.lawnLight && <mesh geometry={g.lawnLight} material={m.lawnLight} receiveShadow={!isMobile} raycast={noopRaycast} />}
+      {g.stone && <mesh geometry={g.stone} material={m.stone} receiveShadow={!isMobile} raycast={noopRaycast} />}
+      {g.poolDeck && <mesh geometry={g.poolDeck} material={m.poolDeck} receiveShadow={!isMobile} raycast={noopRaycast} />}
+      {g.water && <mesh geometry={g.water} material={m.water} receiveShadow={!isMobile} raycast={noopRaycast} />}
+      {g.stucco && <mesh geometry={g.stucco} material={m.stucco} castShadow={!isMobile} receiveShadow={!isMobile} raycast={noopRaycast} />}
+      {g.terracotta && <mesh geometry={g.terracotta} material={m.terracotta} castShadow={!isMobile} receiveShadow={!isMobile} raycast={noopRaycast} />}
       {g.glass && <mesh geometry={g.glass} material={m.glass} raycast={noopRaycast} />}
-      {g.timber && <mesh geometry={g.timber} material={m.timber} castShadow raycast={noopRaycast} />}
-      {g.fabric && <mesh geometry={g.fabric} material={m.fabric} castShadow receiveShadow raycast={noopRaycast} />}
+      {g.timber && <mesh geometry={g.timber} material={m.timber} castShadow={!isMobile} raycast={noopRaycast} />}
+      {g.fabric && <mesh geometry={g.fabric} material={m.fabric} castShadow={!isMobile} receiveShadow={!isMobile} raycast={noopRaycast} />}
       {g.lounger && <mesh geometry={g.lounger} material={m.lounger} raycast={noopRaycast} />}
-      {g.palmTrunk && <mesh geometry={g.palmTrunk} material={m.palmTrunk} castShadow receiveShadow raycast={noopRaycast} />}
-      {g.palmCrown && <mesh geometry={g.palmCrown} material={m.palmCrown} castShadow receiveShadow raycast={noopRaycast} />}
-      {g.oliveTrunk && <mesh geometry={g.oliveTrunk} material={m.oliveTrunk} castShadow receiveShadow raycast={noopRaycast} />}
-      {g.oliveCrown && <mesh geometry={g.oliveCrown} material={m.oliveCrown} castShadow receiveShadow raycast={noopRaycast} />}
+      {g.palmTrunk && <mesh geometry={g.palmTrunk} material={m.palmTrunk} castShadow={!isMobile} receiveShadow={!isMobile} raycast={noopRaycast} />}
+      {g.palmCrown && <mesh geometry={g.palmCrown} material={m.palmCrown} castShadow={!isMobile} receiveShadow={!isMobile} raycast={noopRaycast} />}
+      {g.oliveTrunk && <mesh geometry={g.oliveTrunk} material={m.oliveTrunk} castShadow={!isMobile} receiveShadow={!isMobile} raycast={noopRaycast} />}
+      {g.oliveCrown && <mesh geometry={g.oliveCrown} material={m.oliveCrown} castShadow={!isMobile} receiveShadow={!isMobile} raycast={noopRaycast} />}
     </group>
   );
 });

@@ -5,7 +5,7 @@ export interface LabelQuadSpec {
   position: [number, number, number];
   yaw: number;
   fontSize: number;
-  style: 'plot' | 'road';
+  style: 'plot' | 'plot-blitz' | 'road';
   alpha?: number;
 }
 
@@ -147,7 +147,7 @@ export function buildLabelAtlas(
   maxAnisotropy = 4
 ): LabelAtlasResult {
   const slotMap = new Map<string, number>();
-  const uniqueEntries: Array<{ style: 'plot' | 'road'; text: string; slot: number }> = [];
+  const uniqueEntries: Array<{ style: 'plot' | 'plot-blitz' | 'road'; text: string; slot: number }> = [];
 
   for (const spec of [...plotLabels, ...roadLabels]) {
     const key = `${spec.style}:${spec.text}`;
@@ -180,6 +180,56 @@ export function buildLabelAtlas(
     if (measured > MAX_TEXT_W) {
       const scaledPx = Math.max(16, Math.floor((BASE_FONT_PX * MAX_TEXT_W) / measured));
       ctx.font = `700 ${scaledPx}px system-ui, -apple-system, "Segoe UI", Roboto, sans-serif`;
+    }
+
+    if (entry.style === 'plot-blitz') {
+      const cyBlitz = row * CELL_H + CELL_H * 0.5 - 1.5;
+      ctx.save();
+      ctx.beginPath();
+      ctx.rect(col * CELL_W, row * CELL_H, CELL_W, CELL_H);
+      ctx.clip();
+
+      const scaledPx =
+        measured > MAX_TEXT_W
+          ? Math.max(16, Math.floor((BASE_FONT_PX * MAX_TEXT_W) / measured))
+          : BASE_FONT_PX;
+      ctx.font = `800 ${scaledPx}px system-ui, -apple-system, "Segoe UI", Roboto, sans-serif`;
+
+      // Soft 3D ambient shadow backdrop
+      ctx.shadowColor = 'rgba(0, 0, 0, 0.78)';
+      ctx.shadowBlur = 7;
+      ctx.shadowOffsetX = 3;
+      ctx.shadowOffsetY = 5;
+      ctx.strokeStyle = '#050505';
+      ctx.lineWidth = 9;
+      ctx.strokeText(entry.text, cx + 3.5, cyBlitz + 4.5);
+
+      ctx.shadowColor = 'transparent';
+      ctx.shadowBlur = 0;
+      ctx.shadowOffsetX = 0;
+      ctx.shadowOffsetY = 0;
+
+      // Stepped 3D extrusion wall
+      const extrudeColors = ['#0b0a09', '#171514', '#262321', '#171514'];
+      for (let step = 4; step >= 1; step--) {
+        ctx.strokeStyle = extrudeColors[step - 1];
+        ctx.lineWidth = 8.5;
+        ctx.strokeText(entry.text, cx + step * 0.8, cyBlitz + step * 1.0);
+      }
+
+      // Crisp black border & bright white sheen fill
+      ctx.strokeStyle = '#050505';
+      ctx.lineWidth = 8.0;
+      ctx.strokeText(entry.text, cx, cyBlitz);
+
+      const faceGrad = ctx.createLinearGradient(cx, cyBlitz - 18, cx, cyBlitz + 18);
+      faceGrad.addColorStop(0, '#ffffff');
+      faceGrad.addColorStop(1, '#eef2f6');
+      ctx.fillStyle = faceGrad;
+      ctx.fillText(entry.text, cx, cyBlitz);
+
+      ctx.restore();
+      continue;
     }
 
     if (entry.style === 'plot') {

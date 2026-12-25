@@ -11,6 +11,7 @@ interface EstateDetailsProps {
   statusFilter: StatusFilter;
   selectedPlotName: string | null;
   hoveredPlotName: string | null;
+  isMobile?: boolean;
 }
 
 const noopRaycast = () => null;
@@ -48,8 +49,8 @@ const ROAD_LABELS: RoadLabelSpec[] = [
   {
     id: 'road-60-north',
     text: '60\'-0" WIDE ROAD',
-    position: [24, 0.3, -111.5],
-    dir: [-88, 8.6],
+    position: [24, 0.3, -108.2],
+    dir: [-0.9953, 0.0970],
     fontSize: 2.9,
   },
   {
@@ -192,13 +193,16 @@ export const EstateDetails = memo(function EstateDetails({
   statusFilter,
   selectedPlotName,
   hoveredPlotName,
+  isMobile: isMobileProp,
 }: EstateDetailsProps) {
-  const { gl, size, invalidate } = useThree();
-  const isMobile = size.width < 640;
+  const { gl, invalidate } = useThree();
+  const isMobile =
+    isMobileProp ??
+    (typeof window !== 'undefined' &&
+      Math.min(window.innerWidth, window.innerHeight) < 640);
 
   const wallRef = useRef<THREE.InstancedMesh>(null);
   const pillarRef = useRef<THREE.InstancedMesh>(null);
-  const seedbedRef = useRef<THREE.InstancedMesh>(null);
 
   const assets = useMemo(() => {
     // Crisp white shared plot boundary walls & corner pillars popping cleanly against plots
@@ -249,7 +253,6 @@ export const EstateDetails = memo(function EstateDetails({
       metalness: 0.15,
     });
 
-    const seedbedGeo = new THREE.BoxGeometry(1, 0.30, 1);
     const seedbedMat = new THREE.MeshStandardMaterial({
       color: '#3f5e2c',
       roughness: 0.92,
@@ -271,7 +274,6 @@ export const EstateDetails = memo(function EstateDetails({
       pinAdminMat,
       pinVillageMat,
       pinOliveMat,
-      seedbedGeo,
       seedbedMat,
     };
   }, []);
@@ -296,7 +298,7 @@ export const EstateDetails = memo(function EstateDetails({
       for (const [px, pz] of emittedPillars) {
         const dx = px - x;
         const dz = pz - z;
-        if (dx * dx + dz * dz < 1.96) return;
+        if (dx * dx + dz * dz < 0.3025) return;
       }
       emittedPillars.push([x, z]);
       dummy.position.set(x, baseY + 0.53, z);
@@ -310,7 +312,7 @@ export const EstateDetails = memo(function EstateDetails({
       for (const [px, pz] of emittedPillars) {
         const dx = px - x;
         const dz = pz - z;
-        if (dx * dx + dz * dz < 2.25) return true;
+        if (dx * dx + dz * dz < 0.5625) return true;
       }
       return false;
     };
@@ -360,12 +362,12 @@ export const EstateDetails = memo(function EstateDetails({
           const smx = (s.ax + s.bx) * 0.5;
           const smz = (s.az + s.bz) * 0.5;
           const perp = Math.abs((smx - x0) * nx + (smz - z0) * nz);
-          if (perp >= 1.6) continue;
+          if (perp >= 0.65) continue;
 
           const p0 = (s.ax - x0) * tx + (s.az - z0) * tz;
           const p1 = (s.bx - x0) * tx + (s.bz - z0) * tz;
-          const c0 = Math.min(p0, p1) - 0.35;
-          const c1 = Math.max(p0, p1) + 0.35;
+          const c0 = Math.min(p0, p1);
+          const c1 = Math.max(p0, p1);
 
           const next: Array<[number, number]> = [];
           for (const [r0, r1] of remaining) {
@@ -382,17 +384,17 @@ export const EstateDetails = memo(function EstateDetails({
 
         for (const [u0, u1] of remaining) {
           const segLen = u1 - u0;
-          if (segLen < 1.0) continue;
+          if (segLen < 0.2) continue;
           const ax = x0 + tx * u0;
           const az = z0 + tz * u0;
           const bx = x0 + tx * u1;
           const bz = z0 + tz * u1;
           emittedSegs.push({ ax, az, bx, bz, tx, tz, len: segLen });
 
-          const startInset = hasNearbyPillar(ax, az) ? 0.30 : 0.28;
-          const endInset = hasNearbyPillar(bx, bz) ? 0.30 : 0.28;
+          const startInset = hasNearbyPillar(ax, az) ? 0.14 : 0.0;
+          const endInset = hasNearbyPillar(bx, bz) ? 0.14 : 0.0;
           const trimmedLen = segLen - startInset - endInset;
-          if (trimmedLen < 0.35) continue;
+          if (trimmedLen < 0.1) continue;
 
           const sx = ax + tx * startInset;
           const sz = az + tz * startInset;
@@ -411,60 +413,168 @@ export const EstateDetails = memo(function EstateDetails({
     return { walls, pillars };
   }, [plots]);
 
-  // Green perimeter seedbeds filling the empty wall-to-road strips
-  const perimeterLandscaping = useMemo(() => {
-    const BOUNDARY_STRIPS: Array<{
-      a: [number, number];
-      b: [number, number];
-      inN: [number, number];
-      width: number;
-      trimStart: number;
-      trimEnd: number;
-    }> = [
-        // East boundary wall (1.0m wall-to-road gap)
-        { a: [141.2, -90.0], b: [141.2, 174.0], inN: [-1, 0], width: 1.05, trimStart: 1.6, trimEnd: 1.6 },
-        // Continuous NE boundary wall along Agri 1 & NE corner road (1.5m gap)
-        { a: [-58.1, -203.5], b: [141.2, -90.0], inN: [-0.495, 0.869], width: 1.5, trimStart: 1.6, trimEnd: 1.6 },
-        // South-East boundary wall (1.5m gap)
-        { a: [141.2, 174.0], b: [1.0, 204.2], inN: [-0.211, -0.978], width: 1.5, trimStart: 1.6, trimEnd: 1.6 },
-        // South-West boundary wall (1.5m gap)
-        { a: [1.0, 204.2], b: [-94.2, 241.7], inN: [-0.366, -0.931], width: 1.5, trimStart: 1.6, trimEnd: 1.6 },
-        // SW wing outer boundary wall (1.4-1.8m gap)
-        { a: [-94.2, 241.7], b: [-142.3, 118.6], inN: [0.931, -0.366], width: 1.45, trimStart: 1.6, trimEnd: 1.6 },
-        // SW notch boundary wall (1.7-2.1m gap)
-        { a: [-142.3, 118.6], b: [-70.2, 131.3], inN: [0.174, 0.985], width: 1.65, trimStart: 1.6, trimEnd: 1.6 },
-        // West main boundary wall up to Admin Office (1.6m gap; extra north trim for Admin Office clearance)
-        { a: [-70.2, 131.3], b: [-33.8, -94.6], inN: [0.987, 0.159], width: 1.55, trimStart: 1.6, trimEnd: 3.5 },
-      ];
+  // Single continuous mitered green perimeter seedbed ribbon closing all 6 wall corners
+  const perimeterSeedbedGeo = useMemo(() => {
+    const wallPts: Array<[number, number]> = [
+      [-58.1, -203.5],
+      [141.2, -90.0],
+      [141.2, 174.0],
+      [1.0, 204.2],
+      [-94.2, 241.7],
+      [-142.3, 118.6],
+      [-70.2, 131.3],
+      [-33.8, -94.6],
+    ];
+    const widths = [1.42, 0.98, 1.42, 1.42, 1.38, 1.56, 1.48];
+    const inNorms: Array<[number, number]> = [
+      [-0.495, 0.869],
+      [-1, 0],
+      [-0.211, -0.978],
+      [-0.366, -0.931],
+      [0.931, -0.366],
+      [0.174, 0.985],
+      [0.987, 0.159],
+    ];
 
-    const seedbeds: THREE.Matrix4[] = [];
-    const dummy = new THREE.Object3D();
+    const outerPts: Array<[number, number]> = wallPts.map(([x, z]) => [x, z]);
+    // Trim 0.3m at start (P0) and 3.5m at Admin Office end (P7)
+    {
+      const dx = wallPts[1][0] - wallPts[0][0];
+      const dz = wallPts[1][1] - wallPts[0][1];
+      const len = Math.hypot(dx, dz) || 1;
+      outerPts[0] = [wallPts[0][0] + (dx / len) * 0.3, wallPts[0][1] + (dz / len) * 0.3];
+    }
+    {
+      const last = wallPts.length - 1;
+      const dx = wallPts[last][0] - wallPts[last - 1][0];
+      const dz = wallPts[last][1] - wallPts[last - 1][1];
+      const len = Math.hypot(dx, dz) || 1;
+      outerPts[last] = [wallPts[last][0] - (dx / len) * 3.5, wallPts[last][1] - (dz / len) * 3.5];
+    }
 
-    BOUNDARY_STRIPS.forEach((strip) => {
-      const dx = strip.b[0] - strip.a[0];
-      const dz = strip.b[1] - strip.a[1];
-      const len = Math.hypot(dx, dz);
-      if (len <= strip.trimStart + strip.trimEnd + 1) return;
+    const innerPts: Array<[number, number]> = [];
+    innerPts.push([
+      outerPts[0][0] + inNorms[0][0] * widths[0],
+      outerPts[0][1] + inNorms[0][1] * widths[0],
+    ]);
 
-      const tx = dx / len;
-      const tz = dz / len;
-      const yaw = -Math.atan2(dz, dx);
-      const effectiveW = Math.max(0.7, strip.width - 0.08);
-      const halfW = effectiveW * 0.5;
-      const sx0 = strip.a[0] + tx * strip.trimStart + strip.inN[0] * halfW;
-      const sz0 = strip.a[1] + tz * strip.trimStart + strip.inN[1] * halfW;
-      const trimmedLen = len - strip.trimStart - strip.trimEnd;
+    for (let i = 1; i < wallPts.length - 1; i++) {
+      const a0 = wallPts[i - 1];
+      const b0 = wallPts[i];
+      const n0 = inNorms[i - 1];
+      const w0 = widths[i - 1];
+      const a1 = wallPts[i];
+      const b1 = wallPts[i + 1];
+      const n1 = inNorms[i];
+      const w1 = widths[i];
 
-      const midX = sx0 + tx * (trimmedLen * 0.5);
-      const midZ = sz0 + tz * (trimmedLen * 0.5);
-      dummy.position.set(midX, 0.17, midZ);
-      dummy.rotation.set(0, yaw, 0);
-      dummy.scale.set(trimmedLen, 1, effectiveW);
-      dummy.updateMatrix();
-      seedbeds.push(dummy.matrix.clone());
-    });
+      const p0x = a0[0] + n0[0] * w0;
+      const p0z = a0[1] + n0[1] * w0;
+      const d0x = b0[0] - a0[0];
+      const d0z = b0[1] - a0[1];
+      const p1x = a1[0] + n1[0] * w1;
+      const p1z = a1[1] + n1[1] * w1;
+      const d1x = b1[0] - a1[0];
+      const d1z = b1[1] - a1[1];
+      const det = d0x * -d1z - d0z * -d1x;
 
-    return { seedbeds };
+      if (Math.abs(det) < 1e-4) {
+        innerPts.push([wallPts[i][0] + n1[0] * w1, wallPts[i][1] + n1[1] * w1]);
+      } else {
+        const t = ((p1x - p0x) * -d1z - (p1z - p0z) * -d1x) / det;
+        innerPts.push([p0x + t * d0x, p0z + t * d0z]);
+      }
+    }
+
+    const lastIdx = wallPts.length - 1;
+    innerPts.push([
+      outerPts[lastIdx][0] + inNorms[lastIdx - 1][0] * widths[lastIdx - 1],
+      outerPts[lastIdx][1] + inNorms[lastIdx - 1][1] * widths[lastIdx - 1],
+    ]);
+
+    const topY = 0.32;
+    const botY = 0.02;
+    const positions: number[] = [];
+    const normals: number[] = [];
+
+    const pushTri = (
+      ax: number, ay: number, az: number,
+      bx: number, by: number, bz: number,
+      cx: number, cy: number, cz: number,
+      nx: number, ny: number, nz: number
+    ) => {
+      positions.push(ax, ay, az, bx, by, bz, cx, cy, cz);
+      normals.push(nx, ny, nz, nx, ny, nz, nx, ny, nz);
+    };
+
+    const pushTopQuad = (
+      a: [number, number],
+      b: [number, number],
+      c: [number, number],
+      d: [number, number]
+    ) => {
+      // Ensure +Y winding: ((b-a) x (c-a)).y = (b.z-a.z)*(c.x-a.x) - (b.x-a.x)*(c.z-a.z)
+      const crossY = (b[1] - a[1]) * (c[0] - a[0]) - (b[0] - a[0]) * (c[1] - a[1]);
+      if (crossY >= 0) {
+        pushTri(a[0], topY, a[1], b[0], topY, b[1], c[0], topY, c[1], 0, 1, 0);
+        pushTri(a[0], topY, a[1], c[0], topY, c[1], d[0], topY, d[1], 0, 1, 0);
+      } else {
+        pushTri(a[0], topY, a[1], c[0], topY, c[1], b[0], topY, b[1], 0, 1, 0);
+        pushTri(a[0], topY, a[1], d[0], topY, d[1], c[0], topY, c[1], 0, 1, 0);
+      }
+    };
+
+    const pushVerticalFace = (
+      a: [number, number],
+      b: [number, number],
+      wantNx: number,
+      wantNz: number
+    ) => {
+      const dx = b[0] - a[0];
+      const dz = b[1] - a[1];
+      const len = Math.hypot(dx, dz) || 1;
+      // Normal of (b - a, 0) x (0, botY - topY, 0): (dz * -h, 0, -dx * -h) = (-dz, 0, dx)
+      const fNx = -dz / len;
+      const fNz = dx / len;
+      if (fNx * wantNx + fNz * wantNz >= 0) {
+        pushTri(a[0], topY, a[1], b[0], topY, b[1], b[0], botY, b[1], wantNx, 0, wantNz);
+        pushTri(a[0], topY, a[1], b[0], botY, b[1], a[0], botY, a[1], wantNx, 0, wantNz);
+      } else {
+        pushTri(a[0], topY, a[1], b[0], botY, b[1], b[0], topY, b[1], wantNx, 0, wantNz);
+        pushTri(a[0], topY, a[1], a[0], botY, a[1], b[0], botY, b[1], wantNx, 0, wantNz);
+      }
+    };
+
+    for (let i = 0; i < widths.length; i++) {
+      const o0 = outerPts[i];
+      const o1 = outerPts[i + 1];
+      const i0 = innerPts[i];
+      const i1 = innerPts[i + 1];
+      const [inX, inZ] = inNorms[i];
+      pushTopQuad(o0, o1, i1, i0);
+      pushVerticalFace(o0, o1, -inX, -inZ);
+      pushVerticalFace(i0, i1, inX, inZ);
+    }
+
+    // Start & end caps
+    {
+      const dx = outerPts[1][0] - outerPts[0][0];
+      const dz = outerPts[1][1] - outerPts[0][1];
+      const len = Math.hypot(dx, dz) || 1;
+      pushVerticalFace(outerPts[0], innerPts[0], -dx / len, -dz / len);
+    }
+    {
+      const last = wallPts.length - 1;
+      const dx = outerPts[last][0] - outerPts[last - 1][0];
+      const dz = outerPts[last][1] - outerPts[last - 1][1];
+      const len = Math.hypot(dx, dz) || 1;
+      pushVerticalFace(outerPts[last], innerPts[last], dx / len, dz / len);
+    }
+
+    const geo = new THREE.BufferGeometry();
+    geo.setAttribute('position', new THREE.Float32BufferAttribute(positions, 3));
+    geo.setAttribute('normal', new THREE.Float32BufferAttribute(normals, 3));
+    return geo;
   }, []);
 
   useEffect(() => {
@@ -481,12 +591,10 @@ export const EstateDetails = memo(function EstateDetails({
   }, [wallTransforms]);
 
   useEffect(() => {
-    if (seedbedRef.current) {
-      perimeterLandscaping.seedbeds.forEach((m, i) => seedbedRef.current!.setMatrixAt(i, m));
-      seedbedRef.current.instanceMatrix.needsUpdate = true;
-      seedbedRef.current.computeBoundingSphere();
-    }
-  }, [perimeterLandscaping]);
+    return () => {
+      perimeterSeedbedGeo.dispose();
+    };
+  }, [perimeterSeedbedGeo]);
 
   const hoveredPlot = useMemo(() => {
     if (selectedPlotName || !hoveredPlotName) return null;
@@ -511,7 +619,6 @@ export const EstateDetails = memo(function EstateDetails({
       assets.pinAdminMat.dispose();
       assets.pinVillageMat.dispose();
       assets.pinOliveMat.dispose();
-      assets.seedbedGeo.dispose();
       assets.seedbedMat.dispose();
     };
   }, [assets]);
@@ -537,7 +644,7 @@ export const EstateDetails = memo(function EstateDetails({
         position: [plot.bounds.centroid[0], plot.bounds.max[1] + 0.62, plot.bounds.centroid[1]],
         yaw: Math.PI / 2,
         fontSize,
-        style: 'plot',
+        style: 'plot-blitz',
         alpha: 0.96,
       };
     });
@@ -595,7 +702,7 @@ export const EstateDetails = memo(function EstateDetails({
         <instancedMesh
           ref={wallRef}
           args={[assets.wallGeo, assets.wallMat, wallTransforms.walls.length]}
-          receiveShadow
+          receiveShadow={!isMobile}
           frustumCulled={false}
           raycast={noopRaycast}
         />
@@ -604,22 +711,19 @@ export const EstateDetails = memo(function EstateDetails({
         <instancedMesh
           ref={pillarRef}
           args={[assets.pillarGeo, assets.pillarMat, wallTransforms.pillars.length]}
-          receiveShadow
+          receiveShadow={!isMobile}
           frustumCulled={false}
           raycast={noopRaycast}
         />
       )}
 
-      {/* Perimeter Green Seedbeds along Boundary Wall (trees/bushes placed centrally in SurroundingLandscape) */}
-      {perimeterLandscaping.seedbeds.length > 0 && (
-        <instancedMesh
-          ref={seedbedRef}
-          args={[assets.seedbedGeo, assets.seedbedMat, perimeterLandscaping.seedbeds.length]}
-          receiveShadow
-          frustumCulled={false}
-          raycast={noopRaycast}
-        />
-      )}
+      {/* Continuous Mitered Green Perimeter Seedbed along Boundary Wall */}
+      <mesh
+        geometry={perimeterSeedbedGeo}
+        material={assets.seedbedMat}
+        receiveShadow={!isMobile}
+        raycast={noopRaycast}
+      />
 
       {/* 1-Draw-Call Road Name Labels (Overview Only) */}
       {!selectedPlotName && (

@@ -116,22 +116,22 @@ export type RoadMarkingMode = 'outer' | 'society' | 'cube427' | 'plan';
 
 const ROAD_MARKING_COMMON_GLSL = /* glsl */ `
 float roadAAStrip(float dist, float halfW, float fw) {
-  float w = max(fw * 1.6, 0.025);
+  float w = max(fw * 1.65, 0.035);
   float lo = max(-halfW, dist - 0.5 * w);
   float hi = min(halfW, dist + 0.5 * w);
-  return pow(max(0.0, hi - lo) / w, 0.92);
+  return clamp((max(0.0, hi - lo) / w) * 1.2, 0.0, 1.0);
 }
 
 float roadAADash(float along, float dashLen, float gapLen, float fwY) {
   float period = dashLen + gapLen;
-  float w = max(fwY * 1.55, 0.025);
+  float w = max(fwY * 1.7, 0.035);
   float phase = mod(along, period) - period * 0.5;
   float halfDash = dashLen * 0.5;
   float lo = max(-halfDash, phase - 0.5 * w);
   float hi = min(halfDash, phase + 0.5 * w);
-  float cov = max(0.0, hi - lo) / w;
+  float cov = clamp(max(0.0, hi - lo) / w, 0.0, 1.0);
   float avgCov = dashLen / period;
-  float fade = smoothstep(period * 0.6, period * 1.15, w);
+  float fade = smoothstep(period * 0.55, period * 1.1, w);
   return mix(cov, avgCov, fade);
 }
 
@@ -139,16 +139,16 @@ float planDashSeg(vec2 p, vec2 a, vec2 dir, float segLen, float dashLen, float g
   vec2 rel = p - a;
   float along = dot(rel, dir);
   float lat = dot(rel, vec2(-dir.y, dir.x));
-  float inSeg = smoothstep(2.5, 3.3, along) * (1.0 - smoothstep(segLen - 3.3, segLen - 2.5, along));
-  float fwX = max(fwidth(lat), 1e-4);
-  float fwY = max(fwidth(along), 1e-4);
-  return roadAAStrip(lat, 0.14, fwX) * roadAADash(along, dashLen, gapLen, fwY) * inSeg;
+  float inSeg = smoothstep(2.6, 3.6, along) * (1.0 - smoothstep(segLen - 3.6, segLen - 2.6, along));
+  float fwX = max(length(vec2(dFdx(lat), dFdy(lat))), 1e-4);
+  float fwY = max(length(vec2(dFdx(along), dFdy(along))), 1e-4);
+  return roadAAStrip(lat, 0.18, fwX) * roadAADash(along, dashLen, gapLen, fwY) * inSeg;
 }
 `;
 
 /**
  * Creates a matte asphalt MeshStandardMaterial using the shared compressed road texture,
- * with coverage-preserving analytic fwidth() road markings baked directly into the shader
+ * with coverage-preserving analytic road markings baked directly into the shader
  * to eliminate mobile Z-fighting and sub-pixel line aliasing.
  */
 export function createMarkedAsphaltRoadMaterial(
@@ -157,7 +157,7 @@ export function createMarkedAsphaltRoadMaterial(
   const base = createAsphaltRoadMaterial(1, 1);
   const { material } = base;
 
-  material.customProgramCacheKey = () => `asphalt-road-markings-${mode}-v1`;
+  material.customProgramCacheKey = () => `asphalt-road-markings-${mode}-v5`;
   material.onBeforeCompile = (shader) => {
     if (mode === 'outer' || mode === 'society') {
       shader.vertexShader = shader.vertexShader
@@ -177,29 +177,23 @@ vRoadCoord = aRoadCoord;`
         mode === 'outer'
           ? /* glsl */ `
 #include <map_fragment>
-if (vRoadCoord.w > 0.5) {
-  float startMask = smoothstep(-0.25, 0.25, vRoadCoord.y);
-  float fwX = max(fwidth(vRoadCoord.x), 1e-4);
-  float fwY = max(fwidth(vRoadCoord.y), 1e-4);
-  float centerMask = roadAAStrip(vRoadCoord.x, 0.16, fwX) * roadAADash(vRoadCoord.y, 3.4, 5.0, fwY);
-  float edgePos = max(1.2, vRoadCoord.z - 0.55);
-  float edgeDist = abs(vRoadCoord.x) - edgePos;
-  float edgeMask = roadAAStrip(edgeDist, 0.14, fwX);
-  float markAlpha = clamp(max(centerMask, edgeMask) * startMask, 0.0, 1.0);
-  diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.891, 0.859, 0.781), markAlpha);
-}`
+float fwX = max(length(vec2(dFdx(vRoadCoord.x), dFdy(vRoadCoord.x))), 1e-4);
+float fwY = max(length(vec2(dFdx(vRoadCoord.y), dFdy(vRoadCoord.y))), 1e-4);
+float startMask = smoothstep(-0.25, 0.25, vRoadCoord.y);
+float centerMask = roadAAStrip(vRoadCoord.x, 0.18, fwX) * roadAADash(vRoadCoord.y, 3.4, 5.0, fwY);
+float markAlpha = clamp(centerMask * startMask * step(0.5, vRoadCoord.w), 0.0, 1.0);
+diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.891, 0.859, 0.781), markAlpha);`
           : /* glsl */ `
 #include <map_fragment>
-if (vRoadCoord.w > 0.5) {
-  float segLen = vRoadCoord.z;
-  float inset = min(1.8, segLen * 0.2);
-  float endDist = min(vRoadCoord.y, segLen - vRoadCoord.y);
-  float endMask = smoothstep(inset - 0.15, inset + 0.15, endDist);
-  float fwX = max(fwidth(vRoadCoord.x), 1e-4);
-  float fwY = max(fwidth(vRoadCoord.y), 1e-4);
-  float centerMask = roadAAStrip(vRoadCoord.x, 0.11, fwX) * roadAADash(vRoadCoord.y, 2.2, 2.8, fwY) * endMask;
-  diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.891, 0.859, 0.781), clamp(centerMask, 0.0, 1.0));
-}`;
+float fwX = max(length(vec2(dFdx(vRoadCoord.x), dFdy(vRoadCoord.x))), 1e-4);
+float fwY = max(length(vec2(dFdx(vRoadCoord.y), dFdy(vRoadCoord.y))), 1e-4);
+float segLen = vRoadCoord.z;
+float inset = min(1.8, segLen * 0.2);
+float endDist = min(vRoadCoord.y, segLen - vRoadCoord.y);
+float endMask = smoothstep(inset - 0.15, inset + 0.15, endDist);
+float centerMask = roadAAStrip(vRoadCoord.x, 0.12, fwX) * roadAADash(vRoadCoord.y, 2.2, 2.8, fwY) * endMask;
+float markAlpha = clamp(centerMask * step(0.5, vRoadCoord.w), 0.0, 1.0);
+diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.891, 0.859, 0.781), markAlpha);`;
 
       shader.fragmentShader = shader.fragmentShader
         .replace(
@@ -214,13 +208,7 @@ ${ROAD_MARKING_COMMON_GLSL}`
         .replace(
           '#include <common>',
           `#include <common>
-varying vec3 vRoadWorldPos;
-varying float vRoadTopMask;`
-        )
-        .replace(
-          '#include <beginnormal_vertex>',
-          `#include <beginnormal_vertex>
-vRoadTopMask = step(0.7, normalize(mat3(modelMatrix) * objectNormal).y);`
+varying vec3 vRoadWorldPos;`
         )
         .replace(
           '#include <worldpos_vertex>',
@@ -233,50 +221,59 @@ vRoadWorldPos = roadWp.xyz;`
         mode === 'plan'
           ? /* glsl */ `
 #include <map_fragment>
-if (vRoadTopMask > 0.5) {
-  vec2 p = vRoadWorldPos.xz;
-  float d1 = planDashSeg(p, vec2(-91.0, -155.5), vec2(0.85458, 0.51932), 76.06, 3.4, 5.1);
-  float d2 = planDashSeg(p, vec2(-12.0, -111.0), vec2(0.99852, -0.05427), 92.14, 3.4, 5.1);
-  float d3 = planDashSeg(p, vec2(43.15, -90.0), vec2(0.0, 1.0), 266.0, 3.4, 5.4);
-  float d4 = planDashSeg(p, vec2(136.2, -78.0), vec2(0.0, 1.0), 243.0, 3.4, 5.4);
-  float m = max(max(d1, d2), max(d3, d4));
-  float lblKeep =
-    smoothstep(15.2, 16.5, length(p - vec2(-62.0, -137.5))) *
-    smoothstep(15.2, 16.5, length(p - vec2(24.0, -111.5))) *
-    smoothstep(15.2, 16.5, length(p - vec2(43.15, -12.0))) *
-    smoothstep(15.2, 16.5, length(p - vec2(43.15, 108.0))) *
-    smoothstep(15.2, 16.5, length(p - vec2(136.2, -15.0))) *
-    smoothstep(15.2, 16.5, length(p - vec2(136.2, 95.0)));
-  diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.891, 0.859, 0.781), clamp(m * lblKeep, 0.0, 1.0));
-}`
+vec2 p = vRoadWorldPos.xz;
+float topMask = smoothstep(0.18, 0.23, vRoadWorldPos.y);
+// Two carriageway centerlines flanking the first Main Gate median (Plane.914)
+float d1L = planDashSeg(p, vec2(-88.83, -159.60), vec2(0.84923, 0.52802), 67.5, 3.4, 5.1);
+float d1R = planDashSeg(p, vec2(-92.79, -153.24), vec2(0.84923, 0.52802), 67.5, 3.4, 5.1);
+// Two carriageway centerlines flanking the 60ft North boulevard seedbeds (Plane.022, in front of Plots 1, 26 & 27)
+float d2N = planDashSeg(p, vec2(-6.67, -109.16), vec2(0.99467, -0.10314), 90.0, 3.4, 5.1);
+float d2S = planDashSeg(p, vec2(-5.79, -100.66), vec2(0.99467, -0.10314), 90.0, 3.4, 5.1);
+// Central 30ft spine & East 30ft road
+float d3 = planDashSeg(p, vec2(43.12, -100.0), vec2(0.0, 1.0), 281.0, 3.4, 5.4);
+float d4 = planDashSeg(p, vec2(136.45, -85.0), vec2(0.0, 1.0), 251.0, 3.4, 5.4);
+// Continuing internal 30ft perimeter & wing roads (trimmed strictly inside each road)
+float d5 = planDashSeg(p, vec2(91.1, -111.8), vec2(0.87355, 0.48673), 51.0, 3.4, 5.4);
+float d6 = planDashSeg(p, vec2(133.5, 170.2), vec2(-0.97902, 0.20379), 133.0, 3.4, 5.4);
+float d7 = planDashSeg(p, vec2(3.0, 197.6), vec2(-0.93047, 0.36637), 96.0, 3.4, 5.4);
+float d8 = planDashSeg(p, vec2(-92.8, 229.8), vec2(-0.36072, -0.93267), 94.0, 3.4, 5.4);
+float d9 = planDashSeg(p, vec2(-116.9, 129.3), vec2(0.98607, 0.16630), 47.0, 3.4, 5.4);
+float d10 = planDashSeg(p, vec2(-64.6, 133.1), vec2(0.15819, -0.98741), 226.0, 3.4, 5.4);
+float m = max(max(max(d1L, d1R), max(d2N, d2S)), max(max(d3, d4), max(max(d5, d6), max(max(d7, d8), max(d9, d10)))));
+float lblKeep =
+  smoothstep(15.2, 16.5, length(p - vec2(43.15, -12.0))) *
+  smoothstep(15.2, 16.5, length(p - vec2(43.15, 108.0))) *
+  smoothstep(15.2, 16.5, length(p - vec2(136.45, -15.0))) *
+  smoothstep(15.2, 16.5, length(p - vec2(136.45, 95.0))) *
+  smoothstep(15.2, 16.5, length(p - vec2(-44.5, -2.0))) *
+  smoothstep(15.2, 16.5, length(p - vec2(-58.0, 82.0))) *
+  smoothstep(15.2, 16.5, length(p - vec2(72.0, 185.0))) *
+  smoothstep(15.2, 16.5, length(p - vec2(-46.0, 218.0))) *
+  smoothstep(15.2, 16.5, length(p - vec2(-114.0, 179.0)));
+diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.891, 0.859, 0.781), clamp(m * lblKeep * topMask, 0.0, 1.0));`
           : /* glsl */ `
 #include <map_fragment>
-if (vRoadTopMask > 0.5) {
-  vec2 rel = vRoadWorldPos.xz - vec2(-295.92, -9.85);
-  float along = dot(rel, vec2(0.75808, -0.65215));
-  float lat = dot(rel, vec2(0.65215, 0.75808));
-  float inSpan = smoothstep(-0.2, 0.2, along) * (1.0 - smoothstep(304.9, 305.3, along));
-  float fwX = max(fwidth(lat), 1e-4);
-  float fwY = max(fwidth(along), 1e-4);
-  float dashEndKeep = smoothstep(2.6, 3.2, along) * (1.0 - smoothstep(302.8, 303.4, along));
-  float skip1 = smoothstep(15.2, 16.5, length(vRoadWorldPos.xz - vec2(-146.0, -137.0)));
-  float skip2 = smoothstep(15.2, 16.5, length(vRoadWorldPos.xz - vec2(-92.0, -184.0)));
-  float skip3 = smoothstep(15.2, 16.5, length(vRoadWorldPos.xz - vec2(-93.2, -157.5)));
-  float dashKeep = dashEndKeep * skip1 * skip2 * skip3;
-  float edgeKeep = skip3;
-  float centerMask = roadAAStrip(lat, 0.16, fwX) * roadAADash(along, 3.4, 5.0, fwY) * dashKeep;
-  float edgeDist = abs(lat) - (7.25 - 0.55);
-  float edgeMask = roadAAStrip(edgeDist, 0.14, fwX) * edgeKeep;
-  float markAlpha = clamp(max(centerMask, edgeMask) * inSpan, 0.0, 1.0);
-  diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.891, 0.859, 0.781), markAlpha);
-}`;
+float topMask = smoothstep(0.22, 0.27, vRoadWorldPos.y);
+vec2 rel = vRoadWorldPos.xz - vec2(-295.92, -9.85);
+float along = dot(rel, vec2(0.75808, -0.65215));
+float lat = dot(rel, vec2(0.65215, 0.75808));
+float inSpan = smoothstep(-0.2, 0.2, along) * (1.0 - smoothstep(304.9, 305.3, along));
+float fwX = max(length(vec2(dFdx(lat), dFdy(lat))), 1e-4);
+float fwY = max(length(vec2(dFdx(along), dFdy(along))), 1e-4);
+float dashEndKeep = smoothstep(0.0, 0.5, along) * (1.0 - smoothstep(304.7, 305.2, along));
+float skip1 = smoothstep(13.8, 15.0, length(vRoadWorldPos.xz - vec2(-146.0, -137.0)));
+float skip2 = smoothstep(13.8, 15.0, length(vRoadWorldPos.xz - vec2(-92.0, -184.0)));
+float skip3 = smoothstep(15.2, 16.5, length(vRoadWorldPos.xz - vec2(-93.2, -157.5)));
+float dashKeep = dashEndKeep * skip1 * skip2 * skip3;
+float centerMask = roadAAStrip(lat, 0.18, fwX) * roadAADash(along, 3.4, 5.0, fwY) * dashKeep;
+float markAlpha = clamp(centerMask * inSpan * topMask, 0.0, 1.0);
+diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.891, 0.859, 0.781), markAlpha);`;
 
       shader.fragmentShader = shader.fragmentShader
         .replace(
           '#include <common>',
           `#include <common>
 varying vec3 vRoadWorldPos;
-varying float vRoadTopMask;
 ${ROAD_MARKING_COMMON_GLSL}`
         )
         .replace('#include <map_fragment>', planOrCubeFragment);

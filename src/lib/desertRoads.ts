@@ -130,25 +130,27 @@ function buildSocietyRoadPolylines(): RoadPolyline[] {
 }
 
 export const HIGHWAY_POLYLINES: RoadPolyline[] = [
-  // Exact Main Gate north/NW road continuation extended past ±1400m
+  // Exact Main Gate north/NW road continuation tucked 1.5m under Cube.427 NW end
   {
     points: [
-      [-295.92, -9.85],
+      [-294.78, -10.83],
       [-1340, 886],
     ],
     width: 13.89,
-    topY: 0.291,
+    topY: 0.289,
     isHighway: true,
+    startSkipMeters: 1.5,
   },
-  // Main Gate NE continuation past Al Jannat Village extended past ±1400m
+  // Main Gate NE continuation tucked 3.5m under Cube.427 slanted NE end
   {
     points: [
-      [-64.63, -208.82],
+      [-67.15, -206.54],
       [1050, -1172],
     ],
-    width: 15.1,
-    topY: 0.291,
+    width: 15.12,
+    topY: 0.289,
     isHighway: true,
+    startSkipMeters: 3.5,
   },
 ];
 
@@ -677,9 +679,88 @@ function buildMiteredRibbonGeometry(
   return geo;
 }
 
+/**
+ * Builds a smooth sloped asphalt apron bridging the Main Gate threshold gap
+ * between Cube.427 (Y = 0.291) and Plane's entrance road (Y = 0.250).
+ */
+function buildGateApronBridgeGeometry(baseY: number, tileMeters = 12): THREE.BufferGeometry {
+  const hAx = -295.92;
+  const hAz = -9.85;
+  const tx = 0.75827;
+  const tz = -0.65194;
+  const nx = 0.65194; // SE toward the main plan
+  const nz = 0.75827;
+
+  const along0 = 236.2;
+  const along1 = 255.6;
+  const lat0 = 6.8; // tucked 1.4m under Cube.427 SE edge
+  const lat1 = 10.2; // tucked 2.0m onto Plane entrance
+  const y0 = 0.290;
+  const y1 = 0.252;
+
+  const pt = (along: number, lat: number): Point2D => [
+    hAx + along * tx + lat * nx,
+    hAz + along * tz + lat * nz,
+  ];
+
+  const [p00x, p00z] = pt(along0, lat0);
+  const [p10x, p10z] = pt(along1, lat0);
+  const [p11x, p11z] = pt(along1, lat1);
+  const [p01x, p01z] = pt(along0, lat1);
+
+  const positions: number[] = [];
+  const normals: number[] = [];
+  const uvs: number[] = [];
+
+  const pushVert = (x: number, y: number, z: number, vx: number, vy: number, vz: number) => {
+    positions.push(x, y, z);
+    normals.push(vx, vy, vz);
+    uvs.push(x / tileMeters, z / tileMeters);
+  };
+
+  // Upward-facing sloped top surface (+Y normal)
+  pushVert(p00x, y0, p00z, 0, 1, 0);
+  pushVert(p01x, y1, p01z, 0, 1, 0);
+  pushVert(p11x, y1, p11z, 0, 1, 0);
+  pushVert(p00x, y0, p00z, 0, 1, 0);
+  pushVert(p11x, y1, p11z, 0, 1, 0);
+  pushVert(p10x, y0, p10z, 0, 1, 0);
+
+  // Side skirts down to baseY
+  const pushSkirt = (
+    ax: number,
+    ay: number,
+    az: number,
+    bx: number,
+    by: number,
+    bz: number,
+    snx: number,
+    snz: number
+  ) => {
+    pushVert(ax, ay, az, snx, 0, snz);
+    pushVert(ax, baseY, az, snx, 0, snz);
+    pushVert(bx, baseY, bz, snx, 0, snz);
+    pushVert(ax, ay, az, snx, 0, snz);
+    pushVert(bx, baseY, bz, snx, 0, snz);
+    pushVert(bx, by, bz, snx, 0, snz);
+  };
+
+  pushSkirt(p01x, y1, p01z, p00x, y0, p00z, -tx, -tz);
+  pushSkirt(p10x, y0, p10z, p11x, y1, p11z, tx, tz);
+  pushSkirt(p00x, y0, p00z, p10x, y0, p10z, -nx, -nz);
+  pushSkirt(p11x, y1, p11z, p01x, y1, p01z, nx, nz);
+
+  const geo = new THREE.BufferGeometry();
+  geo.setAttribute('position', new THREE.Float32BufferAttribute(positions, 3));
+  geo.setAttribute('normal', new THREE.Float32BufferAttribute(normals, 3));
+  geo.setAttribute('uv', new THREE.Float32BufferAttribute(uvs, 2));
+  return geo;
+}
+
 export interface RoadNetworkResult {
   asphaltGeo: THREE.BufferGeometry;
   societyAsphaltGeo: THREE.BufferGeometry;
+  gateApronGeo: THREE.BufferGeometry;
   roadSegments: RoadSegment2D[];
   outerRoadSegments: RoadSegment2D[];
   houseAnchors: HouseAnchor[];
@@ -692,6 +773,7 @@ export function buildRoadNetwork(baseY: number): RoadNetworkResult {
 
   const asphaltGeo = buildMiteredRibbonGeometry(asphaltPolys, 0.291, baseY, 12, false);
   const societyAsphaltGeo = buildMiteredRibbonGeometry(societyPolys, 0.298, baseY, 12, true);
+  const gateApronGeo = buildGateApronBridgeGeometry(baseY, 12);
 
   const outerRoadSegments: RoadSegment2D[] = [];
   for (const poly of markedOuterPolys) {
@@ -716,6 +798,7 @@ export function buildRoadNetwork(baseY: number): RoadNetworkResult {
   return {
     asphaltGeo,
     societyAsphaltGeo,
+    gateApronGeo,
     roadSegments,
     outerRoadSegments,
     houseAnchors,

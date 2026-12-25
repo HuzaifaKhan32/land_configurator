@@ -25,12 +25,16 @@ import {
   createWildAccidentalPlantGeometry,
 } from '@/lib/foliageGeometries';
 import { useTreeKit } from '@/lib/natureKit';
-import { createMarkedAsphaltRoadMaterial } from '@/lib/roadMaterial';
-import type { SceneBoundsInfo } from '@/types/plot';
+import { normalizeMeshKey } from '@/data/plots';
+import { resolveLogicalMeshName } from '@/lib/plotDiscovery';
+import { createAsphaltRoadMaterial, createMarkedAsphaltRoadMaterial } from '@/lib/roadMaterial';
+import type { DiscoveredPlot, SceneBoundsInfo } from '@/types/plot';
 
 interface SurroundingLandscapeProps {
   sceneBounds: SceneBoundsInfo;
   sceneRoot: THREE.Object3D;
+  plots: DiscoveredPlot[];
+  isMobile?: boolean;
 }
 
 const noopRaycast = () => null;
@@ -46,7 +50,7 @@ const PLANT_MASK_MAX_Z = 720;
 const PLANT_MASK_SPAN_X = PLANT_MASK_MAX_X - PLANT_MASK_MIN_X;
 const PLANT_MASK_SPAN_Z = PLANT_MASK_MAX_Z - PLANT_MASK_MIN_Z;
 
-// Exact 10-vertex polygon matching Plane.020 walls + Mosque + Main Gate + Agriculture Land
+// Exact polygon matching Plane.020 walls + Mosque + Main Gate + full Agriculture Land 1 & 2
 const ESTATE_POLYGON: Array<[number, number]> = [
   [141.2, -90.0],
   [141.2, 174.0],
@@ -55,9 +59,12 @@ const ESTATE_POLYGON: Array<[number, number]> = [
   [-142.3, 118.6],
   [-70.2, 131.3],
   [-33.8, -94.6],
-  [-64.0, -106.0],
-  [-108.0, -158.0],
-  [-58.1, -203.5],
+  [-80.4, -97.4],
+  [-174.5, -103.2],
+  [-137.5, -135.0],
+  [-111.0, -158.0],
+  [-97.1, -170.0],
+  [-59.6, -203.6],
 ];
 
 function isPointInPolygon(x: number, z: number, poly: Array<[number, number]>): boolean {
@@ -80,6 +87,18 @@ function isInsideEstateFootprint(x: number, z: number, margin = 3.8): boolean {
     if (pointToSegDist(x, z, ax, az, bx, bz) < margin) return true;
   }
   return false;
+}
+
+function distOutsideEstate(x: number, z: number): number {
+  if (isPointInPolygon(x, z, ESTATE_POLYGON)) return 0;
+  let minD = Infinity;
+  for (let i = 0; i < ESTATE_POLYGON.length; i++) {
+    const [ax, az] = ESTATE_POLYGON[i];
+    const [bx, bz] = ESTATE_POLYGON[(i + 1) % ESTATE_POLYGON.length];
+    const d = pointToSegDist(x, z, ax, az, bx, bz);
+    if (d < minD) minD = d;
+  }
+  return minD;
 }
 
 // Exact GLB Plane.020 boundary wall segments (for palms, interior seedbed bushes & clearance)
@@ -132,6 +151,186 @@ function pointToSegDist(
 }
 
 let cachedDesertSandTexture: THREE.CanvasTexture | null = null;
+let cachedTerrainNormalTexture: THREE.CanvasTexture | null = null;
+let cachedTerrainRoughnessTexture: THREE.CanvasTexture | null = null;
+
+/**
+ * Generates (once) a seamless 256x256 tangent-space normal map combining
+ * gentle wind-rippled sand waves and micro-grit using a periodic Sobel filter.
+ */
+function createTerrainNormalMap(maxAnisotropy: number): THREE.CanvasTexture {
+  if (cachedTerrainNormalTexture) {
+    const targetAniso = Math.min(maxAnisotropy, 8);
+    if (cachedTerrainNormalTexture.anisotropy !== targetAniso) {
+      cachedTerrainNormalTexture.anisotropy = targetAniso;
+      cachedTerrainNormalTexture.needsUpdate = true;
+    }
+    return cachedTerrainNormalTexture;
+  }
+
+  const size = 256;
+  const hField = new Float32Array(size * size);
+  const hash = (ix: number, iy: number, seed: number) => {
+    let n = Math.imul(ix, 374761393) + Math.imul(iy, 668265263) + Math.imul(seed, 1442695041);
+    n = (n ^ (n >>> 13)) >>> 0;
+    n = Math.imul(n, 1274126177) >>> 0;
+    return ((n ^ (n >>> 16)) >>> 0) / 4294967295;
+  };
+  const pNoise = (x: number, y: number, fx: number, fy: number, seed: number) => {
+    const px = (x / size) * fx;
+    const py = (y / size) * fy;
+    const x0 = Math.floor(px);
+    const y0 = Math.floor(py);
+    const tx = px - x0;
+    const ty = py - y0;
+    const sx = tx * tx * (3 - 2 * tx);
+    const sy = ty * ty * (3 - 2 * ty);
+    const ix0 = ((x0 % fx) + fx) % fx;
+    const iy0 = ((y0 % fy) + fy) % fy;
+    const ix1 = (ix0 + 1) % fx;
+    const iy1 = (iy0 + 1) % fy;
+    const v00 = hash(ix0, iy0, seed);
+    const v10 = hash(ix1, iy0, seed);
+    const v01 = hash(ix0, iy1, seed);
+    const v11 = hash(ix1, iy1, seed);
+    return (v00 + (v10 - v00) * sx) + ((v01 + (v11 - v01) * sx) - (v00 + (v10 - v00) * sx)) * sy;
+  };
+
+  for (let y = 0; y < size; y++) {
+    for (let x = 0; x < size; x++) {
+      const n1 = pNoise(x, y, 4, 4, 31);
+      const n2 = pNoise(x, y, 12, 12, 79);
+      const n3 = pNoise(x, y, 32, 32, 149);
+      const grit = pNoise(x, y, 96, 96, 223);
+      const ripple = Math.sin(((y / size) * 14 + (n1 - 0.5) * 2.0) * Math.PI * 2) * 0.5 + 0.5;
+      hField[y * size + x] = 0.28 * n1 + 0.26 * n2 + 0.18 * n3 + 0.12 * grit + 0.16 * ripple;
+    }
+  }
+
+  const canvas = document.createElement('canvas');
+  canvas.width = size;
+  canvas.height = size;
+  const ctx = canvas.getContext('2d')!;
+  const img = ctx.createImageData(size, size);
+  const data = img.data;
+  const strength = 2.4;
+
+  const sample = (x: number, y: number) =>
+    hField[(((y % size) + size) % size) * size + (((x % size) + size) % size)];
+
+  for (let y = 0; y < size; y++) {
+    for (let x = 0; x < size; x++) {
+      const tl = sample(x - 1, y - 1);
+      const t = sample(x, y - 1);
+      const tr = sample(x + 1, y - 1);
+      const l = sample(x - 1, y);
+      const r = sample(x + 1, y);
+      const bl = sample(x - 1, y + 1);
+      const b = sample(x, y + 1);
+      const br = sample(x + 1, y + 1);
+
+      const dx = (tr + 2 * r + br - (tl + 2 * l + bl)) * strength;
+      const dy = (bl + 2 * b + br - (tl + 2 * t + tr)) * strength;
+      const dz = 1.0;
+      const invLen = 1 / Math.hypot(dx, dy, dz);
+
+      const idx = (y * size + x) * 4;
+      data[idx] = Math.round((-dx * invLen * 0.5 + 0.5) * 255);
+      data[idx + 1] = Math.round((-dy * invLen * 0.5 + 0.5) * 255);
+      data[idx + 2] = Math.round((dz * invLen * 0.5 + 0.5) * 255);
+      data[idx + 3] = 255;
+    }
+  }
+  ctx.putImageData(img, 0, 0);
+
+  const tex = new THREE.CanvasTexture(canvas);
+  tex.wrapS = THREE.RepeatWrapping;
+  tex.wrapT = THREE.RepeatWrapping;
+  tex.anisotropy = Math.min(maxAnisotropy, 8);
+  tex.colorSpace = THREE.NoColorSpace;
+  tex.minFilter = THREE.LinearMipmapLinearFilter;
+  tex.magFilter = THREE.LinearFilter;
+  tex.generateMipmaps = true;
+  tex.needsUpdate = true;
+  cachedTerrainNormalTexture = tex;
+  return tex;
+}
+
+/**
+ * Generates (once) a seamless 256x256 grayscale roughness map in [0.86..0.96]
+ * so desert sand and mountain rock scatter light naturally without plastic sheen.
+ */
+function createTerrainRoughnessMap(maxAnisotropy: number): THREE.CanvasTexture {
+  if (cachedTerrainRoughnessTexture) {
+    const targetAniso = Math.min(maxAnisotropy, 8);
+    if (cachedTerrainRoughnessTexture.anisotropy !== targetAniso) {
+      cachedTerrainRoughnessTexture.anisotropy = targetAniso;
+      cachedTerrainRoughnessTexture.needsUpdate = true;
+    }
+    return cachedTerrainRoughnessTexture;
+  }
+
+  const size = 256;
+  const canvas = document.createElement('canvas');
+  canvas.width = size;
+  canvas.height = size;
+  const ctx = canvas.getContext('2d')!;
+  const img = ctx.createImageData(size, size);
+  const data = img.data;
+
+  const hash = (ix: number, iy: number, seed: number) => {
+    let n = Math.imul(ix, 374761393) + Math.imul(iy, 668265263) + Math.imul(seed, 1442695041);
+    n = (n ^ (n >>> 13)) >>> 0;
+    n = Math.imul(n, 1274126177) >>> 0;
+    return ((n ^ (n >>> 16)) >>> 0) / 4294967295;
+  };
+  const pNoise = (x: number, y: number, fx: number, fy: number, seed: number) => {
+    const px = (x / size) * fx;
+    const py = (y / size) * fy;
+    const x0 = Math.floor(px);
+    const y0 = Math.floor(py);
+    const tx = px - x0;
+    const ty = py - y0;
+    const sx = tx * tx * (3 - 2 * tx);
+    const sy = ty * ty * (3 - 2 * ty);
+    const ix0 = ((x0 % fx) + fx) % fx;
+    const iy0 = ((y0 % fy) + fy) % fy;
+    const ix1 = (ix0 + 1) % fx;
+    const iy1 = (iy0 + 1) % fy;
+    const v00 = hash(ix0, iy0, seed);
+    const v10 = hash(ix1, iy0, seed);
+    const v01 = hash(ix0, iy1, seed);
+    const v11 = hash(ix1, iy1, seed);
+    return (v00 + (v10 - v00) * sx) + ((v01 + (v11 - v01) * sx) - (v00 + (v10 - v00) * sx)) * sy;
+  };
+
+  for (let y = 0; y < size; y++) {
+    for (let x = 0; x < size; x++) {
+      const n1 = pNoise(x, y, 6, 6, 113);
+      const n2 = pNoise(x, y, 18, 18, 257);
+      const n3 = pNoise(x, y, 48, 48, 389);
+      const val = Math.round(220 + (n1 * 0.45 + n2 * 0.35 + n3 * 0.2) * 26); // 0.86..0.96
+      const idx = (y * size + x) * 4;
+      data[idx] = val;
+      data[idx + 1] = val;
+      data[idx + 2] = val;
+      data[idx + 3] = 255;
+    }
+  }
+  ctx.putImageData(img, 0, 0);
+
+  const tex = new THREE.CanvasTexture(canvas);
+  tex.wrapS = THREE.RepeatWrapping;
+  tex.wrapT = THREE.RepeatWrapping;
+  tex.anisotropy = Math.min(maxAnisotropy, 8);
+  tex.colorSpace = THREE.NoColorSpace;
+  tex.minFilter = THREE.LinearMipmapLinearFilter;
+  tex.magFilter = THREE.LinearFilter;
+  tex.generateMipmaps = true;
+  tex.needsUpdate = true;
+  cachedTerrainRoughnessTexture = tex;
+  return tex;
+}
 
 /**
  * Restored previous seamless 512x512 wind-rippled Gadap desert sand texture.
@@ -387,50 +586,87 @@ function createPlantGroundMaskTexture(
   splatList(placements.wildPlants, 2.9, 0.78);
   splatList(placements.palms, 4.2, 0.72, true);
 
-  // Zero out pixels inside estate, Al Jannat Village box, Sarena City bounds, or on any road
+  // Smooth low-frequency 2D noise helper for broad organic green land/scrub patches
+  const hash2 = (ix: number, iz: number, seed: number) => {
+    let n = Math.imul(ix, 374761393) + Math.imul(iz, 668265263) + Math.imul(seed, 1442695041);
+    n = (n ^ (n >>> 13)) >>> 0;
+    n = Math.imul(n, 1274126177) >>> 0;
+    return ((n ^ (n >>> 16)) >>> 0) / 4294967295;
+  };
+  const vNoise2 = (x: number, z: number, seed: number) => {
+    const ix = Math.floor(x);
+    const iz = Math.floor(z);
+    const fx = x - ix;
+    const fz = z - iz;
+    const u = fx * fx * (3 - 2 * fx);
+    const v = fz * fz * (3 - 2 * fz);
+    const a = hash2(ix, iz, seed);
+    const b = hash2(ix + 1, iz, seed);
+    const c = hash2(ix, iz + 1, seed);
+    const d = hash2(ix + 1, iz + 1, seed);
+    return a + (b - a) * u + (c - a) * v + (a - b - c + d) * u * v;
+  };
+  const patchFbm = (wx: number, wz: number) =>
+    vNoise2(wx * 0.0085, wz * 0.0085, 61) * 0.52 +
+    vNoise2(wx * 0.019, wz * 0.019, 127) * 0.31 +
+    vNoise2(wx * 0.041, wz * 0.041, 211) * 0.17;
+
+  // R = tight foliage understory grass; G = broad organic green agricultural/scrub patches
+  // Exact zero-margin interiors excluded (estate, Al Jannat Village); zero outer cut bands; soft far-edge fade
   const data = new Uint8Array(size * size * 4);
   for (let pz = 0; pz < size; pz++) {
     const wz = PLANT_MASK_MIN_Z + ((pz + 0.5) / size) * PLANT_MASK_SPAN_Z;
+    const vNorm = (pz + 0.5) / size;
+    const vFade = smoothstep(0.0, 0.14, vNorm) * smoothstep(1.0, 0.86, vNorm);
     const row = pz * size;
     for (let px = 0; px < size; px++) {
       const idx = row + px;
-      let val = mask[idx];
-      if (val > 0.005) {
-        const wx = PLANT_MASK_MIN_X + ((px + 0.5) / size) * PLANT_MASK_SPAN_X;
-        let blocked = false;
+      const wx = PLANT_MASK_MIN_X + ((px + 0.5) / size) * PLANT_MASK_SPAN_X;
+      const uNorm = (px + 0.5) / size;
+      const outerFade = smoothstep(0.0, 0.14, uNorm) * smoothstep(1.0, 0.86, uNorm) * vFade;
+      let valR = mask[idx];
+      let valG = 0;
 
-        if (isInsideEstateFootprint(wx, wz, 2.0)) {
+      let blocked = false;
+      if (isPointInPolygon(wx, wz, ESTATE_POLYGON)) {
+        blocked = true;
+      } else {
+        const vdx = wx - SOCIETY_ORIGIN[0];
+        const vdz = wz - SOCIETY_ORIGIN[1];
+        const u = vdx * SOCIETY_T[0] + vdz * SOCIETY_T[1];
+        const v = vdx * SOCIETY_N[0] + vdz * SOCIETY_N[1];
+        if (u > -36 && u < 36 && v > 0 && v < 58) {
           blocked = true;
-        } else if (Math.abs(wx - SARENA_CITY_X) < 32 && Math.abs(wz - SARENA_CITY_Z) < 16) {
-          blocked = true;
-        } else {
-          const vdx = wx - SOCIETY_ORIGIN[0];
-          const vdz = wz - SOCIETY_ORIGIN[1];
-          const u = vdx * SOCIETY_T[0] + vdz * SOCIETY_T[1];
-          const v = vdx * SOCIETY_N[0] + vdz * SOCIETY_N[1];
-          if (u > -38 && u < 38 && v > -2 && v < 60) {
-            blocked = true;
-          }
         }
-
-        if (!blocked) {
-          for (let i = 0; i < roadSegments.length; i++) {
-            const s = roadSegments[i];
-            if (pointToSegDist(wx, wz, s.ax, s.az, s.bx, s.bz) < s.halfWidth + 1.2) {
-              blocked = true;
-              break;
-            }
-          }
-        }
-
-        if (blocked) val = 0;
       }
 
-      const b = Math.min(255, Math.round(val * 255));
+      if (!blocked) {
+        let minRoadDist = Infinity;
+        for (let i = 0; i < roadSegments.length; i++) {
+          const s = roadSegments[i];
+          const d = pointToSegDist(wx, wz, s.ax, s.az, s.bx, s.bz) - s.halfWidth;
+          if (d < minRoadDist) minRoadDist = d;
+        }
+        // Stronger organic patches near roads & village/farmhouse perimeter (no hard road-edge cutoff)
+        const roadProx = 1 - smoothstep(4, 95, Math.max(0, minRoadDist));
+        const vProx = 1 - smoothstep(35, 190, Math.hypot(wx - 10, wz - -315));
+        const nVal = patchFbm(wx, wz);
+        const threshold = 0.58 - roadProx * 0.14 - vProx * 0.16;
+        valG = smoothstep(threshold, threshold + 0.24, nVal) * 0.72;
+      }
+
+      if (blocked) {
+        valR = 0;
+        valG = 0;
+      } else {
+        valR *= outerFade;
+        valG *= outerFade;
+      }
+
       const o = idx * 4;
-      data[o] = b;
-      data[o + 1] = b;
-      data[o + 2] = b;
+      data[o] = Math.min(255, Math.round(valR * 255));
+      data[o + 1] = Math.min(255, Math.round(valG * 255));
+      data[o + 2] = 0;
       data[o + 3] = 255;
     }
   }
@@ -970,9 +1206,14 @@ const SpatialPalmChunks = memo(function SpatialPalmChunks({
 export const SurroundingLandscape = memo(function SurroundingLandscape({
   sceneBounds,
   sceneRoot,
+  plots,
+  isMobile: isMobileProp,
 }: SurroundingLandscapeProps) {
-  const { gl, size, invalidate } = useThree();
-  const isMobile = size.width < 640;
+  const { gl, invalidate } = useThree();
+  const isMobile =
+    isMobileProp ??
+    (typeof window !== 'undefined' &&
+      Math.min(window.innerWidth, window.innerHeight) < 640);
   const treeKit = useTreeKit();
 
   const rockRef = useRef<THREE.InstancedMesh>(null);
@@ -981,7 +1222,7 @@ export const SurroundingLandscape = memo(function SurroundingLandscape({
 
   const skyUniforms = useMemo(
     () => ({
-      uSunDir: { value: new THREE.Vector3(180, 175, 130).normalize() },
+      uSunDir: { value: new THREE.Vector3(245, 152, 170).normalize() },
     }),
     []
   );
@@ -998,12 +1239,15 @@ export const SurroundingLandscape = memo(function SurroundingLandscape({
   const roadMaterials = useMemo(() => {
     const outerAsphalt = createMarkedAsphaltRoadMaterial('outer');
     const societyAsphalt = createMarkedAsphaltRoadMaterial('society');
+    const gateApron = createAsphaltRoadMaterial(1, 1);
 
     return {
       outerAsphaltMaterial: outerAsphalt.material,
       disposeOuterAsphalt: () => outerAsphalt.dispose(),
       societyAsphaltMaterial: societyAsphalt.material,
       disposeSocietyAsphalt: () => societyAsphalt.dispose(),
+      gateApronMaterial: gateApron.material,
+      disposeGateApron: () => gateApron.dispose(),
     };
   }, []);
 
@@ -1016,18 +1260,21 @@ export const SurroundingLandscape = memo(function SurroundingLandscape({
 
     const shadeMat = new THREE.MeshStandardMaterial({
       vertexColors: true,
+      flatShading: true,
       roughness: 0.9,
       metalness: 0.0,
       envMapIntensity: 0.16,
     });
     const acaciaMat = new THREE.MeshStandardMaterial({
       vertexColors: true,
+      flatShading: true,
       roughness: 0.9,
       metalness: 0.0,
       envMapIntensity: 0.16,
     });
     const bushMat = new THREE.MeshStandardMaterial({
       vertexColors: true,
+      flatShading: true,
       roughness: 0.9,
       metalness: 0.0,
       envMapIntensity: 0.16,
@@ -1110,14 +1357,38 @@ export const SurroundingLandscape = memo(function SurroundingLandscape({
       return true;
     };
 
-    const isInsideEstateOrAgri = (x: number, z: number) => isInsideEstateFootprint(x, z, 3.8);
+    const isInsideEstateOrAgri = (x: number, z: number) => isInsideEstateFootprint(x, z, 14.0);
 
     const isInsideVillageBox = (x: number, z: number) => {
       const vdx = x - SOCIETY_ORIGIN[0];
       const vdz = z - SOCIETY_ORIGIN[1];
       const u = vdx * SOCIETY_T[0] + vdz * SOCIETY_T[1];
       const v = vdx * SOCIETY_N[0] + vdz * SOCIETY_N[1];
-      return u > -38 && u < 38 && v > -2 && v < 60;
+      return u > -46 && u < 46 && v > -10 && v < 68;
+    };
+
+    const distOutsideVillage = (x: number, z: number) => {
+      const vdx = x - SOCIETY_ORIGIN[0];
+      const vdz = z - SOCIETY_ORIGIN[1];
+      const u = vdx * SOCIETY_T[0] + vdz * SOCIETY_T[1];
+      const v = vdx * SOCIETY_N[0] + vdz * SOCIETY_N[1];
+      const du = Math.max(0, -36 - u, u - 36);
+      const dv = Math.max(0, 0 - v, v - 58);
+      return Math.hypot(du, dv);
+    };
+
+    const shouldSkipBoundaryScatter = (x: number, z: number, isTree: boolean) => {
+      const dEstate = distOutsideEstate(x, z);
+      const dVillage = distOutsideVillage(x, z);
+      const dSarena = Math.hypot(
+        Math.max(0, Math.abs(x - SARENA_CITY_X) - 32),
+        Math.max(0, Math.abs(z - SARENA_CITY_Z) - 16)
+      );
+      if (dEstate < 36 || dVillage < 26 || dSarena < 22) {
+        if (rng() < 0.58) return true;
+        if (isTree && !isFarEnough(occupiedTrees, x, z, 14.0)) return true;
+      }
+      return false;
     };
 
     const isOnAnyRoad = (x: number, z: number, pad = 2.0) => {
@@ -1172,6 +1443,28 @@ export const SurroundingLandscape = memo(function SurroundingLandscape({
       return getDesertHeight(x, z, c, baseY, roadNetwork.outerRoadSegments);
     };
 
+    // Collect Agriculture Land footprints (Plane.001 & Plane.002) so zero trees/plants spawn on them
+    const agriFootprints: Array<Array<[number, number]>> = [];
+    for (const plot of plots) {
+      const normKey = normalizeMeshKey(plot.meshName);
+      if ((normKey === 'plane001' || normKey === 'plane002') && plot.bounds.footprint.length >= 3) {
+        agriFootprints.push(plot.bounds.footprint);
+      }
+    }
+    const isNearAgriLand = (x: number, z: number, margin = 2.5) => {
+      for (const poly of agriFootprints) {
+        if (isPointInPolygon(x, z, poly)) return true;
+        if (margin > 0) {
+          for (let i = 0; i < poly.length; i++) {
+            const [ax, az] = poly[i];
+            const [bx, bz] = poly[(i + 1) % poly.length];
+            if (pointToSegDist(x, z, ax, az, bx, bz) < margin) return true;
+          }
+        }
+      }
+      return false;
+    };
+
     // 0. Rural houses along collector / Sarena roads
     const maxHouses = isMobile ? 6 : 11;
     for (const anchor of roadNetwork.houseAnchors) {
@@ -1214,24 +1507,154 @@ export const SurroundingLandscape = memo(function SurroundingLandscape({
         });
       };
 
-      // 4 Main-plan entrance/north boulevard seedbeds (8 palms)
+      // First Main-Gate entrance boulevard seedbeds (Plane.914 — kept untouched, 4 palms)
       addSeedbedLine(-89.3, -155.1, -64.6, -140.0, 0.32, [0.28, 0.72], 0.58, 0.4);
       addSeedbedLine(-55.5, -133.8, -30.9, -118.7, 0.32, [0.28, 0.72], 0.58, 1.3);
-      addSeedbedLine(-2.2, -104.8, 35.6, -108.4, 0.32, [0.26, 0.74], 0.62, 2.2);
-      addSeedbedLine(49.8, -109.7, 79.2, -113.2, 0.32, [0.28, 0.72], 0.58, 3.1);
 
-      // Central 30'-0" spine sidewalks (14 palms, z = -50..154, strictly along x = 39.8 & 46.4)
-      let k = 0;
-      for (let z = -50; z <= 158; z += 34) {
-        pushPalm(39.8, 0.24, z, 0.56 + (k % 3) * 0.04, z * 0.23, false);
-        const zRight = z + 17 <= 165 ? z + 17 : z;
-        pushPalm(46.4, 0.24, zRight, 0.6 + ((k + 1) % 3) * 0.04, z * 0.37 + 1.4, false);
-        k++;
+      // Road-side corner palms on plots connected to internal plan roads (Plane / Plane.024)
+      sceneRoot.updateMatrixWorld(true);
+      type Tri2D = [number, number, number, number, number, number];
+      const planeTris: Tri2D[] = [];
+      const sidewalkTris: Tri2D[] = [];
+      const tv0 = new THREE.Vector3();
+      const tv1 = new THREE.Vector3();
+      const tv2 = new THREE.Vector3();
+
+      sceneRoot.traverse((obj) => {
+        if (!(obj instanceof THREE.Mesh) || !obj.geometry) return;
+        const key = normalizeMeshKey(resolveLogicalMeshName(obj));
+        if (key !== 'plane' && key !== 'plane024') return;
+        const targetArr = key === 'plane' ? planeTris : sidewalkTris;
+        const posAttr = obj.geometry.getAttribute('position');
+        if (!posAttr) return;
+        const idxAttr = obj.geometry.getIndex();
+        const triCount = idxAttr ? Math.floor(idxAttr.count / 3) : Math.floor(posAttr.count / 3);
+        const wm = obj.matrixWorld;
+        for (let t = 0; t < triCount; t++) {
+          const i0 = idxAttr ? idxAttr.getX(t * 3) : t * 3;
+          const i1 = idxAttr ? idxAttr.getX(t * 3 + 1) : t * 3 + 1;
+          const i2 = idxAttr ? idxAttr.getX(t * 3 + 2) : t * 3 + 2;
+          tv0.fromBufferAttribute(posAttr, i0).applyMatrix4(wm);
+          tv1.fromBufferAttribute(posAttr, i1).applyMatrix4(wm);
+          tv2.fromBufferAttribute(posAttr, i2).applyMatrix4(wm);
+          if ((tv0.y + tv1.y + tv2.y) / 3 > 0.2) {
+            targetArr.push([tv0.x, tv0.z, tv1.x, tv1.z, tv2.x, tv2.z]);
+          }
+        }
+      });
+
+      const ptInTri2D = (px: number, pz: number, tr: Tri2D) => {
+        const [ax, az, bx, bz, cx, cz] = tr;
+        const d1 = (px - bx) * (az - bz) - (ax - bx) * (pz - bz);
+        const d2 = (px - cx) * (bz - cz) - (bx - cx) * (pz - cz);
+        const d3 = (px - ax) * (cz - az) - (cx - ax) * (pz - az);
+        const hasNeg = d1 < 0 || d2 < 0 || d3 < 0;
+        const hasPos = d1 > 0 || d2 > 0 || d3 > 0;
+        return !(hasNeg && hasPos);
+      };
+
+      const isOnPlanRoad = (x: number, z: number) => {
+        for (let i = 0; i < planeTris.length; i++) {
+          if (ptInTri2D(x, z, planeTris[i])) return true;
+        }
+        return false;
+      };
+
+      const isOnPlanRoadOrSidewalk = (x: number, z: number) => {
+        if (isOnPlanRoad(x, z)) return true;
+        for (let i = 0; i < sidewalkTris.length; i++) {
+          if (ptInTri2D(x, z, sidewalkTris[i])) return true;
+        }
+        return false;
+      };
+
+      const usedCornerVertices: Array<[number, number]> = [];
+      const plotCornerPalms: Array<[number, number]> = [];
+      let cornerIdx = 0;
+      for (const plot of plots) {
+        const normKey = normalizeMeshKey(plot.meshName);
+        if (normKey === 'plane001' || normKey === 'plane002') continue;
+
+        const pts = plot.bounds.footprint;
+        const n = pts?.length ?? 0;
+        if (n < 3) continue;
+
+        const edgeIsRoad: boolean[] = new Array(n).fill(false);
+        const edgeOut: Array<[number, number]> = new Array(n);
+        let anyRoadEdge = false;
+
+        for (let i = 0; i < n; i++) {
+          const a = pts[i];
+          const b = pts[(i + 1) % n];
+          const dx = b[0] - a[0];
+          const dz = b[1] - a[1];
+          const len = Math.hypot(dx, dz) || 1;
+          // Outward normal for CCW polygon (signedAreaXZ > 0)
+          const outX = dz / len;
+          const outZ = -dx / len;
+          edgeOut[i] = [outX, outZ];
+          if (len < 1e-4) continue;
+          let hits = 0;
+          for (const f of [0.25, 0.5, 0.75]) {
+            const sx = a[0] + dx * f + outX * 2.8;
+            const sz = a[1] + dz * f + outZ * 2.8;
+            if (isOnPlanRoadOrSidewalk(sx, sz)) hits++;
+          }
+          if (hits >= 2) {
+            edgeIsRoad[i] = true;
+            anyRoadEdge = true;
+          }
+        }
+
+        if (!anyRoadEdge) continue;
+
+        for (let i = 0; i < n; i++) {
+          const rCurr = edgeIsRoad[i];
+          const rPrev = edgeIsRoad[(i - 1 + n) % n];
+          if (!rCurr && !rPrev) continue;
+
+          const curr = pts[i];
+          // Deduplicate shared corners between adjacent plots (1 palm per corner)
+          if (!isFarEnough(usedCornerVertices, curr[0], curr[1], 2.5)) continue;
+          usedCornerVertices.push([curr[0], curr[1]]);
+
+          let ox = 0;
+          let oz = 0;
+          if (rPrev) {
+            ox += edgeOut[(i - 1 + n) % n][0];
+            oz += edgeOut[(i - 1 + n) % n][1];
+          }
+          if (rCurr) {
+            ox += edgeOut[i][0];
+            oz += edgeOut[i][1];
+          }
+          const oLen = Math.hypot(ox, oz) || 1;
+          ox /= oLen;
+          oz /= oLen;
+
+          const px = curr[0] + ox * 0.95;
+          const pz = curr[1] + oz * 0.95;
+
+          if (isNearAgriLand(px, pz, 1.5)) continue;
+          if (!isFarEnough(plotCornerPalms, px, pz, 3.0)) continue;
+
+          pushPalm(
+            px,
+            0.25,
+            pz,
+            0.56 + (cornerIdx % 3) * 0.03,
+            (px * 0.31 + pz * 0.19) % (Math.PI * 2),
+            false
+          );
+          plotCornerPalms.push([px, pz]);
+          cornerIdx++;
+        }
       }
     }
 
-    // 2. Outer Palms along Main Gate 40' highway shoulders (both sides — uniform boundary-wall line removed)
-    const maxPalms = isMobile ? 145 : 160;
+    // 2. Outer Palms along Main Gate 40' highway shoulders (both sides — decoupled budget)
+    const maxHighwayPalms = isMobile ? 180 : 260;
+    let highwayPalmsAdded = 0;
 
     // Main Gate 40' highway (Cube.427 span + NW + NE continuations) lined with palms + medium bushes
     const highwayAvenuePolys = [
@@ -1252,15 +1675,16 @@ export const SurroundingLandscape = memo(function SurroundingLandscape({
         const tz = dz / len;
         const nx = -tz;
         const nz = tx;
-        const maxD = Math.min(len - 8, 650);
+        const maxD = Math.min(len - 8, 1200);
         for (let d = 10; d <= maxD; d += step) {
           for (const side of [-1, 1]) {
             const px = ax + tx * d + nx * side * offset;
             const pz = az + tz * d + nz * side * offset;
             if (isNearSarena(px, pz) || isInsideEstateOrAgri(px, pz) || isInsideVillageBox(px, pz)) continue;
             if (isOnAnyRoad(px, pz, 2.0) || !isFarEnough(houseSpots, px, pz, 11)) continue;
-            if (palms.length < maxPalms && isFarEnough(occupiedTrees, px, pz, 8.8)) {
+            if (highwayPalmsAdded < maxHighwayPalms && isFarEnough(occupiedTrees, px, pz, 8.8)) {
               pushPalm(px, groundYAt(px, pz) - 0.14, pz, 0.82 + rng() * 0.34, rng() * Math.PI * 2);
+              highwayPalmsAdded++;
             }
             // Medium roadside bush tucked midway between palms
             const bMidX = ax + tx * (d + step * 0.5) + nx * side * (offset - 1.2);
@@ -1349,6 +1773,7 @@ export const SurroundingLandscape = memo(function SurroundingLandscape({
         const cx = cfg.xMin + rng() * (cfg.xMax - cfg.xMin);
         const cz = cfg.zMin + rng() * (cfg.zMax - cfg.zMin);
         if (isNearSarena(cx, cz) || isInsideEstateOrAgri(cx, cz) || isInsideVillageBox(cx, cz)) continue;
+        if (shouldSkipBoundaryScatter(cx, cz, true)) continue;
         if (isOnAnyRoad(cx, cz, 4.5) || !isFarEnough(houseSpots, cx, cz, 13)) continue;
         if (!isFarEnough(centers, cx, cz, cfg.groveRadius * 1.1)) continue;
         centers.push([cx, cz]);
@@ -1364,6 +1789,7 @@ export const SurroundingLandscape = memo(function SurroundingLandscape({
           const pz = cz + Math.sin(ang) * dist;
           if (px < cfg.xMin || px > cfg.xMax || pz < cfg.zMin || pz > cfg.zMax) continue;
           if (isNearSarena(px, pz) || isInsideEstateOrAgri(px, pz) || isInsideVillageBox(px, pz)) continue;
+          if (shouldSkipBoundaryScatter(px, pz, true)) continue;
           if (isOnAnyRoad(px, pz, 2.2) || !isFarEnough(houseSpots, px, pz, 10)) continue;
           if (!isFarEnough(occupiedTrees, px, pz, cfg.minTreeSpacing)) continue;
           const target = rng() < cfg.shadeRatio ? shadeTrees : acaciaTrees;
@@ -1378,6 +1804,7 @@ export const SurroundingLandscape = memo(function SurroundingLandscape({
         const px = cfg.xMin + rng() * (cfg.xMax - cfg.xMin);
         const pz = cfg.zMin + rng() * (cfg.zMax - cfg.zMin);
         if (isNearSarena(px, pz) || isInsideEstateOrAgri(px, pz) || isInsideVillageBox(px, pz)) continue;
+        if (shouldSkipBoundaryScatter(px, pz, true)) continue;
         if (isOnAnyRoad(px, pz, 2.2) || !isFarEnough(houseSpots, px, pz, 10)) continue;
         if (!isFarEnough(occupiedTrees, px, pz, cfg.minTreeSpacing)) continue;
         const target = rng() < cfg.shadeRatio ? shadeTrees : acaciaTrees;
@@ -1404,6 +1831,7 @@ export const SurroundingLandscape = memo(function SurroundingLandscape({
           bz = cfg.zMin + rng() * (cfg.zMax - cfg.zMin);
         }
         if (isNearSarena(bx, bz) || isInsideEstateOrAgri(bx, bz) || isInsideVillageBox(bx, bz)) continue;
+        if (shouldSkipBoundaryScatter(bx, bz, false)) continue;
         if (isOnAnyRoad(bx, bz, 1.5) || !isFarEnough(houseSpots, bx, bz, 9)) continue;
         pushItem(bushes, bx, groundYAt(bx, bz) - 0.08, bz, 1.15 + rng() * 0.65, rng() * Math.PI * 2, false);
         bAdded++;
@@ -1427,6 +1855,7 @@ export const SurroundingLandscape = memo(function SurroundingLandscape({
           wz = cfg.zMin + rng() * (cfg.zMax - cfg.zMin);
         }
         if (isNearSarena(wx, wz) || isInsideEstateOrAgri(wx, wz) || isInsideVillageBox(wx, wz)) continue;
+        if (shouldSkipBoundaryScatter(wx, wz, false)) continue;
         if (isOnAnyRoad(wx, wz, 1.0) || !isFarEnough(houseSpots, wx, wz, 8)) continue;
         pushItem(wildPlants, wx, groundYAt(wx, wz) - 0.04, wz, 0.95 + rng() * 0.95, rng() * Math.PI * 2, false);
         wAdded++;
@@ -1580,6 +2009,7 @@ export const SurroundingLandscape = memo(function SurroundingLandscape({
         const px = -680 + rng() * 1220;
         const pz = -660 + rng() * 1200;
         if (isNearSarena(px, pz) || isInsideEstateOrAgri(px, pz) || isInsideVillageBox(px, pz)) continue;
+        if (shouldSkipBoundaryScatter(px, pz, true)) continue;
         if (isOnAnyRoad(px, pz, 2.2) || !isFarEnough(houseSpots, px, pz, 10)) continue;
         const c = clearanceField.getClearanceMeters(px, pz);
         if (c <= 12) continue;
@@ -1597,6 +2027,7 @@ export const SurroundingLandscape = memo(function SurroundingLandscape({
         const bx = -680 + rng() * 1220;
         const bz = -660 + rng() * 1200;
         if (isNearSarena(bx, bz) || isInsideEstateOrAgri(bx, bz) || isInsideVillageBox(bx, bz)) continue;
+        if (shouldSkipBoundaryScatter(bx, bz, false)) continue;
         if (isOnAnyRoad(bx, bz, 1.5) || !isFarEnough(houseSpots, bx, bz, 9)) continue;
         const c = clearanceField.getClearanceMeters(bx, bz);
         if (c <= 12) continue;
@@ -1612,6 +2043,7 @@ export const SurroundingLandscape = memo(function SurroundingLandscape({
         const wx = -680 + rng() * 1220;
         const wz = -660 + rng() * 1200;
         if (isNearSarena(wx, wz) || isInsideEstateOrAgri(wx, wz) || isInsideVillageBox(wx, wz)) continue;
+        if (shouldSkipBoundaryScatter(wx, wz, false)) continue;
         if (isOnAnyRoad(wx, wz, 1.0) || !isFarEnough(houseSpots, wx, wz, 8)) continue;
         const c = clearanceField.getClearanceMeters(wx, wz);
         if (c <= 12) continue;
@@ -1631,6 +2063,7 @@ export const SurroundingLandscape = memo(function SurroundingLandscape({
       for (let d = 14; d <= len - 14; d += step) {
         const bx = s.a[0] + tx * d + s.inN[0] * s.inW;
         const bz = s.a[1] + tz * d + s.inN[1] * s.inW;
+        if (isNearAgriLand(bx, bz, 2.5)) continue;
         pushItem(bushes, bx, 0.22, bz, 0.55 + rng() * 0.18, rng() * Math.PI * 2, false);
       }
     }
@@ -1642,7 +2075,7 @@ export const SurroundingLandscape = memo(function SurroundingLandscape({
       tries++;
       const rx = -460 + rng() * 900;
       const rz = -500 + rng() * 900;
-      if (isNearSarena(rx, rz) || isOnAnyRoad(rx, rz, 10)) continue;
+      if (isNearSarena(rx, rz) || isInsideEstateOrAgri(rx, rz) || isInsideVillageBox(rx, rz) || isOnAnyRoad(rx, rz, 10)) continue;
       const c = clearanceField.getClearanceMeters(rx, rz);
       if (c < 22) continue;
       if (!isFarEnough(houseSpots, rx, rz, 16)) continue;
@@ -1670,12 +2103,23 @@ export const SurroundingLandscape = memo(function SurroundingLandscape({
     roadNetwork.outerRoadSegments,
     baseY,
     isMobile,
+    plots,
+    sceneRoot,
   ]);
 
-  // Seamless warm Gadap sand terrain plane with localized grass ONLY beneath placed plants
-  const { terrainGeo, terrainMat, plantGrassTex, plantMaskTex } = useMemo(() => {
+  // Seamless warm Gadap sand terrain plane with normal/roughness maps & organic green patches
+  const { terrainGeo, terrainMat, plantGrassTex, plantMaskTex, terrainNormalClone } = useMemo(() => {
     const maxAniso = isMobile ? 4 : gl.capabilities.getMaxAnisotropy();
     const sandTex = createDesertSandTexture(maxAniso);
+    const baseNormalTex = createTerrainNormalMap(maxAniso);
+    const normalClone = baseNormalTex.clone();
+    normalClone.wrapS = THREE.RepeatWrapping;
+    normalClone.wrapT = THREE.RepeatWrapping;
+    normalClone.repeat.copy(sandTex.repeat);
+    normalClone.anisotropy = Math.min(maxAniso, 8);
+    normalClone.colorSpace = THREE.NoColorSpace;
+    normalClone.needsUpdate = true;
+    const roughnessTex = createTerrainRoughnessMap(maxAniso);
     const grassTex = createPlantGrassTexture(maxAniso);
     const maskTex = createPlantGroundMaskTexture(placements, roadNetwork.roadSegments);
     const terrainSegs = isMobile ? 36 : 44;
@@ -1723,12 +2167,15 @@ export const SurroundingLandscape = memo(function SurroundingLandscape({
 
     const mat = new THREE.MeshStandardMaterial({
       map: sandTex,
+      normalMap: normalClone,
+      normalScale: new THREE.Vector2(0.5, 0.5),
+      roughness: 1.0,
+      roughnessMap: roughnessTex,
       vertexColors: true,
-      roughness: 0.96,
       metalness: 0.01,
       envMapIntensity: 0.2,
     });
-    mat.customProgramCacheKey = () => 'terrain-plant-grass-mask-v1';
+    mat.customProgramCacheKey = () => 'terrain-plant-grass-mask-v3';
     mat.onBeforeCompile = (shader) => {
       shader.uniforms.uPlantMask = { value: maskTex };
       shader.uniforms.uPlantGrass = { value: grassTex };
@@ -1767,19 +2214,35 @@ varying vec3 vPlantWorldPos;`
           '#include <color_fragment>',
           `#include <color_fragment>
 vec2 plantUv = (vPlantWorldPos.xz - uPlantBounds.xy) * uPlantBounds.zw;
+float grassRoughBlend = 0.0;
 if (plantUv.x >= 0.0 && plantUv.x <= 1.0 && plantUv.y >= 0.0 && plantUv.y <= 1.0) {
-  float rawMask = texture2D(uPlantMask, plantUv).r;
-  if (rawMask > 0.015) {
+  vec2 masks = texture2D(uPlantMask, plantUv).rg;
+  float combinedMask = max(masks.g, masks.r * 0.88);
+  if (combinedMask > 0.015) {
     vec4 grassSample = texture2D(uPlantGrass, vPlantWorldPos.xz * 0.045);
-    float grassBlend = smoothstep(0.08, 0.68, rawMask + (grassSample.a - 0.5) * 0.36) * 0.86;
     vec3 grassLinear = pow(grassSample.rgb, vec3(2.2));
-    diffuseColor.rgb = mix(diffuseColor.rgb, grassLinear, grassBlend);
+    vec3 dryOliveLinear = vec3(0.18, 0.21, 0.08);
+    vec3 unifiedGreen = mix(grassLinear, dryOliveLinear, 0.35);
+    float greenBlend = smoothstep(0.12, 0.72, combinedMask + (grassSample.a - 0.5) * 0.34) * 0.64;
+    diffuseColor.rgb = mix(diffuseColor.rgb, unifiedGreen, greenBlend);
+    grassRoughBlend = clamp(greenBlend, 0.0, 1.0);
   }
 }`
+        )
+        .replace(
+          '#include <roughnessmap_fragment>',
+          `#include <roughnessmap_fragment>
+roughnessFactor = mix(roughnessFactor, 0.82, grassRoughBlend);`
         );
     };
 
-    return { terrainGeo: geo, terrainMat: mat, plantGrassTex: grassTex, plantMaskTex: maskTex };
+    return {
+      terrainGeo: geo,
+      terrainMat: mat,
+      plantGrassTex: grassTex,
+      plantMaskTex: maskTex,
+      terrainNormalClone: normalClone,
+    };
   }, [
     gl,
     baseY,
@@ -1826,10 +2289,13 @@ if (plantUv.x >= 0.0 && plantUv.x <= 1.0 && plantUv.y >= 0.0 && plantUv.y <= 1.0
       terrainMat.dispose();
       plantGrassTex.dispose();
       plantMaskTex.dispose();
+      terrainNormalClone.dispose();
       roadNetwork.asphaltGeo.dispose();
       roadNetwork.societyAsphaltGeo.dispose();
+      roadNetwork.gateApronGeo.dispose();
       roadMaterials.disposeOuterAsphalt();
       roadMaterials.disposeSocietyAsphalt();
+      roadMaterials.disposeGateApron();
       customFoliageAssets.shadeGeo.dispose();
       customFoliageAssets.acaciaGeo.dispose();
       customFoliageAssets.bushGeo.dispose();
@@ -1845,7 +2311,7 @@ if (plantUv.x >= 0.0 && plantUv.x <= 1.0 && plantUv.y >= 0.0 && plantUv.y <= 1.0
       propAssets.houseWallMat.dispose();
       propAssets.houseTrimMat.dispose();
     };
-  }, [terrainGeo, terrainMat, plantGrassTex, plantMaskTex, roadNetwork, roadMaterials, customFoliageAssets, propAssets]);
+  }, [terrainGeo, terrainMat, plantGrassTex, plantMaskTex, terrainNormalClone, roadNetwork, roadMaterials, customFoliageAssets, propAssets]);
 
   return (
     <group name="SurroundingLandscape">
@@ -1877,9 +2343,15 @@ if (plantUv.x >= 0.0 && plantUv.x <= 1.0 && plantUv.y >= 0.0 && plantUv.y <= 1.0
         receiveShadow={!isMobile}
         raycast={noopRaycast}
       />
+      <mesh
+        geometry={roadNetwork.gateApronGeo}
+        material={roadMaterials.gateApronMaterial}
+        receiveShadow={!isMobile}
+        raycast={noopRaycast}
+      />
 
       {/* Merged Farmhouse Oasis Compounds (Al Jannat Village & Olive Farmhouse) */}
-      <NearbyFarmhouses />
+      <NearbyFarmhouses isMobile={isMobile} />
 
       {/* Rural Houses beside outer collector/Sarena roads */}
       <instancedMesh

@@ -815,3 +815,341 @@ export function createRuralDesertHouseGeometries(): {
     trimGeo: mergeClean(trimParts),
   };
 }
+
+export interface MountainClusterSpec {
+  x: number;
+  z: number;
+  wx: number;
+  wz: number;
+  height: number;
+  segs: number;
+  mobileSegs: number;
+  yaw: number;
+  seed: number;
+}
+
+const SCULPTED_MOUNTAIN_CLUSTERS: MountainClusterSpec[] = [
+  // Top-Left range behind logo & NW road
+  { x: -495, z: 455, wx: 440, wz: 420, height: 76, segs: 64, mobileSegs: 36, yaw: 0.35, seed: 11.3 },
+  // Top-Center-Left/North range between NW highway & W/NW collector
+  { x: -595, z: -75, wx: 420, wz: 580, height: 72, segs: 64, mobileSegs: 36, yaw: -0.18, seed: 27.9 },
+  // Top-Right range above Al Jannat Village & Reset View
+  { x: -275, z: -575, wx: 520, wz: 460, height: 78, segs: 64, mobileSegs: 36, yaw: -0.52, seed: 43.1 },
+  // Far-East distant ridge
+  { x: 115, z: -760, wx: 420, wz: 320, height: 60, segs: 48, mobileSegs: 28, yaw: 0.22, seed: 61.7 },
+  // Mid-distance sculpted foothills
+  { x: -255, z: 375, wx: 180, wz: 170, height: 22, segs: 32, mobileSegs: 20, yaw: 0.4, seed: 79.4 },
+  { x: -215, z: -345, wx: 165, wz: 155, height: 18, segs: 32, mobileSegs: 20, yaw: -0.45, seed: 95.8 },
+];
+
+// Fast deterministic 2D gradient noise + multi-octave fBM & ridged multifractal noise
+function hashGrad2(ix: number, iz: number, seed: number): number {
+  let n = Math.imul(ix, 374761393) + Math.imul(iz, 668265263) + Math.imul(seed | 0, 1442695041);
+  n = (n ^ (n >>> 13)) >>> 0;
+  n = Math.imul(n, 1274126177) >>> 0;
+  return (n ^ (n >>> 16)) & 7;
+}
+
+const GRAD_2D: Array<[number, number]> = [
+  [1, 0], [-1, 0], [0, 1], [0, -1],
+  [0.7071, 0.7071], [-0.7071, 0.7071], [0.7071, -0.7071], [-0.7071, -0.7071],
+];
+
+function noise2D(x: number, z: number, seed = 17): number {
+  const ix = Math.floor(x);
+  const iz = Math.floor(z);
+  const fx = x - ix;
+  const fz = z - iz;
+  const u = fx * fx * fx * (fx * (fx * 6 - 15) + 10);
+  const v = fz * fz * fz * (fz * (fz * 6 - 15) + 10);
+
+  const g00 = GRAD_2D[hashGrad2(ix, iz, seed)];
+  const g10 = GRAD_2D[hashGrad2(ix + 1, iz, seed)];
+  const g01 = GRAD_2D[hashGrad2(ix, iz + 1, seed)];
+  const g11 = GRAD_2D[hashGrad2(ix + 1, iz + 1, seed)];
+
+  const n00 = g00[0] * fx + g00[1] * fz;
+  const n10 = g10[0] * (fx - 1) + g10[1] * fz;
+  const n01 = g01[0] * fx + g01[1] * (fz - 1);
+  const n11 = g11[0] * (fx - 1) + g11[1] * (fz - 1);
+
+  const nx0 = n00 + (n10 - n00) * u;
+  const nx1 = n01 + (n11 - n01) * u;
+  return nx0 + (nx1 - nx0) * v;
+}
+
+function fbm2D(x: number, z: number, octaves = 5, seed = 17): number {
+  let sum = 0;
+  let amp = 0.5;
+  let freq = 1.0;
+  let norm = 0;
+  for (let i = 0; i < octaves; i++) {
+    sum += noise2D(x * freq, z * freq, seed + i * 31) * amp;
+    norm += amp;
+    freq *= 2.04;
+    amp *= 0.49;
+  }
+  return sum / Math.max(1e-5, norm);
+}
+
+function ridgedMultifractal2D(x: number, z: number, octaves = 4, seed = 53): number {
+  let sum = 0;
+  let freq = 1.0;
+  let amp = 0.55;
+  let weight = 1.0;
+  let norm = 0;
+  for (let i = 0; i < octaves; i++) {
+    const n = noise2D(x * freq, z * freq, seed + i * 47);
+    let signal = 1.0 - Math.abs(n * 1.15);
+    signal = Math.max(0, signal);
+    signal *= signal;
+    signal *= weight;
+    weight = Math.max(0.25, Math.min(1.0, signal * 1.9));
+    sum += signal * amp;
+    norm += amp;
+    freq *= 2.12;
+    amp *= 0.46;
+  }
+  return sum / Math.max(1e-5, norm);
+}
+
+function pointToSegDist2D(
+  px: number,
+  pz: number,
+  ax: number,
+  az: number,
+  bx: number,
+  bz: number
+): number {
+  const dx = bx - ax;
+  const dz = bz - az;
+  const lenSq = dx * dx + dz * dz;
+  if (lenSq < 1e-6) return Math.hypot(px - ax, pz - az);
+  const t = Math.max(0, Math.min(1, ((px - ax) * dx + (pz - az) * dz) / lenSq));
+  return Math.hypot(px - (ax + t * dx), pz - (az + t * dz));
+}
+
+function clamp01(v: number): number {
+  return Math.max(0, Math.min(1, v));
+}
+
+function smooth01(e0: number, e1: number, x: number): number {
+  const t = clamp01((x - e0) / (e1 - e0));
+  return t * t * (3 - 2 * t);
+}
+
+/**
+ * Generates sculpted multi-cluster mountain ranges on subdivided PlaneGeometry grids
+ * displaced with 5-octave fBM + 4-octave ridged multifractal noise, smooth radial
+ * skirt falloff into baseY, smooth/semi-smooth indexed normals, valley/base AO,
+ * and height + slope-based vertex colors (strictly cleared from all roads & estate).
+ */
+export function createLowPolyMountainRangeGeometry(
+  baseY: number,
+  roadSegments: Array<{ ax: number; az: number; bx: number; bz: number; halfWidth: number }>,
+  isMobile = false
+): { geometry: THREE.BufferGeometry; sampleHeight: (x: number, z: number) => number } {
+  const getRoadClearanceFactor = (x: number, z: number): number => {
+    let minClear = Infinity;
+    for (let i = 0; i < roadSegments.length; i++) {
+      const s = roadSegments[i];
+      const clear = pointToSegDist2D(x, z, s.ax, s.az, s.bx, s.bz) - s.halfWidth;
+      if (clear < minClear) minClear = clear;
+    }
+    if (minClear <= 18) return 0;
+    return smooth01(18, 62, minClear);
+  };
+
+  // Keep mountains well clear of the central masterplan, Al Jannat Village, and Sarena City
+  const getEstateClearanceFactor = (x: number, z: number): number => {
+    // Masterplan envelope
+    const ex = Math.max(-178, Math.min(146, x));
+    const ez = Math.max(-208, Math.min(246, z));
+    const dEstate = Math.hypot(x - ex, z - ez);
+    // Village envelope
+    const dVillage = Math.hypot(x - 10, z - -315) - 58;
+    // Sarena City envelope
+    const dSarena = Math.hypot(x - 10, z - 232) - 42;
+    const minDist = Math.min(dEstate, dVillage, dSarena);
+    if (minDist <= 26) return 0;
+    return smooth01(26, 75, minDist);
+  };
+
+  const evalClusterHeight = (cluster: MountainClusterSpec, wx: number, wz: number): number => {
+    const dx = wx - cluster.x;
+    const dz = wz - cluster.z;
+    const cosY = Math.cos(cluster.yaw);
+    const sinY = Math.sin(cluster.yaw);
+    const lx = dx * cosY - dz * sinY;
+    const lz = dx * sinY + dz * cosY;
+
+    const nx = lx / (cluster.wx * 0.5);
+    const nz = lz / (cluster.wz * 0.5);
+    const edgeWarp = fbm2D(wx * 0.0055, wz * 0.0055, 3, Math.floor(cluster.seed) + 7) * 0.16;
+    const distNorm = Math.hypot(nx, nz) + edgeWarp;
+    if (distNorm >= 0.98) return 0;
+
+    const radial = 1.0 - smooth01(0.32, 0.96, distNorm);
+    if (radial <= 0.001) return 0;
+
+    const ridged = ridgedMultifractal2D(
+      lx * 0.0072 + cluster.seed * 0.1,
+      lz * 0.0072 - cluster.seed * 0.08,
+      4,
+      Math.floor(cluster.seed * 3) + 19
+    );
+    const fbm = fbm2D(
+      lx * 0.0062 - cluster.seed * 0.05,
+      lz * 0.0062 + cluster.seed * 0.11,
+      5,
+      Math.floor(cluster.seed * 2) + 71
+    ) * 0.5 + 0.5;
+
+    const erosion = ridgedMultifractal2D(wx * 0.018, wz * 0.018, 2, 193);
+    const sculpted = Math.max(0, ridged * 0.68 + fbm * 0.32) * (0.86 + erosion * 0.22);
+
+    const clearance = getRoadClearanceFactor(wx, wz) * getEstateClearanceFactor(wx, wz);
+    if (clearance <= 0.001) return 0;
+
+    return sculpted * radial * clearance * cluster.height;
+  };
+
+  const cSandBase = new THREE.Color('#E8CFA3');
+  const cOchreLow = new THREE.Color('#CCA978');
+  const cTanSlope = new THREE.Color('#B69262');
+  const cOliveScrub = new THREE.Color('#737C4D');
+  const cRockSlate = new THREE.Color('#72685E');
+  const cRockDark = new THREE.Color('#5B534B');
+  const cSandstoneGray = new THREE.Color('#8C8072');
+  const cRidgeOchre = new THREE.Color('#B99E7C');
+  const cLimestone = new THREE.Color('#9E9282');
+  const tmpColor = new THREE.Color();
+
+  const parts: THREE.BufferGeometry[] = [];
+
+  for (const cluster of SCULPTED_MOUNTAIN_CLUSTERS) {
+    const segs = isMobile ? cluster.mobileSegs : cluster.segs;
+    const stride = segs + 1;
+    const geo = new THREE.PlaneGeometry(cluster.wx, cluster.wz, segs, segs);
+    geo.rotateX(-Math.PI / 2);
+    geo.translate(cluster.x, 0, cluster.z);
+
+    const pos = geo.getAttribute('position') as THREE.BufferAttribute;
+    const uvs = geo.getAttribute('uv') as THREE.BufferAttribute;
+    const heights = new Float32Array(pos.count);
+
+    for (let i = 0; i < pos.count; i++) {
+      const wx = pos.getX(i);
+      const wz = pos.getZ(i);
+      const h = evalClusterHeight(cluster, wx, wz);
+      heights[i] = h;
+      pos.setY(i, h > 0.02 ? baseY + h : baseY - 0.14);
+      uvs.setXY(i, wx / 28, wz / 28);
+    }
+
+    // Smooth/semi-smooth indexed normals following sculpted ridges & gullies
+    geo.computeVertexNormals();
+    const norm = geo.getAttribute('normal') as THREE.BufferAttribute;
+    const colors = new Float32Array(pos.count * 3);
+
+    for (let gz = 0; gz < stride; gz++) {
+      for (let gx = 0; gx < stride; gx++) {
+        const idx = gz * stride + gx;
+        const h = heights[idx];
+        const hNorm = clamp01(h / Math.max(12, cluster.height * 0.85));
+        const ny = norm.getY(idx);
+        const wx = pos.getX(idx);
+        const wz = pos.getZ(idx);
+
+        // Concavity / valley & base ambient occlusion
+        let nSum = 0;
+        let nCnt = 0;
+        if (gx > 0) { nSum += heights[idx - 1]; nCnt++; }
+        if (gx < segs) { nSum += heights[idx + 1]; nCnt++; }
+        if (gz > 0) { nSum += heights[idx - stride]; nCnt++; }
+        if (gz < segs) { nSum += heights[idx + stride]; nCnt++; }
+        const avgNbr = nCnt > 0 ? nSum / nCnt : h;
+        const concavity = clamp01((avgNbr - h) * 0.18);
+        const baseAO = smooth01(0.0, 0.18, hNorm);
+        const ao = clamp01(1.0 - concavity * 0.22 - (1.0 - baseAO) * 0.08);
+
+        // Low-frequency scrub & mineral mottling
+        const mottle = fbm2D(wx * 0.025, wz * 0.025, 3, 307) * 0.5 + 0.5;
+
+        if (hNorm < 0.12) {
+          tmpColor.copy(cSandBase).lerp(cOchreLow, hNorm / 0.12);
+        } else if (hNorm < 0.48) {
+          const t = (hNorm - 0.12) / 0.36;
+          tmpColor.copy(cOchreLow).lerp(cTanSlope, t);
+          if (ny > 0.78) {
+            const scrubMask = smooth01(0.46, 0.76, mottle) * (1.0 - smooth01(0.32, 0.48, hNorm));
+            tmpColor.lerp(cOliveScrub, scrubMask * 0.48);
+          }
+        } else {
+          const t = clamp01((hNorm - 0.48) / 0.52);
+          tmpColor.copy(cTanSlope).lerp(ny >= 0.72 ? cRidgeOchre : cSandstoneGray, t * 0.8);
+          if (hNorm > 0.62 && ny >= 0.7) {
+            tmpColor.lerp(cLimestone, clamp01((hNorm - 0.62) * 1.4) * 0.45);
+          }
+        }
+
+        // Steep mountain faces: cool rocky slate-brown / dark crevices
+        if (ny < 0.72) {
+          const steepT = smooth01(0.72, 0.46, ny);
+          const rockCol = ny < 0.54 ? cRockDark : cRockSlate;
+          tmpColor.lerp(rockCol, steepT * 0.86);
+        } else if (ny < 0.82 && hNorm > 0.2) {
+          tmpColor.lerp(cSandstoneGray, smooth01(0.82, 0.72, ny) * 0.4);
+        }
+
+        tmpColor.multiplyScalar(ao);
+        colors[idx * 3] = tmpColor.r;
+        colors[idx * 3 + 1] = tmpColor.g;
+        colors[idx * 3 + 2] = tmpColor.b;
+      }
+    }
+    geo.setAttribute('color', new THREE.BufferAttribute(colors, 3));
+
+    // Prune completely flat zero-height outer triangles to avoid desert plane Z-fighting
+    const srcIdx = geo.getIndex();
+    if (srcIdx) {
+      const kept: number[] = [];
+      for (let t = 0; t < srcIdx.count; t += 3) {
+        const i0 = srcIdx.getX(t);
+        const i1 = srcIdx.getX(t + 1);
+        const i2 = srcIdx.getX(t + 2);
+        if (heights[i0] > 0.02 || heights[i1] > 0.02 || heights[i2] > 0.02) {
+          kept.push(i0, i1, i2);
+        }
+      }
+      if (kept.length > 0) {
+        geo.setIndex(kept);
+        parts.push(geo);
+      } else {
+        geo.dispose();
+      }
+    } else {
+      parts.push(geo);
+    }
+  }
+
+  const merged = mergeGeometries(parts, false);
+  for (const g of parts) g.dispose();
+  if (!merged) {
+    throw new Error('Failed to merge sculpted mountain range geometries');
+  }
+  merged.computeBoundingSphere();
+
+  const sampleHeight = (x: number, z: number): number => {
+    let maxH = 0;
+    for (let i = 0; i < SCULPTED_MOUNTAIN_CLUSTERS.length; i++) {
+      const c = SCULPTED_MOUNTAIN_CLUSTERS[i];
+      if (Math.abs(x - c.x) > c.wx * 0.55 || Math.abs(z - c.z) > c.wz * 0.55) continue;
+      const h = evalClusterHeight(c, x, z);
+      if (h > maxH) maxH = h;
+    }
+    return maxH > 0 ? baseY + maxH : baseY;
+  };
+
+  return { geometry: merged, sampleHeight };
+}

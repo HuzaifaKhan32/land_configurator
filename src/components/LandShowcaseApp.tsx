@@ -235,24 +235,28 @@ export function LandShowcaseApp() {
 
       {/* Top HUD Bar */}
       <header
-        className={`pointer-events-none fixed left-3 right-3 top-3 flex items-center justify-between gap-2 sm:left-5 sm:right-5 sm:top-4 ${selectedPlot ? 'z-20' : 'z-30'
+        className={`pointer-events-none fixed left-[calc(env(safe-area-inset-left)+0.75rem)] right-[calc(env(safe-area-inset-right)+0.75rem)] top-[calc(env(safe-area-inset-top)+0.625rem)] flex items-center justify-between gap-2 sm:left-5 sm:right-5 sm:top-[calc(env(safe-area-inset-top)+1rem)] ${selectedPlot ? 'z-20' : 'z-30'
           }`}
       >
         <button
           type="button"
           onClick={handleBackToOverview}
           aria-label="Al Jannat Farmhouse Discovery - Reset View"
-          className="pointer-events-auto shrink-0 transition-transform duration-200 hover:scale-[1.02] active:scale-[0.99]"
+          className="pointer-events-auto relative shrink-0 transition-transform duration-200 hover:scale-[1.02] active:scale-[0.99]"
         >
+          <span
+            aria-hidden="true"
+            className="pointer-events-none absolute -inset-x-5 -inset-y-2.5 rounded-full bg-[radial-gradient(closest-side,rgba(0,0,0,0.72)_0%,rgba(0,0,0,0.40)_54%,rgba(0,0,0,0)_100%)]"
+          />
           <img
             src="/images/logos/al-jannat-logo.webp"
             alt="Al Jannat Farmhouse Discovery"
-            className="h-12 w-auto object-contain drop-shadow-[0_2px_8px_rgba(38,32,25,0.28)] sm:h-20"
+            className="relative z-10 h-10 w-auto object-contain min-[390px]:h-12 sm:h-16 lg:h-20"
           />
         </button>
 
         {/* Search Box, 3D/90° Top Switcher & Reset View Controls */}
-        <div className="pointer-events-auto flex items-center gap-1.5 sm:gap-2">
+        <div className="pointer-events-auto flex items-center gap-1 min-[390px]:gap-1.5 sm:gap-2">
           <div
             aria-hidden={Boolean(selectedPlot)}
             className={`transition-all duration-200 ease-out ${selectedPlot
@@ -318,7 +322,7 @@ export function LandShowcaseApp() {
       {/* Bottom Filter Bar & Controls Hint (smooth slide+fade when a plot is focused) */}
       <div
         aria-hidden={Boolean(selectedPlot)}
-        className={`pointer-events-none fixed bottom-12 left-3 right-3 z-20 flex flex-col items-center gap-2 transition-all duration-300 ease-out sm:bottom-4 sm:left-4 sm:right-4 ${selectedPlot ? 'translate-y-4 opacity-0' : 'translate-y-0 opacity-100'
+        className={`pointer-events-none fixed bottom-[calc(env(safe-area-inset-bottom)+3rem)] left-3 right-3 z-20 flex flex-col items-center gap-2 transition-all duration-300 ease-out sm:bottom-[calc(env(safe-area-inset-bottom)+1rem)] sm:left-4 sm:right-4 ${selectedPlot ? 'translate-y-4 opacity-0' : 'translate-y-0 opacity-100'
           }`}
       >
         <StatusFilterBar
@@ -340,7 +344,7 @@ export function LandShowcaseApp() {
       {/* HyperHex Company Watermark */}
       <div
         aria-hidden="true"
-        className={`pointer-events-none fixed bottom-2.5 right-3 z-20 select-none transition-opacity duration-200 sm:bottom-4 sm:right-5 ${selectedPlot ? 'opacity-0 md:opacity-80' : 'opacity-85'
+        className={`pointer-events-none fixed bottom-[calc(env(safe-area-inset-bottom)+0.625rem)] right-[calc(env(safe-area-inset-right)+0.75rem)] z-20 select-none transition-opacity duration-200 sm:bottom-[calc(env(safe-area-inset-bottom)+1rem)] sm:right-5 ${selectedPlot ? 'opacity-0 md:opacity-80' : 'opacity-85'
           }`}
       >
         <img

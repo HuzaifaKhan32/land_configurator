@@ -246,25 +246,27 @@ function SceneSuspenseFallback() {
 function SelectedPlotBlurSync({
   selectedPlot,
   overlayRef,
+  disabled = false,
 }: {
   selectedPlot: DiscoveredPlot | null;
   overlayRef: React.RefObject<HTMLDivElement | null>;
+  disabled?: boolean;
 }) {
   const { camera, size } = useThree();
   const tempVec = useMemo(() => new THREE.Vector3(), []);
   const lastMaskRef = useRef('');
 
   useEffect(() => {
-    if (!selectedPlot && overlayRef.current) {
+    if ((!selectedPlot || disabled) && overlayRef.current) {
       lastMaskRef.current = '';
       overlayRef.current.style.maskImage = '';
       overlayRef.current.style.removeProperty('-webkit-mask-image');
     }
-  }, [selectedPlot, overlayRef]);
+  }, [selectedPlot, disabled, overlayRef]);
 
   useFrame(() => {
     const el = overlayRef.current;
-    if (!el || !selectedPlot) return;
+    if (!el || !selectedPlot || disabled) return;
     if (size.width < 768) return;
 
     const pts = selectedPlot.bounds.footprint;
@@ -604,6 +606,7 @@ function LandSceneContent({
     const nonPlotOriginals = new Map<THREE.Mesh, THREE.Material | THREE.Material[]>();
     const origRaycasts = new Map<THREE.Mesh, THREE.Mesh['raycast']>();
     const origPosY = new Map<THREE.Mesh, number>();
+    const hiddenOriginals = new Map<THREE.Object3D, boolean>();
 
     const planRoadAsphalt = createMarkedAsphaltRoadMaterial('plan');
     const cube427Asphalt = createMarkedAsphaltRoadMaterial('cube427');
@@ -708,7 +711,7 @@ function LandSceneContent({
     gltf.scene.traverse((obj) => {
       if (!(obj instanceof THREE.Mesh)) return;
       obj.castShadow = !isMobileViewport;
-      obj.receiveShadow = true;
+      obj.receiveShadow = !isMobileViewport;
 
       if (discovery.meshToPlotName.has(obj.uuid)) {
         obj.castShadow = false;
@@ -720,12 +723,17 @@ function LandSceneContent({
       obj.raycast = noopRaycast;
 
       const logicalKey = normalizeMeshKey(resolveLogicalMeshName(obj));
+      if (logicalKey === 'plane022') {
+        hiddenOriginals.set(obj, obj.visible);
+        obj.visible = false;
+        return;
+      }
       if (ROAD_SURFACE_KEYS.has(logicalKey)) {
         nonPlotOriginals.set(obj, obj.material);
         applyWorldPlanarXZUVs(obj, 12, true);
         obj.material = logicalKey === 'cube427' ? cube427Asphalt.material : planRoadAsphalt.material;
         obj.castShadow = false;
-        obj.receiveShadow = true;
+        obj.receiveShadow = !isMobileViewport;
         if (logicalKey === 'plane003') {
           origPosY.set(obj, obj.position.y);
           obj.position.y += 0.02;
@@ -739,7 +747,7 @@ function LandSceneContent({
           obj.geometry.computeVertexNormals();
         }
         obj.material = roadCurbMat;
-        obj.receiveShadow = true;
+        obj.receiveShadow = !isMobileViewport;
       } else {
         // Smooth flickering road-side borders/checkerboards/pavers & tint Grass seedbeds lush green
         const isPlane024 = logicalKey === 'plane024';
@@ -845,6 +853,9 @@ function LandSceneContent({
       for (const [mesh, y] of origPosY.entries()) {
         mesh.position.y = y;
       }
+      for (const [obj, vis] of hiddenOriginals.entries()) {
+        obj.visible = vis;
+      }
       Object.values(pool.regular).forEach((m) => m.dispose());
       Object.values(pool.agri).forEach((m) => m.dispose());
       plotMatPoolRef.current = null;
@@ -858,6 +869,7 @@ function LandSceneContent({
       nonPlotOriginals.clear();
       origRaycasts.clear();
       origPosY.clear();
+      hiddenOriginals.clear();
     };
   }, [gltf.scene, discovery, invalidate, isMobileViewport]);
 
@@ -876,12 +888,12 @@ function LandSceneContent({
       const isAvailable = plot.status === 'available';
 
       let targetMat: THREE.MeshStandardMaterial;
-      if (selectedPlotName && !isSelected) {
+      if (isSelected) {
         targetMat = set.default;
-      } else if (isFilteredOut && !isSelected) {
+      } else if (selectedPlotName) {
+        targetMat = set.default;
+      } else if (isFilteredOut) {
         targetMat = set.dimmed;
-      } else if (isSelected) {
-        targetMat = isAvailable ? set.selectedAvailable : set.selectedReserved;
       } else if (isHovered) {
         targetMat = isAvailable ? set.hoverAvailable : set.hoverReserved;
       } else if (statusFilter !== 'all') {
@@ -956,7 +968,8 @@ function LandSceneContent({
     if (!down) return;
 
     const dragDist = Math.hypot(e.clientX - down.x, e.clientY - down.y);
-    if (dragDist > 6) return;
+    const maxTapDist = e.pointerType === 'touch' ? 10 : 6;
+    if (dragDist > maxTapDist) return;
 
     const hitMesh = e.object as THREE.Mesh;
     const plotName = discovery.meshToPlotName.get(hitMesh.uuid);
@@ -982,25 +995,26 @@ function LandSceneContent({
 
   return (
     <>
-      <color attach="background" args={['#DFC496']} />
-      <fog attach="fog" args={['#DFC496', 540, 1520]} />
+      <color attach="background" args={['#e2caa0']} />
+      <fogExp2 attach="fog" args={['#e2caa0', 0.00052]} />
 
-      <ambientLight color="#FFF3DF" intensity={isMobileViewport ? 0.72 : 0.58} />
-      <hemisphereLight args={['#FFF5E2', '#C9A26B', isMobileViewport ? 0.62 : 0.42]} />
+      <ambientLight color="#FFF0D8" intensity={isMobileViewport ? 0.52 : 0.36} />
+      <hemisphereLight args={['#ffe8c8', '#6b5d4d', isMobileViewport ? 0.68 : 0.55]} />
       <directionalLight
-        position={[180, 175, 130]}
-        intensity={isMobileViewport ? 1.42 : 1.35}
-        color="#FFF1D6"
+        position={[245, 152, 170]}
+        intensity={isMobileViewport ? 1.48 : 1.55}
+        color="#FFE8C4"
         castShadow={!isMobileViewport}
-        shadow-mapSize-width={1024}
-        shadow-mapSize-height={1024}
-        shadow-camera-near={10}
-        shadow-camera-far={1200}
-        shadow-camera-left={-320}
-        shadow-camera-right={320}
-        shadow-camera-top={320}
-        shadow-camera-bottom={-320}
-        shadow-bias={-0.0005}
+        shadow-mapSize-width={2048}
+        shadow-mapSize-height={2048}
+        shadow-camera-near={20}
+        shadow-camera-far={1500}
+        shadow-camera-left={-440}
+        shadow-camera-right={440}
+        shadow-camera-top={440}
+        shadow-camera-bottom={-440}
+        shadow-bias={-0.0004}
+        shadow-normalBias={0.04}
       />
 
       <Environment resolution={isMobileViewport ? 64 : 128} frames={1}>
@@ -1032,13 +1046,19 @@ function LandSceneContent({
 
       {!isMobileViewport && <BakeShadows />}
 
-      <SurroundingLandscape sceneBounds={discovery.sceneBounds} sceneRoot={gltf.scene} />
+      <SurroundingLandscape
+        sceneBounds={discovery.sceneBounds}
+        sceneRoot={gltf.scene}
+        plots={discovery.plots}
+        isMobile={isMobileViewport}
+      />
 
       <EstateDetails
         plots={effectivePlots}
         statusFilter={statusFilter}
         selectedPlotName={selectedPlotName}
         hoveredPlotName={hoveredPlotName}
+        isMobile={isMobileViewport}
       />
 
       <primitive
@@ -1052,7 +1072,7 @@ function LandSceneContent({
       {selectedPlot && selectedMeshes.length > 0 && (
         <SelectedPlotOutline
           meshes={selectedMeshes}
-          accentHex={selectedPlot.status === 'available' ? '#059669' : '#d97706'}
+          accentHex="#e5be67"
         />
       )}
 
@@ -1063,7 +1083,11 @@ function LandSceneContent({
         viewMode={viewMode}
       />
 
-      <SelectedPlotBlurSync selectedPlot={selectedPlot} overlayRef={blurOverlayRef} />
+      <SelectedPlotBlurSync
+        selectedPlot={selectedPlot}
+        overlayRef={blurOverlayRef}
+        disabled={isMobileViewport}
+      />
       <HoverPlotPinPillSync
         hoveredPlot={hoveredPlot}
         selectedPlotName={selectedPlotName}
@@ -1083,16 +1107,13 @@ function LandSceneContent({
 
 export const LandCanvas = memo(function LandCanvas(props: LandCanvasProps) {
   const [contextLost, setContextLost] = useState(false);
-  const [isMobileViewport, setIsMobileViewport] = useState(() =>
-    typeof window !== 'undefined' ? window.innerWidth < 640 : false
+  const [isCompactDevice] = useState(() =>
+    typeof window !== 'undefined'
+      ? window.matchMedia('(pointer: coarse)').matches ||
+        Math.min(window.innerWidth, window.innerHeight) < 640
+      : false
   );
   const blurOverlayRef = useRef<HTMLDivElement>(null);
-
-  useEffect(() => {
-    const update = () => setIsMobileViewport(window.innerWidth < 640);
-    window.addEventListener('resize', update, { passive: true });
-    return () => window.removeEventListener('resize', update);
-  }, []);
   const landmarkPinRefs = useRef<Array<HTMLDivElement | null>>([]);
   const hoverPillRef = useRef<HTMLDivElement>(null);
   const hoverInnerRef = useRef<HTMLDivElement>(null);
@@ -1101,7 +1122,7 @@ export const LandCanvas = memo(function LandCanvas(props: LandCanvasProps) {
   const hoverStatusRef = useRef<HTMLSpanElement>(null);
 
   return (
-    <div className="relative h-full w-full">
+    <div className="relative h-full w-full touch-none">
       {contextLost && (
         <div className="absolute inset-0 z-30 flex items-center justify-center bg-[#16120c]/90 p-6 text-center backdrop-blur-md">
           <div className="rounded-2xl border border-[#d4af64]/45 bg-[#18140f]/95 p-5 text-sm text-[#fbf7ee] shadow-2xl shadow-black/50">
@@ -1112,17 +1133,19 @@ export const LandCanvas = memo(function LandCanvas(props: LandCanvasProps) {
 
       <SceneErrorBoundary>
         <Canvas
-          dpr={isMobileViewport ? [1, 1.35] : [1, 1.25]}
+          dpr={isCompactDevice ? [1, 1.25] : [1, 1.5]}
           frameloop="demand"
-          shadows={!isMobileViewport}
+          shadows={!isCompactDevice}
           gl={{
             antialias: true,
             powerPreference: 'high-performance',
             toneMapping: THREE.ACESFilmicToneMapping,
-            toneMappingExposure: 1.0,
+            toneMappingExposure: 1.05,
           }}
           camera={{ fov: 48, near: 12, far: 3600, position: [291, 248, -15] }}
           onCreated={({ gl }) => {
+            gl.outputColorSpace = THREE.SRGBColorSpace;
+            gl.shadowMap.type = THREE.PCFSoftShadowMap;
             const canvasEl = gl.domElement;
             const handleLost = (e: Event) => {
               e.preventDefault();
@@ -1136,7 +1159,7 @@ export const LandCanvas = memo(function LandCanvas(props: LandCanvasProps) {
           <Suspense fallback={<SceneSuspenseFallback />}>
             <LandSceneContent
               {...props}
-              isMobileViewport={isMobileViewport}
+              isMobileViewport={isCompactDevice}
               blurOverlayRef={blurOverlayRef}
               landmarkPinRefs={landmarkPinRefs}
               hoverPillRef={hoverPillRef}
@@ -1166,8 +1189,8 @@ export const LandCanvas = memo(function LandCanvas(props: LandCanvasProps) {
               <div
                 className={
                   isParent
-                    ? 'flex items-center gap-2 whitespace-nowrap rounded-full border border-[#e5be67]/75 bg-[#18140f]/95 px-4 py-1.5 text-[13px] font-extrabold tracking-tight text-[#fbf7ee] shadow-xl shadow-black/40'
-                    : 'flex items-center gap-1.5 whitespace-nowrap rounded-full border border-[#d4af64]/45 bg-[#18140f]/95 px-3 py-1 text-[11px] font-bold tracking-tight text-[#fbf7ee] shadow-lg shadow-black/35'
+                    ? 'flex items-center gap-1.5 whitespace-nowrap rounded-full border border-[#e5be67]/75 bg-[#18140f]/95 px-3 py-1 text-[11px] font-extrabold tracking-tight text-[#fbf7ee] shadow-xl shadow-black/40 sm:gap-2 sm:px-4 sm:py-1.5 sm:text-[13px]'
+                    : 'flex items-center gap-1.5 whitespace-nowrap rounded-full border border-[#d4af64]/45 bg-[#18140f]/95 px-2.5 py-0.5 text-[10px] font-bold tracking-tight text-[#fbf7ee] shadow-lg shadow-black/35 sm:px-3 sm:py-1 sm:text-[11px]'
                 }
               >
                 {pin.id === 'gate' ? (

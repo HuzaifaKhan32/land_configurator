@@ -553,32 +553,121 @@ export function expandPolygonXZ(
 }
 
 /**
- * Computes a strict 90° straight top-down view centered on the clicked plot's
- * centroid (shifted slightly left of the right-hand sidebar on wide screens).
+ * Computes the dominant 4-fold alignment angle (in [-pi/4, +pi/4]) of a plot's
+ * footprint edges so tilted parcels rotate upright when focused.
+ */
+export function computePlotAlignmentAngle(footprint: Array<[number, number]>): number {
+  const n = footprint?.length ?? 0;
+  if (n < 3) return 0;
+
+  let sx = 0;
+  let sy = 0;
+  for (let i = 0; i < n; i++) {
+    const a = footprint[i];
+    const b = footprint[(i + 1) % n];
+    const dx = b[0] - a[0];
+    const dz = b[1] - a[1];
+    const len = Math.hypot(dx, dz);
+    if (len < 0.5) continue;
+    const ang = Math.atan2(dz, dx);
+    sx += len * Math.cos(4 * ang);
+    sy += len * Math.sin(4 * ang);
+  }
+
+  if (sx * sx + sy * sy < 1e-6) return 0;
+  const theta = Math.atan2(sy, sx) / 4;
+  return Math.abs(theta) < THREE.MathUtils.degToRad(6) ? 0 : theta;
+}
+
+/**
+ * Computes a strict 90° top-down view rotated to align with the clicked plot's
+ * orientation, zoomed and shifted so the plot stays centered with clear room
+ * beside the desktop sidebar or above the mobile details card.
  */
 export function computePlotTopViewCamera(
   plotBounds: PlotBoundsInfo,
-  aspect = 16 / 9
+  aspect = 16 / 9,
+  viewportWidth?: number
 ): { position: THREE.Vector3; target: THREE.Vector3 } {
-  const safeAspect = Math.max(0.5, aspect);
-  const maxSpan = Math.max(plotBounds.size[0], plotBounds.size[2], 24);
+  const safeAspect = Math.max(0.45, aspect);
+  const theta = computePlotAlignmentAngle(plotBounds.footprint);
+  const cosT = Math.cos(theta);
+  const sinT = Math.sin(theta);
 
-  // On desktop, offset target slightly toward -Z (screen-right) so the plot sits centered left of the sidebar
-  const sidebarShiftZ = safeAspect > 1.1 ? maxSpan * 0.14 : 0;
+  // Camera horizontal offset (+cosT, +sinT) puts:
+  //   Screen-DOWN  = (+cosT, +sinT)
+  //   Screen-UP    = (-cosT, -sinT)
+  //   Screen-RIGHT = (+sinT, -cosT)
+  const downX = cosT;
+  const downZ = sinT;
+  const rightX = sinT;
+  const rightZ = -cosT;
+
+  let spanScreenX = plotBounds.size[2];
+  let spanScreenY = plotBounds.size[0];
+  const pts = plotBounds.footprint;
+  if (pts && pts.length >= 3) {
+    let minRX = Infinity;
+    let maxRX = -Infinity;
+    let minRY = Infinity;
+    let maxRY = -Infinity;
+    const cx = plotBounds.centroid[0];
+    const cz = plotBounds.centroid[1];
+    for (const [px, pz] of pts) {
+      const dx = px - cx;
+      const dz = pz - cz;
+      const rx = dx * rightX + dz * rightZ;
+      const ry = dx * -downX + dz * -downZ;
+      if (rx < minRX) minRX = rx;
+      if (rx > maxRX) maxRX = rx;
+      if (ry < minRY) minRY = ry;
+      if (ry > maxRY) maxRY = ry;
+    }
+    spanScreenX = Math.max(12, maxRX - minRX);
+    spanScreenY = Math.max(12, maxRY - minRY);
+  }
+
+  const tanHalfFov = Math.tan(THREE.MathUtils.degToRad(24)); // half of Canvas fov=48
+  const isMobileLayout = viewportWidth !== undefined ? viewportWidth < 768 : aspect < 1.0;
+
+  let height: number;
+  let shiftRight = 0;
+  let shiftDown = 0;
+
+  if (isMobileLayout) {
+    const hY = spanScreenY / (0.35 * 2 * tanHalfFov);
+    const hX = spanScreenX / (0.74 * 2 * tanHalfFov * safeAspect);
+    height = Math.min(620, Math.max(hX, hY, 74));
+    const visH = 2 * height * tanHalfFov;
+    // Shift camera target Screen-DOWN so the plot sits cleanly above the bottom card & tooltip
+    shiftDown = 0.16 * visH;
+  } else {
+    const drawerPx = (viewportWidth ?? 1280) >= 1024 ? 380 : 340;
+    const sidebarFrac = THREE.MathUtils.clamp(
+      drawerPx / Math.max(768, viewportWidth ?? 1280),
+      0.22,
+      0.44
+    );
+    const hX = spanScreenX / (0.62 * (1 - sidebarFrac) * 2 * tanHalfFov * safeAspect);
+    const hY = spanScreenY / (0.58 * 2 * tanHalfFov);
+    height = Math.min(520, Math.max(hX, hY, 64));
+    const visW = 2 * height * tanHalfFov * safeAspect;
+    // Shift camera target Screen-RIGHT so the plot sits centered left of the right-hand drawer
+    shiftRight = sidebarFrac * 0.5 * visW;
+  }
+
   const target = new THREE.Vector3(
-    plotBounds.centroid[0],
+    plotBounds.centroid[0] + rightX * shiftRight + downX * shiftDown,
     plotBounds.max[1],
-    plotBounds.centroid[1] - sidebarShiftZ
+    plotBounds.centroid[1] + rightZ * shiftRight + downZ * shiftDown
   );
 
-  const height = Math.max(
-    plotBounds.size[0] * 1.32,
-    (plotBounds.size[2] * 1.08) / Math.max(0.65, safeAspect),
-    58
+  // Tiny aligned horizontal offset preserves plot rotation with zero gimbal flip at ~89.8°
+  const position = new THREE.Vector3(
+    target.x + cosT * 0.35,
+    plotBounds.max[1] + height,
+    target.z + sinT * 0.35
   );
-
-  // Tiny +0.25 X offset preserves the exact orientation with zero gimbal flip at ~89.8°
-  const position = new THREE.Vector3(target.x + 0.25, plotBounds.max[1] + height, target.z);
 
   return { position, target };
 }
