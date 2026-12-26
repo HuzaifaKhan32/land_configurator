@@ -2,9 +2,9 @@
 
 import dynamic from 'next/dynamic';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { Box, Map as MapIcon, RotateCcw } from 'lucide-react';
+import { DomeHeader } from '@/components/DomeHeader';
+import { IntroVideoOverlay } from '@/components/IntroVideoOverlay';
 import { PlotDetailDrawer } from '@/components/PlotDetailDrawer';
-import { PlotSearchBox } from '@/components/PlotSearchBox';
 import { StatusFilterBar } from '@/components/StatusFilterBar';
 import { findPlotByShareParam, getPlotShareSlug } from '@/data/plots';
 import { applyStatusOverrides, fetchLivePlotStatuses } from '@/lib/sheetStatuses';
@@ -25,6 +25,8 @@ const LandCanvas = dynamic(
   }
 );
 
+type IntroPhase = 'loading' | 'playing' | 'transitioning' | 'revealed';
+
 export function LandShowcaseApp() {
   const [plots, setPlots] = useState<DiscoveredPlot[]>([]);
   const [statusOverrides, setStatusOverrides] = useState<Record<string, PlotStatus>>({});
@@ -36,24 +38,83 @@ export function LandShowcaseApp() {
   const [viewMode, setViewMode] = useState<ViewMode>('3d');
 
   const [isSceneReady, setIsSceneReady] = useState(false);
+  const [introPhase, setIntroPhase] = useState<IntroPhase>('loading');
+  const [isVideoReady, setIsVideoReady] = useState(false);
+  const [skipVideo, setSkipVideo] = useState(false);
   const [loaderFading, setLoaderFading] = useState(false);
   const [loaderDismissed, setLoaderDismissed] = useState(false);
+  const [uiEntranceComplete, setUiEntranceComplete] = useState(false);
 
   const [cameraCommand, setCameraCommand] = useState<CameraCommand>({
     type: 'overview',
     nonce: 0,
   });
 
-  // Dismiss the logo animation immediately once the first 3D frame is painted
+  // Skip the intro video for shared plot links or reduced-motion preferences
   useEffect(() => {
-    if (!isSceneReady) return;
+    if (typeof window === 'undefined') return;
+    const hasPlotParam = Boolean(new URLSearchParams(window.location.search).get('plot'));
+    const prefersReducedMotion = window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+    if (hasPlotParam || prefersReducedMotion) {
+      setSkipVideo(true);
+    }
+  }, []);
+
+  // Safety timeout so a stalled video download never traps the user on the loader
+  useEffect(() => {
+    if (introPhase !== 'loading' || skipVideo || isVideoReady) return;
+    const timer = window.setTimeout(() => setSkipVideo(true), 4500);
+    return () => window.clearTimeout(timer);
+  }, [introPhase, skipVideo, isVideoReady]);
+
+  // Normal path: start intro video and dismiss loader once video can play
+  useEffect(() => {
+    if (skipVideo || !isVideoReady || introPhase !== 'loading') return;
+    setIntroPhase('playing');
+    setLoaderFading(true);
+    const dismissTimer = window.setTimeout(() => setLoaderDismissed(true), 350);
+    return () => window.clearTimeout(dismissTimer);
+  }, [skipVideo, isVideoReady, introPhase]);
+
+  // Skip/fallback path: reveal 3D scene directly once WebGL paints frame 1
+  useEffect(() => {
+    if (!skipVideo || !isSceneReady || introPhase !== 'loading') return;
+    setIntroPhase('revealed');
     setLoaderFading(true);
     const dismissTimer = window.setTimeout(() => setLoaderDismissed(true), 320);
     return () => window.clearTimeout(dismissTimer);
-  }, [isSceneReady]);
+  }, [skipVideo, isSceneReady, introPhase]);
+
+  // Unmount video overlay cleanly once crossfade completes
+  useEffect(() => {
+    if (introPhase !== 'transitioning') return;
+    const timer = window.setTimeout(() => setIntroPhase('revealed'), 720);
+    return () => window.clearTimeout(timer);
+  }, [introPhase]);
+
+  const uiRevealed = introPhase === 'transitioning' || introPhase === 'revealed';
+
+  // Clear entrance transition delays once the one-by-one reveal finishes
+  useEffect(() => {
+    if (!uiRevealed) return;
+    const timer = window.setTimeout(() => setUiEntranceComplete(true), 1200);
+    return () => window.clearTimeout(timer);
+  }, [uiRevealed]);
 
   const handleSceneReady = useCallback(() => {
     setIsSceneReady(true);
+  }, []);
+
+  const handleVideoReady = useCallback(() => {
+    setIsVideoReady(true);
+  }, []);
+
+  const handleStartTransition = useCallback(() => {
+    setIntroPhase((prev) => (prev === 'revealed' ? prev : 'transitioning'));
+  }, []);
+
+  const handleVideoError = useCallback(() => {
+    setSkipVideo(true);
   }, []);
 
   const deepLinkAppliedRef = useRef(false);
@@ -204,11 +265,23 @@ export function LandShowcaseApp() {
         onSceneReady={handleSceneReady}
       />
 
+      {/* Intro Video Overlay (plays while 3D scene prepares silently underneath) */}
+      {!skipVideo && introPhase !== 'revealed' && (
+        <IntroVideoOverlay
+          isPlaying={introPhase === 'playing'}
+          isTransitioning={introPhase === 'transitioning'}
+          isSceneReady={isSceneReady}
+          onVideoReady={handleVideoReady}
+          onStartTransition={handleStartTransition}
+          onVideoError={handleVideoError}
+        />
+      )}
+
       {/* Fast Animated Logo Startup Loader */}
       {!loaderDismissed && (
         <div
           aria-live="polite"
-          aria-busy={!isSceneReady}
+          aria-busy={skipVideo ? !isSceneReady : !isVideoReady}
           aria-label="Loading Al Jannat Farmhouse Discovery"
           className={`fixed inset-0 z-50 flex items-center justify-center bg-[#16120c] transition-opacity duration-300 ease-out ${loaderFading ? 'pointer-events-none opacity-0' : 'opacity-100'
             }`}
@@ -233,106 +306,50 @@ export function LandShowcaseApp() {
         </div>
       )}
 
-      {/* Top HUD Bar */}
-      <header
-        className={`pointer-events-none fixed left-[calc(env(safe-area-inset-left)+0.75rem)] right-[calc(env(safe-area-inset-right)+0.75rem)] top-[calc(env(safe-area-inset-top)+0.625rem)] flex items-center justify-between gap-2 sm:left-5 sm:right-5 sm:top-[calc(env(safe-area-inset-top)+1rem)] ${selectedPlot ? 'z-20' : 'z-30'
-          }`}
-      >
-        <button
-          type="button"
-          onClick={handleBackToOverview}
-          aria-label="Al Jannat Farmhouse Discovery - Reset View"
-          className="pointer-events-auto relative shrink-0 transition-transform duration-200 hover:scale-[1.02] active:scale-[0.99]"
-        >
-          <span
-            aria-hidden="true"
-            className="pointer-events-none absolute -inset-x-5 -inset-y-2.5 rounded-full bg-[radial-gradient(closest-side,rgba(0,0,0,0.72)_0%,rgba(0,0,0,0.40)_54%,rgba(0,0,0,0)_100%)]"
-          />
-          <img
-            src="/images/logos/al-jannat-logo.webp"
-            alt="Al Jannat Farmhouse Discovery"
-            className="relative z-10 h-10 w-auto object-contain min-[390px]:h-12 sm:h-16 lg:h-20"
-          />
-        </button>
+      {/* Floating Dome Header */}
+      <DomeHeader
+        plots={effectivePlots}
+        selectedPlotName={selectedPlotName}
+        hasSelectedPlot={Boolean(selectedPlot)}
+        viewMode={viewMode}
+        onSwitchViewMode={handleSwitchViewMode}
+        onSelectPlot={handleSelectPlot}
+        onResetToOverview={handleBackToOverview}
+        isRevealed={uiRevealed}
+        isEntranceComplete={uiEntranceComplete}
+      />
 
-        {/* Search Box, 3D/90° Top Switcher & Reset View Controls */}
-        <div className="pointer-events-auto flex items-center gap-1 min-[390px]:gap-1.5 sm:gap-2">
-          <div
-            aria-hidden={Boolean(selectedPlot)}
-            className={`transition-all duration-200 ease-out ${selectedPlot
-              ? 'pointer-events-none w-0 scale-95 overflow-hidden opacity-0'
-              : 'scale-100 opacity-100'
-              }`}
-          >
-            <PlotSearchBox
-              plots={effectivePlots}
-              selectedPlotName={selectedPlotName}
-              onSelectPlot={handleSelectPlot}
-            />
-          </div>
-
-          <div
-            role="group"
-            aria-label="Camera View Mode"
-            className="inline-flex items-center rounded-full border border-[#d4af64]/45 bg-[#18140f]/95 p-0.5 shadow-xl shadow-black/30 sm:backdrop-blur-2xl"
-          >
-            <button
-              type="button"
-              onClick={() => handleSwitchViewMode('3d')}
-              aria-pressed={viewMode === '3d'}
-              className={`inline-flex items-center gap-1 rounded-full px-2.5 py-1.5 text-[11px] font-semibold transition-all duration-200 sm:px-3 sm:text-xs ${
-                viewMode === '3d'
-                  ? 'bg-[#e5be67] text-[#1a140c] shadow-sm'
-                  : 'text-[#dfd4be] hover:text-[#fbf7ee]'
-              }`}
-            >
-              <Box className="h-3 w-3 shrink-0" />
-              <span className="sm:hidden">3D</span>
-              <span className="hidden sm:inline">3D View</span>
-            </button>
-            <button
-              type="button"
-              onClick={() => handleSwitchViewMode('top')}
-              aria-pressed={viewMode === 'top'}
-              className={`inline-flex items-center gap-1 rounded-full px-2.5 py-1.5 text-[11px] font-semibold transition-all duration-200 sm:px-3 sm:text-xs ${
-                viewMode === 'top'
-                  ? 'bg-[#e5be67] text-[#1a140c] shadow-sm'
-                  : 'text-[#dfd4be] hover:text-[#fbf7ee]'
-              }`}
-            >
-              <MapIcon className="h-3 w-3 shrink-0" />
-              <span className="sm:hidden">90°</span>
-              <span className="hidden sm:inline">90° Top</span>
-            </button>
-          </div>
-
-          <button
-            type="button"
-            onClick={handleBackToOverview}
-            aria-label="Reset View"
-            title="Reset View"
-            className="group inline-flex items-center gap-1.5 rounded-full border border-[#d4af64]/45 bg-[#18140f]/95 p-2 text-xs font-semibold text-[#fbf7ee] shadow-xl shadow-black/30 transition-all duration-200 hover:-translate-y-0.5 hover:border-[#e5be67]/70 hover:bg-[#231d15] active:translate-y-0 sm:px-4 sm:py-2 sm:backdrop-blur-2xl"
-          >
-            <RotateCcw className="h-3.5 w-3.5 text-[#e5be67] transition-transform duration-300 group-hover:-rotate-45" />
-            <span className="hidden sm:inline">Reset View</span>
-          </button>
-        </div>
-      </header>
-
-      {/* Bottom Filter Bar & Controls Hint (smooth slide+fade when a plot is focused) */}
+      {/* Bottom Filter Bar & Controls Hint (staggered reveal after intro; hides when a plot is focused) */}
       <div
-        aria-hidden={Boolean(selectedPlot)}
-        className={`pointer-events-none fixed bottom-[calc(env(safe-area-inset-bottom)+3rem)] left-3 right-3 z-20 flex flex-col items-center gap-2 transition-all duration-300 ease-out sm:bottom-[calc(env(safe-area-inset-bottom)+1rem)] sm:left-4 sm:right-4 ${selectedPlot ? 'translate-y-4 opacity-0' : 'translate-y-0 opacity-100'
-          }`}
+        aria-hidden={!uiRevealed || Boolean(selectedPlot)}
+        className="pointer-events-none fixed bottom-[calc(env(safe-area-inset-bottom)+3rem)] left-3 right-3 z-20 flex flex-col items-center gap-2 sm:bottom-[calc(env(safe-area-inset-bottom)+1rem)] sm:left-4 sm:right-4"
       >
-        <StatusFilterBar
-          plots={effectivePlots}
-          activeFilter={statusFilter}
-          onFilterChange={setStatusFilter}
-          disabled={Boolean(selectedPlot)}
-        />
+        <div
+          className={`transition-all ease-[cubic-bezier(0.22,1,0.36,1)] ${
+            !uiEntranceComplete ? 'duration-[600ms] delay-[640ms]' : 'duration-300 delay-0'
+          } ${
+            !uiRevealed || selectedPlot
+              ? 'pointer-events-none translate-y-6 scale-95 opacity-0'
+              : 'translate-y-0 scale-100 opacity-100'
+          }`}
+        >
+          <StatusFilterBar
+            plots={effectivePlots}
+            activeFilter={statusFilter}
+            onFilterChange={setStatusFilter}
+            disabled={!uiRevealed || Boolean(selectedPlot)}
+          />
+        </div>
 
-        <p className="hidden rounded-full border border-[#d4af64]/45 bg-[#18140f]/95 px-3.5 py-1 text-[11px] font-medium text-[#fbf7ee] shadow-lg backdrop-blur-xl sm:block">
+        <p
+          className={`hidden rounded-full border border-[#d4af64]/45 bg-[#18140f]/95 px-3.5 py-1 text-[11px] font-medium text-[#fbf7ee] shadow-lg backdrop-blur-xl transition-all ease-[cubic-bezier(0.22,1,0.36,1)] sm:block ${
+            !uiEntranceComplete ? 'duration-500 delay-[780ms]' : 'duration-300 delay-0'
+          } ${
+            !uiRevealed || selectedPlot
+              ? 'translate-y-3 opacity-0'
+              : 'translate-y-0 opacity-100'
+          }`}
+        >
           Drag to pan · Scroll to zoom · Click any plot for 90° top view ·{' '}
           <kbd className="rounded border border-[#d4af64]/40 bg-[#2a2319] px-1.5 py-0.5 font-mono text-[10px] font-semibold text-[#e5be67]">
             Esc
@@ -344,8 +361,15 @@ export function LandShowcaseApp() {
       {/* HyperHex Company Watermark */}
       <div
         aria-hidden="true"
-        className={`pointer-events-none fixed bottom-[calc(env(safe-area-inset-bottom)+0.625rem)] right-[calc(env(safe-area-inset-right)+0.75rem)] z-20 select-none transition-opacity duration-200 sm:bottom-[calc(env(safe-area-inset-bottom)+1rem)] sm:right-5 ${selectedPlot ? 'opacity-0 md:opacity-80' : 'opacity-85'
-          }`}
+        className={`pointer-events-none fixed bottom-[calc(env(safe-area-inset-bottom)+0.625rem)] right-[calc(env(safe-area-inset-right)+0.75rem)] z-20 select-none transition-all ease-[cubic-bezier(0.22,1,0.36,1)] sm:bottom-[calc(env(safe-area-inset-bottom)+1rem)] sm:right-5 ${
+          !uiEntranceComplete ? 'duration-500 delay-[880ms]' : 'duration-200 delay-0'
+        } ${
+          !uiRevealed
+            ? 'translate-y-2 opacity-0'
+            : selectedPlot
+              ? 'translate-y-0 opacity-0 md:opacity-80'
+              : 'translate-y-0 opacity-85'
+        }`}
       >
         <img
           src="/images/logos/hyperhex-logo.webp"

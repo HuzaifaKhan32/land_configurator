@@ -26,6 +26,17 @@ export default function RootLayout({
       <head>
         <link
           rel="preload"
+          href="/videos/hero-intro-poster.webp"
+          as="image"
+        />
+        <link
+          rel="preload"
+          href="/videos/hero-intro.mp4"
+          as="video"
+          type="video/mp4"
+        />
+        <link
+          rel="preload"
           href="/models/land_4.glb"
           as="fetch"
           crossOrigin="anonymous"

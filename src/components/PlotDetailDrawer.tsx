@@ -135,7 +135,7 @@ export function PlotDetailDrawer({
     <aside
       aria-label="Selected plot details"
       aria-hidden={!isOpen}
-      className={`fixed bottom-[calc(env(safe-area-inset-bottom)+0.75rem)] left-3 right-3 z-30 transition-all duration-300 ease-out md:bottom-4 md:left-auto md:right-4 md:top-20 md:w-[320px] lg:bottom-5 lg:right-5 lg:top-24 lg:w-[356px] ${
+      className={`fixed bottom-[calc(env(safe-area-inset-bottom)+0.75rem)] left-3 right-3 z-30 transition-all duration-300 ease-out md:bottom-4 md:left-auto md:right-4 md:top-4 md:w-[320px] lg:bottom-5 lg:right-5 lg:top-5 lg:w-[356px] ${
         isOpen
           ? 'pointer-events-auto translate-y-0 opacity-100 md:translate-x-0'
           : 'pointer-events-none translate-y-6 opacity-0 md:translate-y-0 md:translate-x-8'

@@ -1,6 +1,6 @@
 'use client';
 
-import { useEffect, useMemo, useRef, useState, type KeyboardEvent } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState, type KeyboardEvent } from 'react';
 import { ArrowUpRight, Search, X } from 'lucide-react';
 import { formatPlotArea } from '@/data/plots';
 import type { DiscoveredPlot, PlotStatus } from '@/types/plot';
@@ -9,6 +9,9 @@ interface PlotSearchBoxProps {
   plots: DiscoveredPlot[];
   selectedPlotName: string | null;
   onSelectPlot: (meshName: string) => void;
+  isMobileExpanded?: boolean;
+  onMobileExpandedChange?: (expanded: boolean) => void;
+  disabled?: boolean;
 }
 
 const STATUS_META: Record<PlotStatus, { label: string; dotClass: string; textClass: string }> = {
@@ -33,6 +36,9 @@ export function PlotSearchBox({
   plots,
   selectedPlotName,
   onSelectPlot,
+  isMobileExpanded = false,
+  onMobileExpandedChange,
+  disabled = false,
 }: PlotSearchBoxProps) {
   const [query, setQuery] = useState('');
   const [isOpen, setIsOpen] = useState(false);
@@ -40,16 +46,63 @@ export function PlotSearchBox({
 
   const containerRef = useRef<HTMLDivElement>(null);
   const inputRef = useRef<HTMLInputElement>(null);
+  const focusTimerRef = useRef<number | null>(null);
+
+  const clearFocusTimer = useCallback(() => {
+    if (focusTimerRef.current !== null) {
+      window.clearTimeout(focusTimerRef.current);
+      focusTimerRef.current = null;
+    }
+  }, []);
+
+  useEffect(() => {
+    return () => {
+      clearFocusTimer();
+    };
+  }, [clearFocusTimer]);
+
+  const collapseMobileSearch = useCallback(() => {
+    clearFocusTimer();
+    setQuery('');
+    setIsOpen(false);
+    inputRef.current?.blur();
+    onMobileExpandedChange?.(false);
+  }, [clearFocusTimer, onMobileExpandedChange]);
+
+  const openMobileSearch = useCallback(() => {
+    if (disabled) return;
+    clearFocusTimer();
+    onMobileExpandedChange?.(true);
+    setIsOpen(true);
+    focusTimerRef.current = window.setTimeout(() => {
+      inputRef.current?.focus();
+      focusTimerRef.current = null;
+    }, 120);
+  }, [clearFocusTimer, disabled, onMobileExpandedChange]);
+
+  useEffect(() => {
+    if (disabled) {
+      clearFocusTimer();
+      setIsOpen(false);
+      inputRef.current?.blur();
+    }
+  }, [clearFocusTimer, disabled]);
 
   useEffect(() => {
     const handlePointerDown = (e: PointerEvent) => {
       if (containerRef.current && !containerRef.current.contains(e.target as Node)) {
         setIsOpen(false);
+        if (isMobileExpanded) {
+          clearFocusTimer();
+          setQuery('');
+          inputRef.current?.blur();
+          onMobileExpandedChange?.(false);
+        }
       }
     };
     document.addEventListener('pointerdown', handlePointerDown);
     return () => document.removeEventListener('pointerdown', handlePointerDown);
-  }, []);
+  }, [clearFocusTimer, isMobileExpanded, onMobileExpandedChange]);
 
   const results = useMemo(() => {
     const q = query.trim().toLowerCase();
@@ -112,17 +165,23 @@ export function PlotSearchBox({
   }, [query, isOpen]);
 
   const selectPlotAndClose = (plot: DiscoveredPlot) => {
+    clearFocusTimer();
     onSelectPlot(plot.meshName);
     setQuery('');
     setIsOpen(false);
+    onMobileExpandedChange?.(false);
     inputRef.current?.blur();
   };
 
   const handleKeyDown = (e: KeyboardEvent<HTMLInputElement>) => {
     if (e.key === 'Escape') {
       e.stopPropagation();
+      clearFocusTimer();
       setIsOpen(false);
       inputRef.current?.blur();
+      if (isMobileExpanded) {
+        onMobileExpandedChange?.(false);
+      }
       return;
     }
 
@@ -153,26 +212,83 @@ export function PlotSearchBox({
     }
   };
 
+  const handleSearchIconClick = () => {
+    if (disabled) return;
+    if (typeof window !== 'undefined' && window.innerWidth < 768) {
+      if (!isMobileExpanded) {
+        openMobileSearch();
+      } else {
+        inputRef.current?.focus();
+      }
+      return;
+    }
+    setIsOpen(true);
+    inputRef.current?.focus();
+  };
+
+  const isHighlightedBorder = isOpen || isMobileExpanded;
+
   return (
-    <div ref={containerRef} className="relative">
-      {/* Expandable Dark-Gold Glass Pill Search Input */}
+    <div
+      ref={containerRef}
+      className={`pointer-events-auto relative transition-[width] duration-300 ease-[cubic-bezier(0.22,1,0.36,1)] ${
+        isMobileExpanded
+          ? 'w-full md:w-44 lg:w-52 xl:w-60'
+          : isOpen
+            ? 'w-8 sm:w-9 md:w-44 lg:w-52 xl:w-60'
+            : 'w-8 sm:w-9 md:w-36 lg:w-44 xl:w-52'
+      }`}
+    >
+      {/* Frosted Smoked-Obsidian Glass Search Input / Mobile Circular Icon Trigger */}
       <div
-        className={`group flex items-center gap-2 rounded-full border border-[#d4af64]/45 bg-[#18140f]/95 px-2.5 py-1.5 text-[#fbf7ee] shadow-xl shadow-black/30 transition-all duration-300 ease-out sm:px-3.5 sm:py-2 sm:backdrop-blur-xl ${
-          isOpen
-            ? 'w-36 min-[400px]:w-44 border-[#e5be67]/80 ring-2 ring-[#e5be67]/25 sm:w-72'
-            : 'w-28 min-[400px]:w-36 focus-within:w-36 min-[400px]:focus-within:w-44 focus-within:border-[#e5be67]/80 focus-within:ring-2 focus-within:ring-[#e5be67]/25 sm:w-52 sm:focus-within:w-72'
+        onClick={() => {
+          if (
+            !disabled &&
+            !isMobileExpanded &&
+            typeof window !== 'undefined' &&
+            window.innerWidth < 768
+          ) {
+            openMobileSearch();
+          }
+        }}
+        className={`group flex w-full items-center rounded-full border text-[#fbf7ee] shadow-[inset_0_1px_0_rgba(255,248,230,0.12),0_6px_20px_rgba(0,0,0,0.32)] backdrop-blur-xl backdrop-saturate-150 transition-all duration-300 ease-[cubic-bezier(0.22,1,0.36,1)] ${
+          isHighlightedBorder
+            ? 'border-[#e8cc86]/90 bg-[#12100d]/85 ring-1 ring-[#e5be67]/25'
+            : 'border-[#d4af64]/55 bg-[#12100d]/[0.72] hover:border-[#e5ca89]/80'
+        } ${
+          isMobileExpanded
+            ? 'h-9 justify-start gap-2 px-3 sm:h-10 md:h-9 md:px-3'
+            : 'h-8 cursor-pointer justify-center px-0 sm:h-9 md:h-9 md:cursor-default md:justify-start md:gap-2 md:px-3'
         }`}
       >
-        <Search
-          className={`h-3.5 w-3.5 shrink-0 transition-all duration-200 ${
-            isOpen ? 'scale-105 text-[#e5be67]' : 'text-[#c9bea8] group-focus-within:text-[#e5be67]'
-          }`}
-        />
+        <button
+          type="button"
+          onClick={(e) => {
+            e.stopPropagation();
+            handleSearchIconClick();
+          }}
+          disabled={disabled}
+          tabIndex={disabled ? -1 : 0}
+          aria-label={isMobileExpanded ? 'Focus plot search' : 'Open plot search'}
+          aria-expanded={isMobileExpanded}
+          className="flex shrink-0 items-center justify-center rounded-full p-0.5 transition-transform duration-200 active:scale-95 focus:outline-none"
+        >
+          <Search
+            className={`h-3.5 w-3.5 shrink-0 transition-colors duration-200 ${
+              isHighlightedBorder
+                ? 'text-[#e8cc86]'
+                : 'text-[#dfc07a] md:text-[#cfc3ac] md:group-focus-within:text-[#e8cc86]'
+            }`}
+          />
+        </button>
+
         <input
           ref={inputRef}
           type="text"
           inputMode="search"
           value={query}
+          disabled={disabled}
+          tabIndex={disabled ? -1 : undefined}
           onFocus={() => setIsOpen(true)}
           onChange={(e) => {
             setQuery(e.target.value);
@@ -185,8 +301,14 @@ export function PlotSearchBox({
           aria-controls="plot-search-listbox"
           role="combobox"
           autoComplete="off"
-          className="w-full min-w-0 bg-transparent text-xs font-medium text-[#fbf7ee] placeholder:text-[#a89c86] focus:outline-none sm:text-[13px]"
+          className={`min-w-0 bg-transparent text-xs font-medium text-[#fbf7ee] placeholder:text-[#a89c86] transition-opacity duration-200 focus:outline-none md:pointer-events-auto md:flex-1 md:opacity-100 ${
+            isMobileExpanded
+              ? 'pointer-events-auto flex-1 opacity-100 delay-75'
+              : 'max-md:pointer-events-none max-md:w-0 max-md:flex-none max-md:opacity-0'
+          }`}
         />
+
+        {/* Desktop Clear Query Button */}
         <button
           type="button"
           onClick={() => {
@@ -194,9 +316,27 @@ export function PlotSearchBox({
             inputRef.current?.focus();
           }}
           aria-label="Clear plot search"
-          tabIndex={query ? 0 : -1}
-          className={`shrink-0 rounded-full p-0.5 text-[#c9bea8] transition-all duration-200 hover:bg-[#2a2319] hover:text-[#fbf7ee] ${
+          tabIndex={query && !disabled ? 0 : -1}
+          className={`hidden shrink-0 rounded-full p-0.5 text-[#c9bea8] transition-all duration-200 hover:bg-[#2a2319] hover:text-[#fbf7ee] md:inline-flex ${
             query ? 'scale-100 opacity-100' : 'pointer-events-none scale-75 opacity-0'
+          }`}
+        >
+          <X className="h-3.5 w-3.5" />
+        </button>
+
+        {/* Mobile Collapse Search Cross Button */}
+        <button
+          type="button"
+          onClick={(e) => {
+            e.stopPropagation();
+            collapseMobileSearch();
+          }}
+          aria-label="Collapse plot search"
+          tabIndex={isMobileExpanded && !disabled ? 0 : -1}
+          className={`flex shrink-0 items-center justify-center rounded-full border border-[#d4af64]/45 bg-[#241e16] text-[#e5be67] transition-all duration-200 hover:bg-[#32291d] hover:text-[#fbf7ee] active:scale-95 md:hidden ${
+            isMobileExpanded
+              ? 'h-6 w-6 scale-100 opacity-100'
+              : 'pointer-events-none h-0 w-0 scale-75 overflow-hidden border-0 opacity-0'
           }`}
         >
           <X className="h-3.5 w-3.5" />
@@ -208,7 +348,7 @@ export function PlotSearchBox({
         id="plot-search-listbox"
         role="listbox"
         aria-hidden={!isOpen}
-        className={`fixed left-3 right-3 top-[calc(env(safe-area-inset-top)+4rem)] z-40 origin-top overflow-hidden rounded-2xl border border-[#d4af64]/45 bg-[#18140f]/95 text-[#fbf7ee] shadow-2xl shadow-black/50 transition-all duration-200 ease-out sm:absolute sm:left-auto sm:right-0 sm:top-full sm:mt-2 sm:w-80 sm:backdrop-blur-xl ${
+        className={`absolute right-0 top-full z-40 mt-2 w-full origin-top overflow-hidden rounded-2xl border border-[#d4af64]/45 bg-[#12100d]/[0.88] text-[#fbf7ee] shadow-2xl shadow-black/50 backdrop-blur-2xl transition-all duration-200 ease-out md:w-80 ${
           isOpen
             ? 'pointer-events-auto translate-y-0 scale-100 opacity-100'
             : 'pointer-events-none -translate-y-2 scale-[0.97] opacity-0'
