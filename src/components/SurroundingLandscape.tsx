@@ -1054,7 +1054,8 @@ const SpatialInstancedChunks = memo(function SpatialInstancedChunks({
   allowReceiveShadow?: boolean;
   maxDistance?: number;
 }) {
-  const chunks = useMemo(() => partitionIntoSpatialChunks(items, 4, 4), [items]);
+  const grid = isMobile ? 2 : 4;
+  const chunks = useMemo(() => partitionIntoSpatialChunks(items, grid, grid), [items, grid]);
   const meshRefs = useRef<Array<THREE.InstancedMesh | null>>([]);
   const lastCamRef = useRef(new THREE.Vector3(Infinity, Infinity, Infinity));
 
@@ -1119,7 +1120,8 @@ const SpatialPalmChunks = memo(function SpatialPalmChunks({
   items: TreeInstanceItem[];
   isMobile: boolean;
 }) {
-  const chunks = useMemo(() => partitionIntoSpatialChunks(items, 4, 4), [items]);
+  const grid = isMobile ? 2 : 4;
+  const chunks = useMemo(() => partitionIntoSpatialChunks(items, grid, grid), [items, grid]);
   const barkRefs = useRef<Array<THREE.InstancedMesh | null>>([]);
   const l1Refs = useRef<Array<THREE.InstancedMesh | null>>([]);
   const l2Refs = useRef<Array<THREE.InstancedMesh | null>>([]);
@@ -1264,60 +1266,74 @@ export const SurroundingLandscape = memo(function SurroundingLandscape({
     const bushGeo = createCustomLushBushGeometry();
     const wildGeo = createWildAccidentalPlantGeometry();
 
-    const shadeMat = new THREE.MeshStandardMaterial({
-      vertexColors: true,
-      flatShading: true,
-      roughness: 0.9,
-      metalness: 0.0,
-      envMapIntensity: 0.16,
-    });
-    const acaciaMat = new THREE.MeshStandardMaterial({
-      vertexColors: true,
-      flatShading: true,
-      roughness: 0.9,
-      metalness: 0.0,
-      envMapIntensity: 0.16,
-    });
-    const bushMat = new THREE.MeshStandardMaterial({
-      vertexColors: true,
-      flatShading: true,
-      roughness: 0.9,
-      metalness: 0.0,
-      envMapIntensity: 0.16,
-    });
-    const wildMat = new THREE.MeshStandardMaterial({
-      vertexColors: true,
-      roughness: 0.92,
-      metalness: 0.0,
-      side: THREE.DoubleSide,
-      envMapIntensity: 0.14,
-    });
+    const shadeMat = isMobile
+      ? new THREE.MeshLambertMaterial({ vertexColors: true, flatShading: true })
+      : new THREE.MeshStandardMaterial({
+          vertexColors: true,
+          flatShading: true,
+          roughness: 0.9,
+          metalness: 0.0,
+          envMapIntensity: 0.16,
+        });
+    const acaciaMat = isMobile
+      ? new THREE.MeshLambertMaterial({ vertexColors: true, flatShading: true })
+      : new THREE.MeshStandardMaterial({
+          vertexColors: true,
+          flatShading: true,
+          roughness: 0.9,
+          metalness: 0.0,
+          envMapIntensity: 0.16,
+        });
+    const bushMat = isMobile
+      ? new THREE.MeshLambertMaterial({ vertexColors: true, flatShading: true })
+      : new THREE.MeshStandardMaterial({
+          vertexColors: true,
+          flatShading: true,
+          roughness: 0.9,
+          metalness: 0.0,
+          envMapIntensity: 0.16,
+        });
+    const wildMat = isMobile
+      ? new THREE.MeshLambertMaterial({ vertexColors: true, side: THREE.DoubleSide })
+      : new THREE.MeshStandardMaterial({
+          vertexColors: true,
+          roughness: 0.92,
+          metalness: 0.0,
+          side: THREE.DoubleSide,
+          envMapIntensity: 0.14,
+        });
 
     return { shadeGeo, acaciaGeo, bushGeo, wildGeo, shadeMat, acaciaMat, bushMat, wildMat };
-  }, []);
+  }, [isMobile]);
 
   const propAssets = useMemo(() => {
     const rockGeo = createDesertRockGeometry();
     const house = createRuralDesertHouseGeometries();
 
-    const rockMat = new THREE.MeshStandardMaterial({
-      color: '#ffffff',
-      roughness: 0.95,
-      metalness: 0.02,
-      flatShading: true,
-      envMapIntensity: 0.16,
-    });
-    const houseWallMat = new THREE.MeshStandardMaterial({
-      color: '#ffffff',
-      roughness: 0.88,
-      metalness: 0.02,
-      envMapIntensity: 0.18,
-    });
-    const houseTrimMat = new THREE.MeshStandardMaterial({
-      color: '#5A4A3A',
-      roughness: 0.8,
-      metalness: 0.08,
-    });
+    const rockMat = isMobile
+      ? new THREE.MeshLambertMaterial({ color: '#ffffff', flatShading: true })
+      : new THREE.MeshStandardMaterial({
+          color: '#ffffff',
+          roughness: 0.95,
+          metalness: 0.02,
+          flatShading: true,
+          envMapIntensity: 0.16,
+        });
+    const houseWallMat = isMobile
+      ? new THREE.MeshLambertMaterial({ color: '#ffffff' })
+      : new THREE.MeshStandardMaterial({
+          color: '#ffffff',
+          roughness: 0.88,
+          metalness: 0.02,
+          envMapIntensity: 0.18,
+        });
+    const houseTrimMat = isMobile
+      ? new THREE.MeshLambertMaterial({ color: '#5A4A3A' })
+      : new THREE.MeshStandardMaterial({
+          color: '#5A4A3A',
+          roughness: 0.8,
+          metalness: 0.08,
+        });
 
     return {
       rockGeo,
@@ -1327,7 +1343,7 @@ export const SurroundingLandscape = memo(function SurroundingLandscape({
       houseWallMat,
       houseTrimMat,
     };
-  }, []);
+  }, [isMobile]);
 
   // Zone-specific foliage placement (standard Three.js (x, y, z) ordering — ZERO swapped axes!)
   const placements = useMemo(() => {
@@ -1659,7 +1675,7 @@ export const SurroundingLandscape = memo(function SurroundingLandscape({
     }
 
     // 2. Outer Palms along Main Gate 40' highway shoulders (both sides — decoupled budget)
-    const maxHighwayPalms = isMobile ? 180 : 260;
+    const maxHighwayPalms = isMobile ? 90 : 260;
     let highwayPalmsAdded = 0;
 
     // Main Gate 40' highway (Cube.427 span + NW + NE continuations) lined with palms + medium bushes
@@ -1668,7 +1684,7 @@ export const SurroundingLandscape = memo(function SurroundingLandscape({
       ...HIGHWAY_POLYLINES,
     ];
     for (const poly of highwayAvenuePolys) {
-      const step = isMobile ? 22 : 20;
+      const step = isMobile ? 34 : 20;
       const offset = poly.width * 0.5 + 5.8;
       for (let i = 0; i < poly.points.length - 1; i++) {
         const [ax, az] = poly.points[i];
@@ -1711,7 +1727,7 @@ export const SurroundingLandscape = memo(function SurroundingLandscape({
 
     // 2b. West/Sarena City Road & W/NW Collector Road lined with CUSTOM Shade & Acacia trees + medium bushes
     for (const poly of SUBROAD_POLYLINES) {
-      const step = isMobile ? 20 : 18;
+      const step = isMobile ? 32 : 18;
       const offset = poly.width * 0.5 + 5.8;
       let toggle = 0;
       for (let i = 0; i < poly.points.length - 1; i++) {
@@ -1874,13 +1890,13 @@ export const SurroundingLandscape = memo(function SurroundingLandscape({
       xMax: -55,
       zMin: -480,
       zMax: 220,
-      treeGoal: isMobile ? 150 : 175,
+      treeGoal: isMobile ? 75 : 175,
       shadeRatio: 0.6,
-      groveCount: isMobile ? 10 : 14,
+      groveCount: isMobile ? 8 : 14,
       groveRadius: 34,
       minTreeSpacing: 7.4,
-      bushGoal: isMobile ? 200 : 225,
-      wildGoal: isMobile ? 140 : 160,
+      bushGoal: isMobile ? 90 : 225,
+      wildGoal: isMobile ? 65 : 160,
       bushSpread: 11.5,
       wildFromTreesRatio: 0.65,
     });
@@ -1891,13 +1907,13 @@ export const SurroundingLandscape = memo(function SurroundingLandscape({
       xMax: 520,
       zMin: -640,
       zMax: -135,
-      treeGoal: isMobile ? 120 : 140,
+      treeGoal: isMobile ? 60 : 140,
       shadeRatio: 0.55,
-      groveCount: isMobile ? 8 : 11,
+      groveCount: isMobile ? 6 : 11,
       groveRadius: 32,
       minTreeSpacing: 7.8,
-      bushGoal: isMobile ? 160 : 180,
-      wildGoal: isMobile ? 120 : 135,
+      bushGoal: isMobile ? 75 : 180,
+      wildGoal: isMobile ? 55 : 135,
       bushSpread: 11.0,
       wildFromTreesRatio: 0.6,
     });
@@ -1908,13 +1924,13 @@ export const SurroundingLandscape = memo(function SurroundingLandscape({
       xMax: 500,
       zMin: 190,
       zMax: 540,
-      treeGoal: isMobile ? 95 : 112,
+      treeGoal: isMobile ? 48 : 112,
       shadeRatio: 0.5,
-      groveCount: isMobile ? 7 : 10,
+      groveCount: isMobile ? 5 : 10,
       groveRadius: 30,
       minTreeSpacing: 8.2,
-      bushGoal: isMobile ? 135 : 155,
-      wildGoal: isMobile ? 155 : 175,
+      bushGoal: isMobile ? 65 : 155,
+      wildGoal: isMobile ? 70 : 175,
       bushSpread: 10.5,
       wildFromTreesRatio: 0.52,
     });
@@ -1925,13 +1941,13 @@ export const SurroundingLandscape = memo(function SurroundingLandscape({
       xMax: 540,
       zMin: -220,
       zMax: 280,
-      treeGoal: isMobile ? 90 : 105,
+      treeGoal: isMobile ? 45 : 105,
       shadeRatio: 0.55,
-      groveCount: isMobile ? 6 : 9,
+      groveCount: isMobile ? 5 : 9,
       groveRadius: 30,
       minTreeSpacing: 8.2,
-      bushGoal: isMobile ? 125 : 145,
-      wildGoal: isMobile ? 130 : 145,
+      bushGoal: isMobile ? 60 : 145,
+      wildGoal: isMobile ? 60 : 145,
       bushSpread: 10.5,
       wildFromTreesRatio: 0.52,
     });
@@ -1943,13 +1959,13 @@ export const SurroundingLandscape = memo(function SurroundingLandscape({
       xMax: -36,
       zMin: -155,
       zMax: 135,
-      treeGoal: isMobile ? 80 : 95,
+      treeGoal: isMobile ? 40 : 95,
       shadeRatio: 0.6,
-      groveCount: isMobile ? 6 : 9,
+      groveCount: isMobile ? 5 : 9,
       groveRadius: 24,
       minTreeSpacing: 7.0,
-      bushGoal: isMobile ? 115 : 135,
-      wildGoal: isMobile ? 90 : 105,
+      bushGoal: isMobile ? 55 : 135,
+      wildGoal: isMobile ? 45 : 105,
       bushSpread: 10.5,
       wildFromTreesRatio: 0.62,
     });
@@ -1960,13 +1976,13 @@ export const SurroundingLandscape = memo(function SurroundingLandscape({
       xMax: 420,
       zMin: -480,
       zMax: -92,
-      treeGoal: isMobile ? 95 : 112,
+      treeGoal: isMobile ? 48 : 112,
       shadeRatio: 0.55,
-      groveCount: isMobile ? 7 : 10,
+      groveCount: isMobile ? 5 : 10,
       groveRadius: 26,
       minTreeSpacing: 7.2,
-      bushGoal: isMobile ? 135 : 155,
-      wildGoal: isMobile ? 110 : 125,
+      bushGoal: isMobile ? 65 : 155,
+      wildGoal: isMobile ? 50 : 125,
       bushSpread: 11.0,
       wildFromTreesRatio: 0.6,
     });
@@ -1977,13 +1993,13 @@ export const SurroundingLandscape = memo(function SurroundingLandscape({
       xMax: 320,
       zMin: 178,
       zMax: 286,
-      treeGoal: isMobile ? 52 : 62,
+      treeGoal: isMobile ? 28 : 62,
       shadeRatio: 0.55,
-      groveCount: isMobile ? 5 : 8,
+      groveCount: isMobile ? 4 : 8,
       groveRadius: 20,
       minTreeSpacing: 7.4,
-      bushGoal: isMobile ? 85 : 100,
-      wildGoal: isMobile ? 85 : 98,
+      bushGoal: isMobile ? 40 : 100,
+      wildGoal: isMobile ? 40 : 98,
       bushSpread: 9.5,
       wildFromTreesRatio: 0.55,
     });
@@ -1994,20 +2010,20 @@ export const SurroundingLandscape = memo(function SurroundingLandscape({
       xMax: -150,
       zMin: 180,
       zMax: 720,
-      treeGoal: isMobile ? 110 : 130,
+      treeGoal: isMobile ? 55 : 130,
       shadeRatio: 0.55,
-      groveCount: isMobile ? 8 : 11,
+      groveCount: isMobile ? 6 : 11,
       groveRadius: 34,
       minTreeSpacing: 8.0,
-      bushGoal: isMobile ? 150 : 175,
-      wildGoal: isMobile ? 150 : 170,
+      bushGoal: isMobile ? 70 : 175,
+      wildGoal: isMobile ? 65 : 170,
       bushSpread: 11.5,
       wildFromTreesRatio: 0.58,
     });
 
-    // 6b. Vacant Sand Filler Pass across [-680..540] x [-660..540] (leave very little bare sand)
-    {
-      const extraTrees = isMobile ? 55 : 65;
+    // 6b. Vacant Sand Filler Pass across [-680..540] x [-660..540] (desktop only to keep mobile smooth)
+    if (!isMobile) {
+      const extraTrees = 65;
       let addedT = 0;
       let fTries = 0;
       while (addedT < extraTrees && fTries < extraTrees * 40) {
@@ -2025,7 +2041,7 @@ export const SurroundingLandscape = memo(function SurroundingLandscape({
         addedT++;
       }
 
-      const extraBushes = isMobile ? 95 : 110;
+      const extraBushes = 110;
       let addedB = 0;
       fTries = 0;
       while (addedB < extraBushes && fTries < extraBushes * 25) {
@@ -2041,7 +2057,7 @@ export const SurroundingLandscape = memo(function SurroundingLandscape({
         addedB++;
       }
 
-      const extraWild = isMobile ? 130 : 145;
+      const extraWild = 145;
       let addedW = 0;
       fTries = 0;
       while (addedW < extraWild && fTries < extraWild * 20) {
@@ -2113,19 +2129,23 @@ export const SurroundingLandscape = memo(function SurroundingLandscape({
     sceneRoot,
   ]);
 
-  // Seamless warm Gadap sand terrain plane with normal/roughness maps & organic green patches
+  // Seamless warm Gadap sand terrain plane (Lambert on mobile, PBR normal/roughness on desktop)
   const { terrainGeo, terrainMat, plantGrassTex, plantMaskTex, terrainNormalClone } = useMemo(() => {
     const maxAniso = isMobile ? 4 : gl.capabilities.getMaxAnisotropy();
     const sandTex = createDesertSandTexture(maxAniso);
-    const baseNormalTex = createTerrainNormalMap(maxAniso);
-    const normalClone = baseNormalTex.clone();
-    normalClone.wrapS = THREE.RepeatWrapping;
-    normalClone.wrapT = THREE.RepeatWrapping;
-    normalClone.repeat.copy(sandTex.repeat);
-    normalClone.anisotropy = Math.min(maxAniso, 8);
-    normalClone.colorSpace = THREE.NoColorSpace;
-    normalClone.needsUpdate = true;
-    const roughnessTex = createTerrainRoughnessMap(maxAniso);
+    let normalClone: THREE.CanvasTexture | null = null;
+    let roughnessTex: THREE.CanvasTexture | null = null;
+    if (!isMobile) {
+      const baseNormalTex = createTerrainNormalMap(maxAniso);
+      normalClone = baseNormalTex.clone();
+      normalClone.wrapS = THREE.RepeatWrapping;
+      normalClone.wrapT = THREE.RepeatWrapping;
+      normalClone.repeat.copy(sandTex.repeat);
+      normalClone.anisotropy = Math.min(maxAniso, 8);
+      normalClone.colorSpace = THREE.NoColorSpace;
+      normalClone.needsUpdate = true;
+      roughnessTex = createTerrainRoughnessMap(maxAniso);
+    }
     const grassTex = createPlantGrassTexture(maxAniso);
     const maskTex = createPlantGroundMaskTexture(placements, roadNetwork.roadSegments);
     const terrainSegs = isMobile ? 36 : 44;
@@ -2171,17 +2191,23 @@ export const SurroundingLandscape = memo(function SurroundingLandscape({
     geo.setAttribute('color', new THREE.BufferAttribute(colors, 3));
     geo.computeVertexNormals();
 
-    const mat = new THREE.MeshStandardMaterial({
-      map: sandTex,
-      normalMap: normalClone,
-      normalScale: new THREE.Vector2(0.5, 0.5),
-      roughness: 1.0,
-      roughnessMap: roughnessTex,
-      vertexColors: true,
-      metalness: 0.01,
-      envMapIntensity: 0.2,
-    });
-    mat.customProgramCacheKey = () => 'terrain-plant-grass-mask-v3';
+    const mat: THREE.MeshStandardMaterial | THREE.MeshLambertMaterial = isMobile
+      ? new THREE.MeshLambertMaterial({
+          map: sandTex,
+          vertexColors: true,
+        })
+      : new THREE.MeshStandardMaterial({
+          map: sandTex,
+          normalMap: normalClone,
+          normalScale: new THREE.Vector2(0.5, 0.5),
+          roughness: 1.0,
+          roughnessMap: roughnessTex,
+          vertexColors: true,
+          metalness: 0.01,
+          envMapIntensity: 0.2,
+        });
+    mat.customProgramCacheKey = () =>
+      `terrain-plant-grass-mask-v4-${isMobile ? 'mobile' : 'desktop'}`;
     mat.onBeforeCompile = (shader) => {
       shader.uniforms.uPlantMask = { value: maskTex };
       shader.uniforms.uPlantGrass = { value: grassTex };
@@ -2234,12 +2260,14 @@ if (plantUv.x >= 0.0 && plantUv.x <= 1.0 && plantUv.y >= 0.0 && plantUv.y <= 1.0
     grassRoughBlend = clamp(greenBlend, 0.0, 1.0);
   }
 }`
-        )
-        .replace(
+        );
+      if (!isMobile) {
+        shader.fragmentShader = shader.fragmentShader.replace(
           '#include <roughnessmap_fragment>',
           `#include <roughnessmap_fragment>
 roughnessFactor = mix(roughnessFactor, 0.82, grassRoughBlend);`
         );
+      }
     };
 
     return {
@@ -2295,7 +2323,7 @@ roughnessFactor = mix(roughnessFactor, 0.82, grassRoughBlend);`
       terrainMat.dispose();
       plantGrassTex.dispose();
       plantMaskTex.dispose();
-      terrainNormalClone.dispose();
+      terrainNormalClone?.dispose();
       roadNetwork.asphaltGeo.dispose();
       roadNetwork.societyAsphaltGeo.dispose();
       roadNetwork.gateApronGeo.dispose();

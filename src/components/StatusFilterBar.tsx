@@ -13,21 +13,25 @@ interface StatusFilterBarProps {
 const FILTER_OPTIONS: Array<{
   value: StatusFilter;
   label: string;
+  shortLabel: string;
   dotClass: string;
 }> = [
   {
     value: 'all',
     label: 'All Plots',
+    shortLabel: 'All',
     dotClass: 'bg-[#18181b]',
   },
   {
     value: 'available',
     label: 'Available',
+    shortLabel: 'Avail',
     dotClass: 'bg-emerald-600',
   },
   {
     value: 'reserved',
     label: 'Reserved',
+    shortLabel: 'Resv',
     dotClass: 'bg-orange-600',
   },
 ];
@@ -53,7 +57,7 @@ export const StatusFilterBar = memo(function StatusFilterBar({
     <div
       role="tablist"
       aria-label="Filter plots by availability status"
-      className={`custom-scrollbar inline-flex max-w-[calc(100vw-24px)] flex-nowrap items-center gap-1 overflow-x-auto rounded-full border-[1.5px] border-white/90 bg-gradient-to-br from-[#f3dc9b]/[0.88] via-[#e2c06b]/[0.86] to-[#c99e46]/[0.88] p-1 shadow-[0_8px_24px_rgba(92,66,18,0.28),inset_0_1px_0_rgba(255,255,255,0.75)] backdrop-blur-sm sm:backdrop-blur-md ${
+      className={`inline-flex max-w-[calc(100vw-20px)] flex-nowrap items-center gap-0.5 overflow-hidden rounded-full border-[1.5px] border-white/90 bg-gradient-to-br from-[#f3dc9b]/[0.88] via-[#e2c06b]/[0.86] to-[#c99e46]/[0.88] p-0.5 shadow-[0_8px_24px_rgba(92,66,18,0.28),inset_0_1px_0_rgba(255,255,255,0.75)] backdrop-blur-sm sm:gap-1 sm:p-1 sm:backdrop-blur-md ${
         disabled ? 'pointer-events-none' : 'pointer-events-auto'
       }`}
     >
@@ -66,16 +70,17 @@ export const StatusFilterBar = memo(function StatusFilterBar({
             role="tab"
             aria-selected={isActive}
             onClick={() => onFilterChange(option.value)}
-            className={`inline-flex shrink-0 items-center gap-1.5 whitespace-nowrap rounded-full px-3 py-1.5 text-[11px] font-semibold tracking-[0.02em] text-[#111111] transition-all duration-200 focus:outline-none focus-visible:ring-2 focus-visible:ring-[#111111]/40 sm:gap-2 sm:px-4 sm:py-2 sm:text-xs ${
+            className={`inline-flex shrink-0 items-center gap-1 whitespace-nowrap rounded-full px-2.5 py-1 text-[10.5px] font-semibold tracking-[0.02em] text-[#111111] transition-all duration-200 focus:outline-none focus-visible:ring-2 focus-visible:ring-[#111111]/40 sm:gap-2 sm:px-4 sm:py-2 sm:text-xs ${
               isActive ? ACTIVE_TAB_CLASS : IDLE_TAB_CLASS
             }`}
           >
             <span
-              className={`h-2 w-2 shrink-0 rounded-full ring-1 ring-black/15 ${option.dotClass}`}
+              className={`h-1.5 w-1.5 shrink-0 rounded-full ring-1 ring-black/15 sm:h-2 sm:w-2 ${option.dotClass}`}
             />
-            <span>{option.label}</span>
+            <span className="sm:hidden">{option.shortLabel}</span>
+            <span className="hidden sm:inline">{option.label}</span>
             <span
-              className={`rounded-full px-1.5 py-0.5 text-[10px] font-bold tabular-nums leading-none ${
+              className={`rounded-full px-1.5 py-0.5 text-[9.5px] font-bold tabular-nums leading-none sm:text-[10px] ${
                 isActive ? 'bg-[#111111]/10 text-[#111111]' : 'bg-[#fffef2]/45 text-[#111111]'
               }`}
             >

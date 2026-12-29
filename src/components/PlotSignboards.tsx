@@ -51,6 +51,7 @@ export const PlotSignboards = memo(function PlotSignboards({
   const { gl, invalidate } = useThree();
   const pointerDownPosRef = useRef<{ x: number; y: number } | null>(null);
   const estateCenterRef = useRef(new THREE.Vector3(-16.6, 0, 19.1));
+  const lastCamPosRef = useRef(new THREE.Vector3(Infinity, Infinity, Infinity));
   const lastAgriBoostRef = useRef(1);
   const agriGroupRefs = useRef<Array<THREE.Group | null>>([]);
   const agriBoardRefs = useRef<Array<THREE.Mesh | null>>([]);
@@ -222,13 +223,14 @@ export const PlotSignboards = memo(function PlotSignboards({
     let keepAnimating = false;
     const dt = Math.min(Math.max(delta, 0), 0.05);
 
-    if (isMobile) {
+    if (isMobile && camera.position.distanceToSquared(lastCamPosRef.current) >= 9) {
+      lastCamPosRef.current.copy(camera.position);
       const dist = camera.position.distanceTo(estateCenterRef.current);
-      const t = THREE.MathUtils.clamp((dist - 320) / 1150, 0, 1);
+      const t = THREE.MathUtils.clamp((dist - 280) / 870, 0, 1);
       if (signs) {
-        signs.setBoardScaleBoost(1 + t * 0.45);
+        signs.setBoardScaleBoost(1 + t * 0.28);
       }
-      const agriBoost = 1 + t * 0.22;
+      const agriBoost = 1 + t * 0.15;
       if (Math.abs(agriBoost - lastAgriBoostRef.current) > 0.015) {
         lastAgriBoostRef.current = agriBoost;
         for (let i = 0; i < agriPlacements.length; i++) {

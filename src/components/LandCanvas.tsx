@@ -731,15 +731,16 @@ function LandSceneContent({
     });
   }, [discovery, onSceneDiscovered]);
 
+  type PlotMat = THREE.MeshStandardMaterial | THREE.MeshLambertMaterial;
   interface PlotMaterialSet {
-    default: THREE.MeshStandardMaterial;
-    dimmed: THREE.MeshStandardMaterial;
-    selectedAvailable: THREE.MeshStandardMaterial;
-    selectedReserved: THREE.MeshStandardMaterial;
-    hoverAvailable: THREE.MeshStandardMaterial;
-    hoverReserved: THREE.MeshStandardMaterial;
-    filterAvailable: THREE.MeshStandardMaterial;
-    filterReserved: THREE.MeshStandardMaterial;
+    default: PlotMat;
+    dimmed: PlotMat;
+    selectedAvailable: PlotMat;
+    selectedReserved: PlotMat;
+    hoverAvailable: PlotMat;
+    hoverReserved: PlotMat;
+    filterAvailable: PlotMat;
+    filterReserved: PlotMat;
   }
 
   const plotMatPoolRef = useRef<{ regular: PlotMaterialSet; agri: PlotMaterialSet } | null>(null);
@@ -756,46 +757,68 @@ function LandSceneContent({
 
     const planRoadAsphalt = createMarkedAsphaltRoadMaterial('plan');
     const cube427Asphalt = createMarkedAsphaltRoadMaterial('cube427');
-    const roadCurbMat = new THREE.MeshStandardMaterial({
-      color: '#cfc6b6',
-      roughness: 0.84,
-      metalness: 0.02,
-      flatShading: false,
-      polygonOffset: true,
-      polygonOffsetFactor: -1,
-      polygonOffsetUnits: -1,
-    });
-    const seedbedGrassMat = new THREE.MeshStandardMaterial({
-      color: '#4c7e34',
-      roughness: 0.92,
-      metalness: 0.0,
-      envMapIntensity: 0.2,
-    });
-    const smoothBorderMat = new THREE.MeshStandardMaterial({
-      color: '#cfc6b6',
-      roughness: 0.88,
-      metalness: 0.01,
-      envMapIntensity: 0.16,
-    });
-    const smoothPaverMat = new THREE.MeshStandardMaterial({
-      color: '#c8bca8',
-      roughness: 0.88,
-      metalness: 0.01,
-      envMapIntensity: 0.16,
-    });
+    const roadCurbMat = isMobileViewport
+      ? new THREE.MeshLambertMaterial({
+          color: '#cfc6b6',
+          polygonOffset: true,
+          polygonOffsetFactor: -1,
+          polygonOffsetUnits: -1,
+        })
+      : new THREE.MeshStandardMaterial({
+          color: '#cfc6b6',
+          roughness: 0.84,
+          metalness: 0.02,
+          flatShading: false,
+          polygonOffset: true,
+          polygonOffsetFactor: -1,
+          polygonOffsetUnits: -1,
+        });
+    const seedbedGrassMat = isMobileViewport
+      ? new THREE.MeshLambertMaterial({ color: '#4c7e34' })
+      : new THREE.MeshStandardMaterial({
+          color: '#4c7e34',
+          roughness: 0.92,
+          metalness: 0.0,
+          envMapIntensity: 0.2,
+        });
+    const smoothBorderMat = isMobileViewport
+      ? new THREE.MeshLambertMaterial({ color: '#cfc6b6' })
+      : new THREE.MeshStandardMaterial({
+          color: '#cfc6b6',
+          roughness: 0.88,
+          metalness: 0.01,
+          envMapIntensity: 0.16,
+        });
+    const smoothPaverMat = isMobileViewport
+      ? new THREE.MeshLambertMaterial({ color: '#c8bca8' })
+      : new THREE.MeshStandardMaterial({
+          color: '#c8bca8',
+          roughness: 0.88,
+          metalness: 0.01,
+          envMapIntensity: 0.16,
+        });
 
     const maxAniso = isMobileViewport ? 4 : 2;
     const plotGreeneryTex = getPlotGreeneryTexture(maxAniso, () => invalidate());
     const agricultureFarmTex = getAgricultureFarmTexture(maxAniso, () => invalidate());
 
     const buildPlotMaterialSet = (map: THREE.Texture): PlotMaterialSet => {
-      const make = (params: THREE.MeshStandardMaterialParameters) =>
-        new THREE.MeshStandardMaterial({
-          map,
-          metalness: 0.02,
-          envMapIntensity: 0.2,
-          ...params,
-        });
+      const make = (params: THREE.MeshStandardMaterialParameters): PlotMat =>
+        isMobileViewport
+          ? new THREE.MeshLambertMaterial({
+              map,
+              color: params.color,
+              emissive: params.emissive,
+              emissiveIntensity: params.emissiveIntensity,
+              transparent: params.transparent,
+              opacity: params.opacity,
+            })
+          : new THREE.MeshStandardMaterial({
+              map,
+              metalness: 0.02,
+              envMapIntensity: 0.2,
+              ...params,
+            });
 
       const avail = STATUS_COLORS.available;
       const resv = STATUS_COLORS.reserved;
@@ -1036,7 +1059,7 @@ function LandSceneContent({
       const isFilteredOut = statusFilter !== 'all' && plot.status !== statusFilter;
       const isAvailable = plot.status === 'available';
 
-      let targetMat: THREE.MeshStandardMaterial;
+      let targetMat: PlotMat;
       if (isSelected) {
         targetMat = set.default;
       } else if (selectedPlotName) {
@@ -1147,11 +1170,11 @@ function LandSceneContent({
       <color attach="background" args={['#e2caa0']} />
       <fogExp2 attach="fog" args={['#e2caa0', isMobileViewport ? 0.00022 : 0.00048]} />
 
-      <ambientLight color="#FFF0D8" intensity={isMobileViewport ? 0.52 : 0.36} />
-      <hemisphereLight args={['#ffe8c8', '#6b5d4d', isMobileViewport ? 0.68 : 0.55]} />
+      <ambientLight color="#FFF0D8" intensity={isMobileViewport ? 0.68 : 0.36} />
+      <hemisphereLight args={['#ffe8c8', '#6b5d4d', isMobileViewport ? 0.78 : 0.55]} />
       <directionalLight
         position={[245, 152, 170]}
-        intensity={isMobileViewport ? 1.48 : 1.55}
+        intensity={1.55}
         color="#FFE8C4"
         castShadow={!isMobileViewport}
         shadow-mapSize-width={2048}
@@ -1166,32 +1189,34 @@ function LandSceneContent({
         shadow-normalBias={0.04}
       />
 
-      <Environment resolution={isMobileViewport ? 64 : 128} frames={1}>
-        <Lightformer
-          form="ring"
-          intensity={1.1}
-          color="#ffe9c4"
-          position={[30, 22, 20]}
-          scale={18}
-          target={[0, 0, 0]}
-        />
-        <Lightformer
-          form="rect"
-          intensity={0.5}
-          color="#f7e7cf"
-          position={[0, 24, 0]}
-          rotation={[Math.PI / 2, 0, 0]}
-          scale={[60, 60, 1]}
-        />
-        <Lightformer
-          form="rect"
-          intensity={0.38}
-          color="#c9a87c"
-          position={[0, -12, 0]}
-          rotation={[-Math.PI / 2, 0, 0]}
-          scale={[60, 60, 1]}
-        />
-      </Environment>
+      {!isMobileViewport && (
+        <Environment resolution={128} frames={1}>
+          <Lightformer
+            form="ring"
+            intensity={1.1}
+            color="#ffe9c4"
+            position={[30, 22, 20]}
+            scale={18}
+            target={[0, 0, 0]}
+          />
+          <Lightformer
+            form="rect"
+            intensity={0.5}
+            color="#f7e7cf"
+            position={[0, 24, 0]}
+            rotation={[Math.PI / 2, 0, 0]}
+            scale={[60, 60, 1]}
+          />
+          <Lightformer
+            form="rect"
+            intensity={0.38}
+            color="#c9a87c"
+            position={[0, -12, 0]}
+            rotation={[-Math.PI / 2, 0, 0]}
+            scale={[60, 60, 1]}
+          />
+        </Environment>
+      )}
 
       {!isMobileViewport && <BakeShadows />}
 
@@ -1235,24 +1260,28 @@ function LandSceneContent({
         onTransitionStateChange={onTransitionStateChange}
       />
 
-      <SelectedPlotBlurSync
-        selectedPlot={selectedPlot}
-        overlayRef={blurOverlayRef}
-      />
+      {!isMobileViewport && (
+        <SelectedPlotBlurSync
+          selectedPlot={selectedPlot}
+          overlayRef={blurOverlayRef}
+        />
+      )}
       <SelectedPlotDimensionsSync
         selectedPlot={selectedPlot}
         edgeRefs={dimensionEdgeRefs}
         visible={Boolean(selectedPlot) && !isCameraTransitioning}
       />
-      <HoverPlotPinPillSync
-        hoveredPlot={hoveredPlot}
-        selectedPlotName={selectedPlotName}
-        pillRef={hoverPillRef}
-        innerRef={hoverInnerRef}
-        badgeRef={hoverBadgeRef}
-        codeRef={hoverCodeRef}
-        statusRef={hoverStatusRef}
-      />
+      {!isMobileViewport && (
+        <HoverPlotPinPillSync
+          hoveredPlot={hoveredPlot}
+          selectedPlotName={selectedPlotName}
+          pillRef={hoverPillRef}
+          innerRef={hoverInnerRef}
+          badgeRef={hoverBadgeRef}
+          codeRef={hoverCodeRef}
+          statusRef={hoverStatusRef}
+        />
+      )}
       <LandmarkPinsOverlaySync
         enabled={!selectedPlotName}
         pinRefs={landmarkPinRefs}
@@ -1326,7 +1355,7 @@ export const LandCanvas = memo(function LandCanvas(props: LandCanvasProps) {
 
       <SceneErrorBoundary>
         <Canvas
-          dpr={[1, 2]}
+          dpr={isCompactDevice ? [1, 1.35] : [1, 2]}
           frameloop="demand"
           shadows={!isCompactDevice}
           gl={{
@@ -1337,7 +1366,7 @@ export const LandCanvas = memo(function LandCanvas(props: LandCanvasProps) {
             toneMapping: THREE.ACESFilmicToneMapping,
             toneMappingExposure: 1.05,
           }}
-          camera={{ fov: 48, near: 20, far: 3800, position: [291, 248, -15] }}
+          camera={{ fov: 48, near: 20, far: isCompactDevice ? 2600 : 3600, position: [291, 248, -15] }}
           onCreated={({ gl }) => {
             gl.outputColorSpace = THREE.SRGBColorSpace;
             gl.shadowMap.type = THREE.PCFSoftShadowMap;
@@ -1395,28 +1424,28 @@ export const LandCanvas = memo(function LandCanvas(props: LandCanvasProps) {
               <div
                 className={
                   isParent
-                    ? 'relative flex items-center gap-1.5 whitespace-nowrap rounded-full border border-[#f6e3b0]/90 bg-gradient-to-br from-[#faecc4]/[0.96] via-[#ebd084]/[0.95] to-[#d6ae55]/[0.96] px-2.5 py-1 text-[10px] font-bold uppercase tracking-[0.08em] text-[#111111] shadow-[0_6px_18px_rgba(92,66,18,0.24),inset_0_1px_0_rgba(255,250,235,0.75)] sm:gap-2 sm:px-3 sm:py-1.5 sm:text-[11px]'
-                    : 'relative flex items-center gap-1.5 whitespace-nowrap rounded-full border border-[#f6e3b0]/85 bg-gradient-to-br from-[#f3dc9b]/[0.94] via-[#e2c06b]/[0.94] to-[#c99e46]/[0.95] px-2 py-0.5 text-[9.5px] font-semibold uppercase tracking-[0.07em] text-[#111111] shadow-[0_6px_16px_rgba(92,66,18,0.22),inset_0_1px_0_rgba(255,250,235,0.7)] sm:px-2.5 sm:py-1 sm:text-[10px]'
+                    ? 'relative flex items-center gap-1 whitespace-nowrap rounded-full border border-[#f6e3b0]/90 bg-gradient-to-br from-[#faecc4]/[0.96] via-[#ebd084]/[0.95] to-[#d6ae55]/[0.96] px-2 py-0.5 text-[8.5px] font-bold uppercase tracking-[0.07em] text-[#111111] shadow-[0_4px_12px_rgba(92,66,18,0.22),inset_0_1px_0_rgba(255,250,235,0.75)] sm:gap-1.5 sm:px-2.5 sm:py-0.5 sm:text-[9.5px]'
+                    : 'relative flex items-center gap-1 whitespace-nowrap rounded-full border border-[#f6e3b0]/85 bg-gradient-to-br from-[#f3dc9b]/[0.94] via-[#e2c06b]/[0.94] to-[#c99e46]/[0.95] px-1.5 py-[2px] text-[8px] font-semibold uppercase tracking-[0.06em] text-[#111111] shadow-[0_4px_10px_rgba(92,66,18,0.20),inset_0_1px_0_rgba(255,250,235,0.7)] sm:px-2 sm:py-0.5 sm:text-[9px]'
                 }
               >
                 {pin.id === 'gate' ? (
-                  <svg viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth="1.6" className="h-3.5 w-3.5 shrink-0 text-[#111111]">
+                  <svg viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth="1.6" className="h-2.5 w-2.5 shrink-0 text-[#111111] sm:h-3 sm:w-3">
                     <path d="M2.5 13V6.5a5.5 5.5 0 0 1 11 0V13M6 13V9a2 2 0 0 1 4 0v4" />
                   </svg>
                 ) : pin.id === 'mosque' ? (
-                  <svg viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth="1.6" className="h-3.5 w-3.5 shrink-0 text-[#111111]">
+                  <svg viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth="1.6" className="h-2.5 w-2.5 shrink-0 text-[#111111] sm:h-3 sm:w-3">
                     <path d="M8 2.5C5.6 4.2 4.5 6 4.5 8h7c0-2-1.1-3.8-3.5-5.5ZM3 8v5h10V8M2 13h12" />
                   </svg>
                 ) : pin.id === 'admin' ? (
-                  <svg viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth="1.6" className="h-3.5 w-3.5 shrink-0 text-[#111111]">
+                  <svg viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth="1.6" className="h-2.5 w-2.5 shrink-0 text-[#111111] sm:h-3 sm:w-3">
                     <path d="M3 14V3.5A1.5 1.5 0 0 1 4.5 2h7A1.5 1.5 0 0 1 13 3.5V14M6 5.5h1M9 5.5h1M6 8.5h1M9 8.5h1M6.5 14v-3h3v3" />
                   </svg>
                 ) : pin.id === 'village' ? (
-                  <svg viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth="1.6" className={`shrink-0 text-[#111111] ${isParent ? 'h-4 w-4' : 'h-3.5 w-3.5'}`}>
+                  <svg viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth="1.6" className={`shrink-0 text-[#111111] ${isParent ? 'h-3 w-3' : 'h-2.5 w-2.5 sm:h-3 sm:w-3'}`}>
                     <path d="M2 7.5 8 3l6 4.5M4 6.5V13h8V6.5M6.5 13v-3.5h3V13" />
                   </svg>
                 ) : (
-                  <svg viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth="1.6" className="h-3.5 w-3.5 shrink-0 text-emerald-700">
+                  <svg viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth="1.6" className="h-2.5 w-2.5 shrink-0 text-emerald-700 sm:h-3 sm:w-3">
                     <path d="M8 13.5V7.5M8 7.5c0-2.6 2-4.5 4.8-4.5 0 2.7-1.9 4.5-4.8 4.5Zm0 1.5c0-2.2-1.8-3.8-4.2-3.8 0 2.2 1.6 3.8 4.2 3.8Z" />
                   </svg>
                 )}

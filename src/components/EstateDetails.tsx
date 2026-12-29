@@ -215,63 +215,59 @@ export const EstateDetails = memo(function EstateDetails({
     const pillarSize = isMobile ? 0.92 : 0.68;
     const wallGeo = new THREE.BoxGeometry(1, 0.96, wallWidth);
     const pillarGeo = new THREE.BoxGeometry(pillarSize, 1.18, pillarSize);
-    const wallMat = new THREE.MeshStandardMaterial({
-      color: '#efeae0',
-      roughness: 0.88,
-      metalness: 0.01,
-      polygonOffset: true,
-      polygonOffsetFactor: -1,
-      polygonOffsetUnits: -1,
-    });
-    const pillarMat = new THREE.MeshStandardMaterial({
-      color: '#e3ddd0',
-      roughness: 0.86,
-      metalness: 0.01,
-      polygonOffset: true,
-      polygonOffsetFactor: -1,
-      polygonOffsetUnits: -1,
-    });
+    const wallMat = isMobile
+      ? new THREE.MeshLambertMaterial({
+          color: '#efeae0',
+          polygonOffset: true,
+          polygonOffsetFactor: -1,
+          polygonOffsetUnits: -1,
+        })
+      : new THREE.MeshStandardMaterial({
+          color: '#efeae0',
+          roughness: 0.88,
+          metalness: 0.01,
+          polygonOffset: true,
+          polygonOffsetFactor: -1,
+          polygonOffsetUnits: -1,
+        });
+    const pillarMat = isMobile
+      ? new THREE.MeshLambertMaterial({
+          color: '#e3ddd0',
+          polygonOffset: true,
+          polygonOffsetFactor: -1,
+          polygonOffsetUnits: -1,
+        })
+      : new THREE.MeshStandardMaterial({
+          color: '#e3ddd0',
+          roughness: 0.86,
+          metalness: 0.01,
+          polygonOffset: true,
+          polygonOffsetFactor: -1,
+          polygonOffsetUnits: -1,
+        });
 
     const pinDiscGeo = new THREE.CylinderGeometry(1.15, 1.15, 0.18, 16);
     const pinFinialGeo = new THREE.SphereGeometry(0.55, 12, 12);
     const pinStemGeo = new THREE.CylinderGeometry(0.16, 0.16, 1, 8);
-    const pinPoleMat = new THREE.MeshStandardMaterial({
-      color: '#3c3328',
-      roughness: 0.55,
-      metalness: 0.18,
-    });
-    const pinGateMat = new THREE.MeshStandardMaterial({
-      color: '#b45309',
-      roughness: 0.35,
-      metalness: 0.15,
-    });
-    const pinMosqueMat = new THREE.MeshStandardMaterial({
-      color: '#245539',
-      roughness: 0.35,
-      metalness: 0.15,
-    });
-    const pinAdminMat = new THREE.MeshStandardMaterial({
-      color: '#1e40af',
-      roughness: 0.35,
-      metalness: 0.15,
-    });
-    const pinVillageMat = new THREE.MeshStandardMaterial({
-      color: '#0f766e',
-      roughness: 0.35,
-      metalness: 0.15,
-    });
-    const pinOliveMat = new THREE.MeshStandardMaterial({
-      color: '#4d7c0f',
-      roughness: 0.35,
-      metalness: 0.15,
-    });
+    const makePinMat = (color: string, roughness: number, metalness: number) =>
+      isMobile
+        ? new THREE.MeshLambertMaterial({ color })
+        : new THREE.MeshStandardMaterial({ color, roughness, metalness });
+    const pinPoleMat = makePinMat('#3c3328', 0.55, 0.18);
+    const pinGateMat = makePinMat('#b45309', 0.35, 0.15);
+    const pinMosqueMat = makePinMat('#245539', 0.35, 0.15);
+    const pinAdminMat = makePinMat('#1e40af', 0.35, 0.15);
+    const pinVillageMat = makePinMat('#0f766e', 0.35, 0.15);
+    const pinOliveMat = makePinMat('#4d7c0f', 0.35, 0.15);
 
-    const seedbedMat = new THREE.MeshStandardMaterial({
-      color: '#3f5e2c',
-      roughness: 0.92,
-      metalness: 0.0,
-      envMapIntensity: 0.16,
-    });
+    const seedbedMat = isMobile
+      ? new THREE.MeshLambertMaterial({ color: '#3f5e2c' })
+      : new THREE.MeshStandardMaterial({
+          color: '#3f5e2c',
+          roughness: 0.92,
+          metalness: 0.0,
+          envMapIntensity: 0.16,
+        });
 
     return {
       wallGeo,

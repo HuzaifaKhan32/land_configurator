@@ -5,6 +5,7 @@ import { OrbitControls } from '@react-three/drei';
 import { useFrame, useThree } from '@react-three/fiber';
 import * as THREE from 'three';
 import {
+  collectPlotsFootprintPoints,
   computeFittedPlanPose,
   computePlotsBoundingBox,
 } from '@/lib/fitPlanToCamera';
@@ -59,12 +60,14 @@ export function PlotCameraRig({
   const aspect = size.width / Math.max(1, size.height);
 
   const planBox = useMemo(() => computePlotsBoundingBox(plots), [plots]);
+  const planPoints = useMemo(() => collectPlotsFootprintPoints(plots), [plots]);
 
   const overviewPose = useMemo(() => {
     if (planBox) {
       return computeFittedPlanPose(planBox, 48, aspect, {
         elevationDeg: 40,
         isTopDown: false,
+        footprintPoints: planPoints,
       });
     }
     if (!sceneBounds) {
@@ -76,12 +79,13 @@ export function PlotCameraRig({
       };
     }
     return computeOverviewCamera(sceneBounds, aspect);
-  }, [planBox, sceneBounds, aspect]);
+  }, [planBox, planPoints, sceneBounds, aspect]);
 
   const topOverviewPose = useMemo(() => {
     if (planBox) {
       return computeFittedPlanPose(planBox, 48, aspect, {
         isTopDown: true,
+        footprintPoints: planPoints,
       });
     }
     if (!sceneBounds) {
@@ -93,7 +97,7 @@ export function PlotCameraRig({
       };
     }
     return computeTopOverviewCamera(sceneBounds, aspect);
-  }, [planBox, sceneBounds, aspect]);
+  }, [planBox, planPoints, sceneBounds, aspect]);
 
   const activeOverviewPose = viewMode === 'top' ? topOverviewPose : overviewPose;
 
