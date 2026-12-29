@@ -3,6 +3,7 @@
 import dynamic from 'next/dynamic';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { DomeHeader } from '@/components/DomeHeader';
+import { EstatePlanModal } from '@/components/EstatePlanModal';
 import { IntroVideoOverlay } from '@/components/IntroVideoOverlay';
 import { PlotDetailDrawer } from '@/components/PlotDetailDrawer';
 import { StatusFilterBar } from '@/components/StatusFilterBar';
@@ -27,20 +28,23 @@ const LandCanvas = dynamic(
 
 type IntroPhase = 'loading' | 'playing' | 'transitioning' | 'revealed';
 
+// Temporarily disabled; flip back to `true` to re-enable the intro video overlay.
+const ENABLE_INTRO_VIDEO = false;
+
 export function LandShowcaseApp() {
   const [plots, setPlots] = useState<DiscoveredPlot[]>([]);
   const [statusOverrides, setStatusOverrides] = useState<Record<string, PlotStatus>>({});
   const lastStatusFetchRef = useRef(0);
 
   const [selectedPlotName, setSelectedPlotName] = useState<string | null>(null);
-  const [hoveredPlotName, setHoveredPlotName] = useState<string | null>(null);
   const [statusFilter, setStatusFilter] = useState<StatusFilter>('all');
   const [viewMode, setViewMode] = useState<ViewMode>('3d');
+  const [isPlanOpen, setIsPlanOpen] = useState(false);
 
   const [isSceneReady, setIsSceneReady] = useState(false);
   const [introPhase, setIntroPhase] = useState<IntroPhase>('loading');
   const [isVideoReady, setIsVideoReady] = useState(false);
-  const [skipVideo, setSkipVideo] = useState(false);
+  const [skipVideo, setSkipVideo] = useState(!ENABLE_INTRO_VIDEO);
   const [loaderFading, setLoaderFading] = useState(false);
   const [loaderDismissed, setLoaderDismissed] = useState(false);
   const [uiEntranceComplete, setUiEntranceComplete] = useState(false);
@@ -181,6 +185,12 @@ export function LandShowcaseApp() {
     }));
   }, []);
 
+  const handleOpenPlan = useCallback(() => setIsPlanOpen(true), []);
+  const handleClosePlan = useCallback(() => setIsPlanOpen(false), []);
+  const handleSwitchToTopView = useCallback(() => {
+    handleSwitchViewMode('top');
+  }, [handleSwitchViewMode]);
+
   // Escape key returns to overview
   useEffect(() => {
     const onKeyDown = (e: KeyboardEvent) => {
@@ -245,28 +255,21 @@ export function LandShowcaseApp() {
   }, [effectivePlots, statusFilter, selectedPlot]);
 
   return (
-    <main
-      onPointerLeave={() => {
-        setHoveredPlotName(null);
-      }}
-      className="relative h-[100dvh] w-screen overflow-hidden bg-[#16120c] select-none"
-    >
+    <main className="relative h-[100dvh] w-screen overflow-hidden bg-[#050505] select-none">
       {/* Full-Viewport Interactive 3D Scene */}
       <LandCanvas
         selectedPlotName={selectedPlotName}
-        hoveredPlotName={hoveredPlotName}
         statusFilter={statusFilter}
         statusOverrides={statusOverrides}
         cameraCommand={cameraCommand}
         viewMode={viewMode}
         onSceneDiscovered={handleSceneDiscovered}
-        onHoverPlot={setHoveredPlotName}
         onSelectPlot={handleSelectPlot}
         onSceneReady={handleSceneReady}
       />
 
       {/* Intro Video Overlay (plays while 3D scene prepares silently underneath) */}
-      {!skipVideo && introPhase !== 'revealed' && (
+      {ENABLE_INTRO_VIDEO && !skipVideo && introPhase !== 'revealed' && (
         <IntroVideoOverlay
           isPlaying={introPhase === 'playing'}
           isTransitioning={introPhase === 'transitioning'}
@@ -283,17 +286,17 @@ export function LandShowcaseApp() {
           aria-live="polite"
           aria-busy={skipVideo ? !isSceneReady : !isVideoReady}
           aria-label="Loading Al Jannat Farmhouse Discovery"
-          className={`fixed inset-0 z-50 flex items-center justify-center bg-[#16120c] transition-opacity duration-300 ease-out ${loaderFading ? 'pointer-events-none opacity-0' : 'opacity-100'
+          className={`fixed inset-0 z-50 flex items-center justify-center bg-[#050505] transition-opacity duration-300 ease-out ${loaderFading ? 'pointer-events-none opacity-0' : 'opacity-100'
             }`}
         >
           <div className="relative flex h-44 w-44 items-center justify-center sm:h-52 sm:w-52">
             <span
               aria-hidden="true"
-              className="animate-logo-ring absolute inset-0 rounded-full border-2 border-[#d4af64]/45 bg-[#d4af64]/10"
+              className="animate-logo-ring absolute inset-0 border-2 border-[#d4af64]/45 bg-[#d4af64]/[0.06]"
             />
             <span
               aria-hidden="true"
-              className="animate-logo-ring-delayed absolute inset-0 rounded-full border border-[#e5be67]/30"
+              className="animate-logo-ring-delayed absolute inset-0 border border-[#e8cc86]/25"
             />
             <img
               src="/images/logos/al-jannat-logo.webp"
@@ -306,27 +309,39 @@ export function LandShowcaseApp() {
         </div>
       )}
 
-      {/* Floating Dome Header */}
+      {/* Floating Segmented Header */}
       <DomeHeader
         plots={effectivePlots}
         selectedPlotName={selectedPlotName}
         hasSelectedPlot={Boolean(selectedPlot)}
         viewMode={viewMode}
+        isPlanOpen={isPlanOpen}
         onSwitchViewMode={handleSwitchViewMode}
         onSelectPlot={handleSelectPlot}
         onResetToOverview={handleBackToOverview}
+        onViewPlan={handleOpenPlan}
         isRevealed={uiRevealed}
         isEntranceComplete={uiEntranceComplete}
       />
 
-      {/* Bottom Filter Bar & Controls Hint (staggered reveal after intro; hides when a plot is focused) */}
+      {/* Masterplan Overview Modal */}
+      <EstatePlanModal
+        isOpen={isPlanOpen}
+        plots={effectivePlots}
+        onClose={handleClosePlan}
+        onSwitchToTopView={handleSwitchToTopView}
+      />
+
+      {/* Bottom Centered Availability Filter Tabs (hides when a plot is focused) */}
       <div
         aria-hidden={!uiRevealed || Boolean(selectedPlot)}
-        className="pointer-events-none fixed bottom-[calc(env(safe-area-inset-bottom)+3rem)] left-3 right-3 z-20 flex flex-col items-center gap-2 sm:bottom-[calc(env(safe-area-inset-bottom)+1rem)] sm:left-4 sm:right-4"
+        className="pointer-events-none fixed bottom-[calc(env(safe-area-inset-bottom)+2.75rem)] left-3 right-3 z-20 flex justify-center sm:bottom-[calc(env(safe-area-inset-bottom)+1rem)] sm:left-4 sm:right-4"
       >
         <div
-          className={`transition-all ease-[cubic-bezier(0.22,1,0.36,1)] ${
-            !uiEntranceComplete ? 'duration-[600ms] delay-[640ms]' : 'duration-300 delay-0'
+          className={`ease-[cubic-bezier(0.22,1,0.36,1)] ${
+            !uiEntranceComplete
+              ? 'transition-all duration-[600ms] delay-[560ms]'
+              : 'transition-all duration-300 delay-0'
           } ${
             !uiRevealed || selectedPlot
               ? 'pointer-events-none translate-y-6 scale-95 opacity-0'
@@ -340,22 +355,6 @@ export function LandShowcaseApp() {
             disabled={!uiRevealed || Boolean(selectedPlot)}
           />
         </div>
-
-        <p
-          className={`hidden rounded-full border border-[#d4af64]/45 bg-[#18140f]/95 px-3.5 py-1 text-[11px] font-medium text-[#fbf7ee] shadow-lg backdrop-blur-xl transition-all ease-[cubic-bezier(0.22,1,0.36,1)] sm:block ${
-            !uiEntranceComplete ? 'duration-500 delay-[780ms]' : 'duration-300 delay-0'
-          } ${
-            !uiRevealed || selectedPlot
-              ? 'translate-y-3 opacity-0'
-              : 'translate-y-0 opacity-100'
-          }`}
-        >
-          Drag to pan · Scroll to zoom · Click any plot for 90° top view ·{' '}
-          <kbd className="rounded border border-[#d4af64]/40 bg-[#2a2319] px-1.5 py-0.5 font-mono text-[10px] font-semibold text-[#e5be67]">
-            Esc
-          </kbd>{' '}
-          to reset
-        </p>
       </div>
 
       {/* HyperHex Company Watermark */}
@@ -374,6 +373,7 @@ export function LandShowcaseApp() {
         <img
           src="/images/logos/hyperhex-logo.webp"
           alt="HyperHex"
+          decoding="async"
           className="h-7 w-auto object-contain drop-shadow-[0_1px_5px_rgba(0,0,0,0.45)] sm:h-10"
         />
       </div>

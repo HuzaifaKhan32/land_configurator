@@ -849,20 +849,26 @@ function getDesertHeight(
   baseY: number,
   outerRoadSegments: RoadSegment2D[]
 ): number {
-  let effectiveClearance = clearance;
+  let minRoadEdge = Infinity;
   for (let i = 0; i < outerRoadSegments.length; i++) {
     const s = outerRoadSegments[i];
-    const roadEdgeDist = pointToSegDist(x, z, s.ax, s.az, s.bx, s.bz) - s.halfWidth - 6;
-    if (roadEdgeDist < effectiveClearance) {
-      effectiveClearance = Math.max(0, roadEdgeDist);
+    const roadEdgeDist = pointToSegDist(x, z, s.ax, s.az, s.bx, s.bz) - s.halfWidth;
+    if (roadEdgeDist < minRoadEdge) {
+      minRoadEdge = roadEdgeDist;
     }
   }
 
+  if (minRoadEdge <= 92) {
+    return baseY;
+  }
+
+  const roadFade = smoothstep(92, 165, minRoadEdge);
+  const effectiveClearance = Math.min(clearance, Math.max(0, minRoadEdge - 6));
   if (effectiveClearance <= 14) {
     return baseY;
   }
 
-  const padBlend = smoothstep(14, 72, effectiveClearance);
+  const padBlend = smoothstep(14, 72, effectiveClearance) * roadFade;
   const duneWaves =
     Math.sin(x * 0.014 + z * 0.009) * 1.35 +
     Math.cos(x * 0.008 - z * 0.014) * 0.95;

@@ -1,6 +1,6 @@
 'use client';
 
-import { useEffect, useState } from 'react';
+import { memo, useEffect, useState } from 'react';
 import {
   ArrowLeft,
   Check,
@@ -39,17 +39,17 @@ interface PlotDetailDrawerProps {
 const STATUS_STYLES: Record<PlotStatus, { label: string; badge: string; dot: string }> = {
   available: {
     label: 'Available',
-    badge: 'border-emerald-400/35 bg-emerald-500/15 text-emerald-300',
-    dot: 'bg-emerald-400',
+    badge: 'border-emerald-700/30 bg-emerald-500/20 text-emerald-900',
+    dot: 'bg-emerald-600',
   },
   reserved: {
     label: 'Reserved',
-    badge: 'border-amber-400/35 bg-amber-500/15 text-amber-300',
-    dot: 'bg-amber-400',
+    badge: 'border-orange-700/35 bg-orange-500/20 text-orange-900',
+    dot: 'bg-orange-600',
   },
 };
 
-export function PlotDetailDrawer({
+export const PlotDetailDrawer = memo(function PlotDetailDrawer({
   plot,
   plots,
   onSelectPlot,
@@ -147,32 +147,32 @@ export function PlotDetailDrawer({
           isOpen && !isMobileExpanded ? 'translate-y-0 opacity-100' : 'translate-y-1 opacity-0'
         }`}
       >
-        <span className="rounded-full border border-[#d4af64]/45 bg-[#18140f]/95 px-2.5 py-1 text-[11px] font-semibold tracking-tight text-[#fbf7ee] shadow-lg">
+        <span className="rounded-full border border-[#fef9c3] bg-gradient-to-br from-[#fffef2]/[0.95] via-[#fef9c3]/[0.92] to-[#fde68a]/[0.95] px-2.5 py-1 text-[11px] font-semibold tracking-tight text-[#111111] shadow-[0_6px_16px_rgba(92,66,18,0.22)] backdrop-blur-sm">
           Click for details
         </span>
-        <span className="mr-4 h-2 w-2 -translate-y-1 rotate-45 border-b border-r border-[#d4af64]/45 bg-[#18140f]/95" />
+        <span className="mr-4 h-2 w-2 -translate-y-1 rotate-45 border-b border-r border-[#fef9c3] bg-[#fde68a]" />
       </div>
 
       <div
-        className={`flex flex-col overflow-hidden rounded-3xl border border-[#d4af64]/45 bg-[#18140f]/95 text-[#fbf7ee] shadow-2xl shadow-black/50 transition-all duration-300 ease-out sm:backdrop-blur-xl md:h-full md:max-h-none ${
+        className={`flex flex-col overflow-hidden rounded-2xl border border-[#f6e3b0]/80 bg-gradient-to-br from-[#faecc4]/[0.92] via-[#efd58c]/[0.90] to-[#d9b259]/[0.92] text-[#111111] shadow-[0_18px_46px_rgba(92,66,18,0.28),inset_0_1px_0_rgba(255,252,240,0.8)] backdrop-blur-sm transition-all duration-300 ease-out sm:backdrop-blur-md md:h-full md:max-h-none ${
           isMobileExpanded ? 'max-h-[78dvh]' : 'max-h-[36dvh]'
         }`}
       >
       {/* Header */}
-      <div className="flex items-start justify-between gap-3 border-b border-[#d4af64]/20 px-4 pb-2.5 pt-3 sm:px-5 md:pb-3.5 md:pt-4">
+      <div className="flex items-start justify-between gap-3 border-b border-[#8a6518]/15 px-4 pb-2.5 pt-3 sm:px-5 md:pb-3.5 md:pt-4">
         <div className="min-w-0">
           <div className="flex items-center gap-2">
-            <h2 className="truncate text-base font-bold tracking-tight text-[#fbf7ee] md:text-lg">
+            <h2 className="truncate text-base font-bold tracking-tight text-[#111111] md:text-lg">
               {activePlot.code}
             </h2>
             <span
-              className={`inline-flex shrink-0 items-center gap-1.5 rounded-full border px-2 py-0.5 text-[11px] font-semibold ${statusStyle.badge}`}
+              className={`inline-flex shrink-0 items-center gap-1.5 rounded-full border px-2.5 py-0.5 text-[11px] font-semibold ${statusStyle.badge}`}
             >
               <span className={`h-1.5 w-1.5 rounded-full ${statusStyle.dot}`} />
               {statusStyle.label}
             </span>
           </div>
-          <p className="mt-0.5 truncate text-xs font-medium text-[#b9ac94]">{activePlot.type}</p>
+          <p className="mt-0.5 truncate text-xs font-medium text-[#4a3712]">{activePlot.type}</p>
         </div>
 
         {/* Mobile Header Controls: Collapse only when expanded; Expand + Close when collapsed */}
@@ -183,7 +183,7 @@ export function PlotDetailDrawer({
               onClick={() => setIsMobileExpanded(false)}
               aria-label="Collapse details"
               title="Collapse details"
-              className="rounded-full border border-[#d4af64]/30 bg-[#221d15] p-2 text-[#e5dcc9] transition hover:border-[#e5be67]/60 hover:bg-[#2d261b] hover:text-[#fbf7ee]"
+              className="rounded-full border border-[#f6e3b0]/80 bg-gradient-to-br from-[#fffef2]/[0.82] via-[#fef9c3]/[0.78] to-[#f3dc9b]/[0.82] p-2 text-[#111111] transition hover:from-[#fffef2] hover:to-[#fde68a]"
             >
               <ChevronDown className="h-4 w-4" />
             </button>
@@ -194,7 +194,7 @@ export function PlotDetailDrawer({
                 onClick={() => setIsMobileExpanded(true)}
                 aria-label="Click for details"
                 title="Click for details"
-                className="rounded-full border border-[#d4af64]/30 bg-[#221d15] p-2 text-[#e5dcc9] transition hover:border-[#e5be67]/60 hover:bg-[#2d261b] hover:text-[#fbf7ee]"
+                className="rounded-full border border-[#f6e3b0]/80 bg-gradient-to-br from-[#fffef2]/[0.82] via-[#fef9c3]/[0.78] to-[#f3dc9b]/[0.82] p-2 text-[#111111] transition hover:from-[#fffef2] hover:to-[#fde68a]"
               >
                 <ChevronUp className="h-4 w-4" />
               </button>
@@ -203,7 +203,7 @@ export function PlotDetailDrawer({
                 onClick={onBackToOverview}
                 aria-label="Close details"
                 title="Back to Estate Overview"
-                className="rounded-full border border-[#d4af64]/30 bg-[#221d15] p-2 text-[#e5dcc9] transition hover:border-[#e5be67]/60 hover:bg-[#2d261b] hover:text-[#fbf7ee]"
+                className="rounded-full border border-[#f6e3b0]/80 bg-gradient-to-br from-[#fffef2]/[0.82] via-[#fef9c3]/[0.78] to-[#f3dc9b]/[0.82] p-2 text-[#111111] transition hover:from-[#fffef2] hover:to-[#fde68a]"
               >
                 <X className="h-4 w-4" />
               </button>
@@ -216,7 +216,7 @@ export function PlotDetailDrawer({
           type="button"
           onClick={onBackToOverview}
           title="Back to Estate Overview (Esc)"
-          className="hidden rounded-full border border-[#d4af64]/30 bg-[#221d15] p-2 text-[#e5dcc9] transition hover:border-[#e5be67]/60 hover:bg-[#2d261b] hover:text-[#fbf7ee] md:inline-flex"
+          className="hidden rounded-full border border-[#f6e3b0]/80 bg-gradient-to-br from-[#fffef2]/[0.82] via-[#fef9c3]/[0.78] to-[#f3dc9b]/[0.82] p-2 text-[#111111] transition hover:from-[#fffef2] hover:to-[#fde68a] md:inline-flex"
         >
           <X className="h-4 w-4" />
         </button>
@@ -225,11 +225,11 @@ export function PlotDetailDrawer({
       {/* Compact Mobile Summary Row (only visible when collapsed on mobile) */}
       {!isMobileExpanded && (
         <div className="flex items-center justify-between gap-3 px-4 py-2 text-xs md:hidden">
-          <div className="flex items-center gap-1.5 font-semibold text-[#fbf7ee] tabular-nums">
-            <Maximize2 className="h-3.5 w-3.5 text-[#e5be67]" />
+          <div className="flex items-center gap-1.5 font-semibold text-[#111111] tabular-nums">
+            <Maximize2 className="h-3.5 w-3.5 text-[#3b2c0c]" />
             <span>{areaText}</span>
           </div>
-          <span className="text-base font-bold tracking-tight text-[#e5be67] tabular-nums">
+          <span className="text-base font-bold tracking-tight text-[#111111] tabular-nums">
             {formatPrice(activePlot.price, activePlot.currency)}
           </span>
         </div>
@@ -245,40 +245,40 @@ export function PlotDetailDrawer({
         <PlotImageCarousel images={PLOT_GALLERY_IMAGES} />
 
         {/* Price & Specs */}
-        <div className="rounded-2xl border border-[#d4af64]/25 bg-[#221d15]/95 p-3.5">
+        <div className="rounded-xl border border-[#8a6518]/15 bg-[#fffef2]/[0.64] p-3.5">
           <div className="flex items-baseline justify-between">
-            <span className="text-[11px] font-semibold uppercase tracking-wider text-[#b9ac94]">
+            <span className="text-[11px] font-semibold uppercase tracking-wider text-[#4a3712]">
               Listed Price
             </span>
-            <span className="text-xl font-bold tracking-tight text-[#e5be67] tabular-nums">
+            <span className="text-xl font-bold tracking-tight text-[#111111] tabular-nums">
               {formatPrice(activePlot.price, activePlot.currency)}
             </span>
           </div>
 
-          <div className="mt-3 grid grid-cols-2 gap-2 border-t border-[#d4af64]/20 pt-3 text-xs">
-            <div className="rounded-xl border border-[#d4af64]/20 bg-[#262118] px-2.5 py-2">
-              <div className="flex items-center gap-1 text-[11px] font-medium text-[#b9ac94]">
-                <Maximize2 className="h-3 w-3 text-[#e5be67]" />
+          <div className="mt-3 grid grid-cols-2 gap-2 border-t border-[#8a6518]/15 pt-3 text-xs">
+            <div className="rounded-lg border border-[#8a6518]/15 bg-[#fffef2]/[0.66] px-2.5 py-2">
+              <div className="flex items-center gap-1 text-[11px] font-medium text-[#4a3712]">
+                <Maximize2 className="h-3 w-3 text-[#111111]" />
                 <span>Size</span>
               </div>
-              <div className="mt-0.5 font-semibold text-[#fbf7ee] tabular-nums">{areaText}</div>
+              <div className="mt-0.5 font-semibold text-[#111111] tabular-nums">{areaText}</div>
             </div>
 
-            <div className="rounded-xl border border-[#d4af64]/20 bg-[#262118] px-2.5 py-2">
-              <div className="flex items-center gap-1 text-[11px] font-medium text-[#b9ac94]">
-                <Ruler className="h-3 w-3 text-[#e5be67]" />
+            <div className="rounded-lg border border-[#8a6518]/15 bg-[#fffef2]/[0.66] px-2.5 py-2">
+              <div className="flex items-center gap-1 text-[11px] font-medium text-[#4a3712]">
+                <Ruler className="h-3 w-3 text-[#111111]" />
                 <span>Dimensions</span>
               </div>
-              <div className="mt-0.5 font-semibold text-[#fbf7ee]">{dims}</div>
+              <div className="mt-0.5 font-semibold text-[#111111]">{dims}</div>
             </div>
 
             {activePlot.facing && (
-              <div className="col-span-2 flex items-center justify-between rounded-xl border border-[#d4af64]/20 bg-[#262118] px-2.5 py-2">
-                <span className="flex items-center gap-1.5 text-[11px] font-medium text-[#b9ac94]">
-                  <Compass className="h-3.5 w-3.5 text-[#e5be67]" />
+              <div className="col-span-2 flex items-center justify-between rounded-lg border border-[#8a6518]/15 bg-[#fffef2]/[0.66] px-2.5 py-2">
+                <span className="flex items-center gap-1.5 text-[11px] font-medium text-[#4a3712]">
+                  <Compass className="h-3.5 w-3.5 text-[#111111]" />
                   Facing
                 </span>
-                <span className="font-semibold text-[#fbf7ee]">{activePlot.facing}</span>
+                <span className="font-semibold text-[#111111]">{activePlot.facing}</span>
               </div>
             )}
           </div>
@@ -286,10 +286,10 @@ export function PlotDetailDrawer({
 
         {/* Concise Description */}
         <div>
-          <h3 className="text-[11px] font-semibold uppercase tracking-wider text-[#b9ac94]">
+          <h3 className="text-[11px] font-semibold uppercase tracking-wider text-[#4a3712]">
             Description
           </h3>
-          <p className="mt-1 text-[13px] leading-relaxed text-[#e5dcc9]">{activePlot.description}</p>
+          <p className="mt-1 text-[13px] leading-relaxed text-[#241b09]">{activePlot.description}</p>
         </div>
 
         {/* Concise Location + Google Maps Link */}
@@ -297,13 +297,13 @@ export function PlotDetailDrawer({
           href={GOOGLE_MAPS_URL}
           target="_blank"
           rel="noopener noreferrer"
-          className="flex items-center justify-between gap-2 rounded-2xl border border-[#d4af64]/25 bg-[#221d15]/95 px-3.5 py-2.5 text-xs transition hover:border-[#e5be67]/55 hover:bg-[#272117]"
+          className="flex items-center justify-between gap-2 rounded-xl border border-[#8a6518]/15 bg-[#fffef2]/[0.64] px-3.5 py-2.5 text-xs transition hover:bg-[#fffef2]/[0.86]"
         >
-          <span className="flex min-w-0 items-center gap-2 font-medium text-[#e5dcc9]">
-            <MapPin className="h-3.5 w-3.5 shrink-0 text-[#e5be67]" />
+          <span className="flex min-w-0 items-center gap-2 font-medium text-[#241b09]">
+            <MapPin className="h-3.5 w-3.5 shrink-0 text-[#111111]" />
             <span className="truncate">{SITE_LOCATION_SHORT}</span>
           </span>
-          <span className="inline-flex shrink-0 items-center gap-1 font-semibold text-[#e5be67]">
+          <span className="inline-flex shrink-0 items-center gap-1 font-semibold text-[#111111]">
             Google Maps
             <ExternalLink className="h-3 w-3" />
           </span>
@@ -311,15 +311,15 @@ export function PlotDetailDrawer({
       </div>
 
       {/* Footer Actions */}
-      <div className="space-y-2 border-t border-[#d4af64]/20 bg-[#18140f]/95 px-4 py-2.5 sm:px-5 md:py-3.5">
+      <div className="space-y-2 border-t border-[#8a6518]/15 bg-[#fffef2]/[0.52] px-4 py-2.5 sm:px-5 md:py-3.5">
         <div className="flex items-center justify-between gap-2">
           <div className="flex items-center gap-1.5">
             <button
               type="button"
               onClick={onBackToOverview}
-              className="inline-flex items-center gap-1.5 rounded-full border border-[#d4af64]/35 bg-[#221d15] px-3 py-1.5 text-xs font-semibold text-[#fbf7ee] shadow-sm transition hover:border-[#e5be67]/65 hover:bg-[#2d261b]"
+              className="inline-flex items-center gap-1.5 rounded-full border border-[#f6e3b0]/80 bg-gradient-to-br from-[#fffef2]/[0.82] via-[#fef9c3]/[0.78] to-[#f3dc9b]/[0.82] px-3 py-1.5 text-xs font-semibold text-[#111111] shadow-sm transition hover:from-[#fffef2] hover:to-[#fde68a]"
             >
-              <ArrowLeft className="h-3.5 w-3.5 text-[#e5be67]" />
+              <ArrowLeft className="h-3.5 w-3.5 text-[#111111]" />
               Overview
             </button>
 
@@ -330,18 +330,18 @@ export function PlotDetailDrawer({
               title="Copy or share direct plot link"
               className={`inline-flex items-center gap-1.5 rounded-full border px-3 py-1.5 text-xs font-semibold shadow-sm transition-all duration-200 ${
                 copied
-                  ? 'border-emerald-400/45 bg-emerald-500/15 text-emerald-300'
-                  : 'border-[#d4af64]/35 bg-[#221d15] text-[#fbf7ee] hover:border-[#e5be67]/65 hover:bg-[#2d261b]'
+                  ? 'border-emerald-700/35 bg-emerald-500/20 text-emerald-900'
+                  : 'border-[#f6e3b0]/80 bg-gradient-to-br from-[#fffef2]/[0.82] via-[#fef9c3]/[0.78] to-[#f3dc9b]/[0.82] text-[#111111] hover:from-[#fffef2] hover:to-[#fde68a]'
               }`}
             >
               {copied ? (
                 <>
-                  <Check className="h-3.5 w-3.5 text-emerald-400" />
+                  <Check className="h-3.5 w-3.5 text-emerald-800" />
                   <span>Copied!</span>
                 </>
               ) : (
                 <>
-                  <Share2 className="h-3.5 w-3.5 text-[#e5be67]" />
+                  <Share2 className="h-3.5 w-3.5 text-[#111111]" />
                   <span>Share</span>
                 </>
               )}
@@ -349,23 +349,23 @@ export function PlotDetailDrawer({
           </div>
 
           {plots.length > 1 && (
-            <div className="inline-flex items-center gap-1 rounded-full border border-[#d4af64]/30 bg-[#221d15] p-0.5 shadow-sm">
+            <div className="inline-flex items-center gap-1 rounded-full border border-[#f6e3b0]/80 bg-gradient-to-br from-[#fffef2]/[0.82] via-[#fef9c3]/[0.78] to-[#f3dc9b]/[0.82] p-0.5 shadow-sm">
               <button
                 type="button"
                 onClick={() => prevPlot && onSelectPlot(prevPlot.meshName)}
                 aria-label="Previous plot"
-                className="rounded-full p-1 text-[#c9bea8] transition hover:bg-[#2f281c] hover:text-[#e5be67] md:p-1.5"
+                className="rounded-full p-1 text-[#111111] transition hover:bg-[#fde68a]/60 md:p-1.5"
               >
                 <ChevronLeft className="h-3.5 w-3.5" />
               </button>
-              <span className="min-w-[44px] text-center text-[11px] font-semibold text-[#e5dcc9] tabular-nums">
+              <span className="min-w-[44px] text-center text-[11px] font-semibold text-[#111111] tabular-nums">
                 {currentIndex + 1} / {plots.length}
               </span>
               <button
                 type="button"
                 onClick={() => nextPlot && onSelectPlot(nextPlot.meshName)}
                 aria-label="Next plot"
-                className="rounded-full p-1 text-[#c9bea8] transition hover:bg-[#2f281c] hover:text-[#e5be67] md:p-1.5"
+                className="rounded-full p-1 text-[#111111] transition hover:bg-[#fde68a]/60 md:p-1.5"
               >
                 <ChevronRight className="h-3.5 w-3.5" />
               </button>
@@ -377,7 +377,7 @@ export function PlotDetailDrawer({
           href={whatsAppUrl}
           target="_blank"
           rel="noopener noreferrer"
-          className="flex w-full items-center justify-center gap-2 rounded-full bg-gradient-to-r from-[#e5be67] to-[#cfa044] px-4 py-2 text-xs font-bold text-[#1a140c] shadow-lg shadow-amber-950/35 transition-all duration-200 hover:-translate-y-0.5 hover:from-[#ecd07d] hover:to-[#d7ab4f] active:translate-y-0 active:scale-[0.99] md:py-2.5 md:text-sm"
+          className="flex w-full items-center justify-center gap-2 rounded-full bg-[#111111] px-4 py-2 text-xs font-bold text-[#fef9c3] shadow-[0_6px_18px_rgba(36,27,9,0.28)] transition-all duration-200 hover:bg-[#241d10] active:scale-[0.99] md:py-2.5 md:text-sm"
         >
           <MessageCircle className="h-4 w-4" />
           Inquire via WhatsApp ({activePlot.code})
@@ -386,4 +386,4 @@ export function PlotDetailDrawer({
       </div>
     </aside>
   );
-}
+});

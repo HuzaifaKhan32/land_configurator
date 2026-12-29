@@ -3,8 +3,9 @@
 import { memo, useEffect, useMemo, useRef } from 'react';
 import { useThree } from '@react-three/fiber';
 import * as THREE from 'three';
+import { PlotSignboards } from '@/components/PlotSignboards';
 import { buildLabelAtlas, type LabelQuadSpec } from '@/lib/labelAtlas';
-import type { DiscoveredPlot, StatusFilter } from '@/types/plot';
+import type { DiscoveredPlot, StatusFilter, ViewMode } from '@/types/plot';
 
 interface EstateDetailsProps {
   plots: DiscoveredPlot[];
@@ -12,6 +13,8 @@ interface EstateDetailsProps {
   selectedPlotName: string | null;
   hoveredPlotName: string | null;
   isMobile?: boolean;
+  viewMode?: ViewMode;
+  onSelectPlot?: (meshName: string) => void;
 }
 
 const noopRaycast = () => null;
@@ -194,6 +197,8 @@ export const EstateDetails = memo(function EstateDetails({
   selectedPlotName,
   hoveredPlotName,
   isMobile: isMobileProp,
+  viewMode = '3d',
+  onSelectPlot,
 }: EstateDetailsProps) {
   const { gl, invalidate } = useThree();
   const isMobile =
@@ -205,18 +210,26 @@ export const EstateDetails = memo(function EstateDetails({
   const pillarRef = useRef<THREE.InstancedMesh>(null);
 
   const assets = useMemo(() => {
-    // Crisp white shared plot boundary walls & corner pillars popping cleanly against plots
-    const wallGeo = new THREE.BoxGeometry(1, 0.96, 0.56);
-    const pillarGeo = new THREE.BoxGeometry(0.68, 1.18, 0.68);
+    // Crisp white shared plot boundary walls & corner pillars (slightly thicker on mobile to stop sub-pixel shimmer)
+    const wallWidth = isMobile ? 0.82 : 0.56;
+    const pillarSize = isMobile ? 0.92 : 0.68;
+    const wallGeo = new THREE.BoxGeometry(1, 0.96, wallWidth);
+    const pillarGeo = new THREE.BoxGeometry(pillarSize, 1.18, pillarSize);
     const wallMat = new THREE.MeshStandardMaterial({
       color: '#efeae0',
       roughness: 0.88,
       metalness: 0.01,
+      polygonOffset: true,
+      polygonOffsetFactor: -1,
+      polygonOffsetUnits: -1,
     });
     const pillarMat = new THREE.MeshStandardMaterial({
       color: '#e3ddd0',
       roughness: 0.86,
       metalness: 0.01,
+      polygonOffset: true,
+      polygonOffsetFactor: -1,
+      polygonOffsetUnits: -1,
     });
 
     const pinDiscGeo = new THREE.CylinderGeometry(1.15, 1.15, 0.18, 16);
@@ -276,7 +289,7 @@ export const EstateDetails = memo(function EstateDetails({
       pinOliveMat,
       seedbedMat,
     };
-  }, []);
+  }, [isMobile]);
 
   // Single deduplicated shared plot boundary walls & corner pillars (only 1 wall between neighbors)
   const wallTransforms = useMemo(() => {
@@ -301,7 +314,7 @@ export const EstateDetails = memo(function EstateDetails({
         if (dx * dx + dz * dz < 0.3025) return;
       }
       emittedPillars.push([x, z]);
-      dummy.position.set(x, baseY + 0.53, z);
+      dummy.position.set(x, baseY + 0.6, z);
       dummy.rotation.set(0, yaw, 0);
       dummy.scale.set(1, 1, 1);
       dummy.updateMatrix();
@@ -401,7 +414,7 @@ export const EstateDetails = memo(function EstateDetails({
           const ex = bx - tx * endInset;
           const ez = bz - tz * endInset;
 
-          dummy.position.set((sx + ex) * 0.5, baseY + 0.42, (sz + ez) * 0.5);
+          dummy.position.set((sx + ex) * 0.5, baseY + 0.49, (sz + ez) * 0.5);
           dummy.rotation.set(0, yaw, 0);
           dummy.scale.set(trimmedLen, 1, 1);
           dummy.updateMatrix();
@@ -634,30 +647,19 @@ export const EstateDetails = memo(function EstateDetails({
     [plots]
   );
 
-  // Single 1024x1024 CanvasTexture atlas + 2 merged geometries for ALL 50 plots, Sarena City & 13 roads
+  // Single CanvasTexture atlas for Sarena City & 13 road labels (plot numbers are 3D wooden signboards)
   const labelAtlas = useMemo(() => {
-    const plotSpecs: LabelQuadSpec[] = plots.map((plot) => {
-      const minDim = Math.min(plot.bounds.size[0], plot.bounds.size[2]);
-      const fontSize = Math.max(3.2, Math.min(5.2, minDim * 0.19));
-      return {
-        text: plot.code,
-        position: [plot.bounds.centroid[0], plot.bounds.max[1] + 0.62, plot.bounds.centroid[1]],
-        yaw: Math.PI / 2,
-        fontSize,
-        style: 'plot-blitz',
+    const plotSpecs: LabelQuadSpec[] = [
+      // Vertical Sarena City label outside left-side (+Z) boundary wall
+      {
+        text: 'Sarena City',
+        position: [10, 0.45, 232],
+        yaw: Math.PI,
+        fontSize: 11,
+        style: 'plot',
         alpha: 0.96,
-      };
-    });
-
-    // Vertical Sarena City label outside left-side (+Z) boundary wall
-    plotSpecs.push({
-      text: 'Sarena City',
-      position: [10, 0.45, 232],
-      yaw: Math.PI,
-      fontSize: 11,
-      style: 'plot',
-      alpha: 0.96,
-    });
+      },
+    ];
 
     const roadSpecs: LabelQuadSpec[] = ROAD_LABELS.map((lbl) => ({
       text: lbl.text,
@@ -669,22 +671,19 @@ export const EstateDetails = memo(function EstateDetails({
     }));
 
     const maxAniso = isMobile ? 4 : Math.min(gl.capabilities.getMaxAnisotropy(), 8);
-    return buildLabelAtlas(plotSpecs, roadSpecs, maxAniso);
+    const atlas = buildLabelAtlas(plotSpecs, roadSpecs, maxAniso);
+    atlas.material.polygonOffset = true;
+    atlas.material.polygonOffsetFactor = -3;
+    atlas.material.polygonOffsetUnits = -3;
+    return atlas;
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [plotGeometryKey, gl, isMobile]);
 
   useEffect(() => {
-    const alphas: number[] = plots.map((plot) => {
-      const isSelected = selectedPlotName === plot.meshName;
-      const isOtherFocused = Boolean(selectedPlotName && !isSelected);
-      const isDimmed = statusFilter !== 'all' && plot.status !== statusFilter && !isSelected;
-      return isDimmed ? 0.34 : isOtherFocused ? 0.62 : 0.96;
-    });
-    // Sarena City label alpha (last quad in plotGeo)
-    alphas.push(selectedPlotName ? 0.55 : 0.96);
-    labelAtlas.updatePlotAlphas(alphas);
+    // Sarena City label alpha (only quad in plotGeo)
+    labelAtlas.updatePlotAlphas([selectedPlotName ? 0.55 : 0.96]);
     invalidate();
-  }, [labelAtlas, plots, selectedPlotName, statusFilter, invalidate]);
+  }, [labelAtlas, selectedPlotName, invalidate]);
 
   useEffect(() => {
     return () => {
@@ -781,7 +780,16 @@ export const EstateDetails = memo(function EstateDetails({
           );
         })}
 
-      {/* 1-Draw-Call On-Plot Number Labels + Sarena City */}
+      {/* Physical 3D Wooden Plot Number Signboards (all 50 parcels) */}
+      <PlotSignboards
+        plots={plots}
+        isMobile={isMobile}
+        isTopDown={viewMode === 'top' || Boolean(selectedPlotName)}
+        selectedPlotName={selectedPlotName}
+        onSelectPlot={onSelectPlot}
+      />
+
+      {/* 1-Draw-Call Sarena City Label */}
       <mesh
         geometry={labelAtlas.plotGeo}
         material={labelAtlas.material}

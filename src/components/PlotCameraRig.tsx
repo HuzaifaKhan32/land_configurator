@@ -5,11 +5,16 @@ import { OrbitControls } from '@react-three/drei';
 import { useFrame, useThree } from '@react-three/fiber';
 import * as THREE from 'three';
 import {
+  computeFittedPlanPose,
+  computePlotsBoundingBox,
+} from '@/lib/fitPlanToCamera';
+import {
   computeHotspotCamera,
   computeOverviewCamera,
   computePlotTopViewCamera,
   computeTopOverviewCamera,
 } from '@/lib/plotDiscovery';
+import { computePlotSignboardPlacement } from '@/lib/plotSignboardPlacement';
 import type { CameraCommand, DiscoveredPlot, SceneBoundsInfo, ViewMode } from '@/types/plot';
 
 interface PlotCameraRigProps {
@@ -17,6 +22,7 @@ interface PlotCameraRigProps {
   plots: DiscoveredPlot[];
   cameraCommand: CameraCommand;
   viewMode: ViewMode;
+  onTransitionStateChange?: (isTransitioning: boolean) => void;
 }
 
 interface ActiveTransition {
@@ -41,6 +47,7 @@ export function PlotCameraRig({
   plots,
   cameraCommand,
   viewMode,
+  onTransitionStateChange,
 }: PlotCameraRigProps) {
   const controlsRef = useRef<ComponentRef<typeof OrbitControls>>(null);
   const transitionRef = useRef<ActiveTransition | null>(null);
@@ -51,48 +58,74 @@ export function PlotCameraRig({
   const { camera, size, gl, invalidate } = useThree();
   const aspect = size.width / Math.max(1, size.height);
 
+  const planBox = useMemo(() => computePlotsBoundingBox(plots), [plots]);
+
   const overviewPose = useMemo(() => {
+    if (planBox) {
+      return computeFittedPlanPose(planBox, 48, aspect, {
+        elevationDeg: 40,
+        isTopDown: false,
+      });
+    }
     if (!sceneBounds) {
       return {
         position: new THREE.Vector3(291, 248, -15),
         target: new THREE.Vector3(-34, 4, -15),
         minDistance: 55,
-        maxDistance: 445,
+        maxDistance: 520,
       };
     }
     return computeOverviewCamera(sceneBounds, aspect);
-  }, [sceneBounds, aspect]);
+  }, [planBox, sceneBounds, aspect]);
 
   const topOverviewPose = useMemo(() => {
+    if (planBox) {
+      return computeFittedPlanPose(planBox, 48, aspect, {
+        isTopDown: true,
+      });
+    }
     if (!sceneBounds) {
       return {
         position: new THREE.Vector3(-33.65, 384, -15),
         target: new THREE.Vector3(-34, 4, -15),
         minDistance: 55,
-        maxDistance: 470,
+        maxDistance: 580,
       };
     }
     return computeTopOverviewCamera(sceneBounds, aspect);
-  }, [sceneBounds, aspect]);
+  }, [planBox, sceneBounds, aspect]);
 
   const activeOverviewPose = viewMode === 'top' ? topOverviewPose : overviewPose;
 
-  // Snap camera to straight plot-side overview once .glb bounds are measured
-  // and keep framing responsive on resize until the user pans/zooms/selects
+  // Re-center and fit camera cleanly on load, resize, and orientation change
   useEffect(() => {
-    if (!sceneBounds) return;
+    if (!sceneBounds || !planBox) return;
     if (initializedRef.current && (userInteractedRef.current || cameraCommand.nonce > 0)) return;
     initializedRef.current = true;
 
     camera.position.copy(activeOverviewPose.position);
     if (controlsRef.current) {
       controlsRef.current.target.copy(activeOverviewPose.target);
+      controlsRef.current.minDistance = activeOverviewPose.minDistance;
+      controlsRef.current.maxDistance = Math.max(
+        overviewPose.maxDistance,
+        topOverviewPose.maxDistance
+      );
       controlsRef.current.update();
     } else {
       camera.lookAt(activeOverviewPose.target);
     }
     invalidate();
-  }, [sceneBounds, activeOverviewPose, camera, cameraCommand.nonce, invalidate]);
+  }, [
+    sceneBounds,
+    planBox,
+    activeOverviewPose,
+    overviewPose.maxDistance,
+    topOverviewPose.maxDistance,
+    camera,
+    cameraCommand.nonce,
+    invalidate,
+  ]);
 
   // Trigger smooth camera flight whenever cameraCommand increments
   useEffect(() => {
@@ -115,7 +148,13 @@ export function PlotCameraRig({
     } else if (cameraCommand.type === 'plot' && cameraCommand.plotName) {
       const plot = plots.find((p) => p.meshName === cameraCommand.plotName);
       if (plot) {
-        nextPose = computePlotTopViewCamera(plot.bounds, aspect, size.width);
+        const signboard = computePlotSignboardPlacement(plot, plots);
+        nextPose = computePlotTopViewCamera(
+          plot.bounds,
+          aspect,
+          size.width,
+          signboard.position
+        );
       }
     } else if (
       cameraCommand.type === 'hotspot' &&
@@ -158,9 +197,10 @@ export function PlotCameraRig({
       elapsed: 0,
       duration: 0.8,
     };
+    onTransitionStateChange?.(true);
 
     invalidate();
-  }, [cameraCommand, plots, activeOverviewPose, aspect, size.width, camera, invalidate]);
+  }, [cameraCommand, plots, activeOverviewPose, aspect, size.width, camera, onTransitionStateChange, invalidate]);
 
   // Step active camera animation on demand; idle when finished
   useFrame((_, delta) => {
@@ -198,6 +238,7 @@ export function PlotCameraRig({
       );
       controlsRef.current.update();
       transitionRef.current = null;
+      onTransitionStateChange?.(false);
     }
 
     invalidate();
@@ -244,7 +285,10 @@ export function PlotCameraRig({
       // Only allow rotation once settled at the 90° top-down orientation
       if (Math.hypot(ox, oz) / Math.max(1, oy) >= 0.08) return;
 
-      transitionRef.current = null;
+      if (transitionRef.current) {
+        transitionRef.current = null;
+        onTransitionStateChange?.(false);
+      }
       userInteractedRef.current = true;
 
       const cosA = Math.cos(deltaAz);
@@ -348,7 +392,7 @@ export function PlotCameraRig({
       dampingFactor={0.08}
       minPolarAngle={0.002}
       maxPolarAngle={1.05}
-      minDistance={isFocused ? 35 : activeOverviewPose.minDistance}
+      minDistance={isFocused ? 22 : activeOverviewPose.minDistance}
       maxDistance={Math.max(overviewPose.maxDistance, topOverviewPose.maxDistance, isFocused ? 680 : 0)}
       zoomSpeed={0.95}
       panSpeed={0.9}
@@ -362,7 +406,10 @@ export function PlotCameraRig({
         TWO: THREE.TOUCH.DOLLY_PAN,
       }}
       onStart={() => {
-        transitionRef.current = null;
+        if (transitionRef.current) {
+          transitionRef.current = null;
+          onTransitionStateChange?.(false);
+        }
         userInteractedRef.current = true;
       }}
       onEnd={() => {

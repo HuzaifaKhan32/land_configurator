@@ -1,6 +1,6 @@
 'use client';
 
-import { useCallback, useEffect, useRef, useState } from 'react';
+import { memo, useCallback, useEffect, useRef, useState } from 'react';
 
 interface IntroVideoOverlayProps {
   isPlaying: boolean;
@@ -11,7 +11,7 @@ interface IntroVideoOverlayProps {
   onVideoError: () => void;
 }
 
-export function IntroVideoOverlay({
+export const IntroVideoOverlay = memo(function IntroVideoOverlay({
   isPlaying,
   isTransitioning,
   isSceneReady,
@@ -122,8 +122,8 @@ export function IntroVideoOverlay({
           showPreparingPill ? 'translate-y-0 opacity-100' : 'translate-y-2 opacity-0'
         }`}
       >
-        <div className="inline-flex items-center gap-2 rounded-full border border-[#d4af64]/50 bg-[#14110e]/90 px-4 py-1.5 text-xs font-medium text-[#fbf7ee] shadow-xl shadow-black/45 backdrop-blur-md">
-          <span className="h-2 w-2 animate-pulse rounded-full bg-[#e5be67]" />
+        <div className="inline-flex items-center gap-2 rounded-full border border-[#f6e3b0]/80 bg-gradient-to-br from-[#f3dc9b]/[0.88] via-[#e2c06b]/[0.86] to-[#c99e46]/[0.88] px-4 py-1.5 text-xs font-semibold text-[#111111] shadow-[0_6px_18px_rgba(92,66,18,0.26)] backdrop-blur-sm">
+          <span className="h-2 w-2 animate-pulse rounded-full bg-[#111111]" />
           <span>Preparing 3D view...</span>
         </div>
       </div>
@@ -133,17 +133,17 @@ export function IntroVideoOverlay({
         type="button"
         onClick={triggerTransition}
         tabIndex={showSkipButton ? 0 : -1}
-        className={`fixed bottom-[calc(env(safe-area-inset-bottom)+1.25rem)] right-[calc(env(safe-area-inset-right)+1.25rem)] z-10 inline-flex items-center gap-1.5 rounded-full border border-[#d4af64]/55 bg-[#14110e]/85 px-3.5 py-1.5 text-xs font-semibold text-[#fbf7ee] shadow-lg shadow-black/40 backdrop-blur-md transition-all duration-500 ease-out hover:border-[#f0cf7d] hover:bg-[#1e1913] hover:text-[#f8e2a0] ${
+        className={`fixed bottom-[calc(env(safe-area-inset-bottom)+1.25rem)] right-[calc(env(safe-area-inset-right)+1.25rem)] z-10 inline-flex items-center gap-1.5 rounded-full border border-[#f6e3b0]/80 bg-gradient-to-br from-[#f3dc9b]/[0.88] via-[#e2c06b]/[0.86] to-[#c99e46]/[0.88] px-4 py-1.5 text-xs font-semibold text-[#111111] shadow-[0_6px_18px_rgba(92,66,18,0.26)] backdrop-blur-sm transition-all duration-500 ease-out hover:from-[#fffef2] hover:via-[#fef9c3] hover:to-[#fde68a] ${
           showSkipButton
             ? 'translate-y-0 opacity-100 delay-700'
             : 'pointer-events-none translate-y-2 opacity-0 delay-0'
         }`}
       >
         <span>Skip Intro</span>
-        <span aria-hidden="true" className="text-[#e5be67]">
+        <span aria-hidden="true" className="text-[#111111]">
           →
         </span>
       </button>
     </div>
   );
-}
+});

@@ -46,9 +46,16 @@ const securityHeaders = [
 
 const nextConfig: NextConfig = {
   reactStrictMode: true,
+  compress: true,
   poweredByHeader: false,
   productionBrowserSourceMaps: false,
   transpilePackages: ['three'],
+  images: {
+    formats: ['image/avif', 'image/webp'],
+  },
+  experimental: {
+    optimizePackageImports: ['lucide-react', '@react-three/drei'],
+  },
   outputFileTracingRoot: path.resolve(__dirname),
   async headers() {
     return [

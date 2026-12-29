@@ -26,26 +26,30 @@ export default function RootLayout({
       <head>
         <link
           rel="preload"
+          href="/images/logos/al-jannat-logo.webp"
+          as="image"
+          fetchPriority="high"
+        />
+        {/* Temporarily disabled with intro video
+        <link
+          rel="preload"
           href="/videos/hero-intro-poster.webp"
           as="image"
         />
-        <link
-          rel="preload"
-          href="/videos/hero-intro.mp4"
-          as="video"
-          type="video/mp4"
-        />
+        */}
         <link
           rel="preload"
           href="/models/land_4.glb"
           as="fetch"
           crossOrigin="anonymous"
+          fetchPriority="low"
         />
         <link
           rel="preload"
           href="/draco/draco_decoder.wasm"
           as="fetch"
           crossOrigin="anonymous"
+          fetchPriority="low"
         />
       </head>
       <body

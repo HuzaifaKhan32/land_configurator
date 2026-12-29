@@ -1,6 +1,6 @@
 'use client';
 
-import { useRef, useState } from 'react';
+import { memo, useRef, useState } from 'react';
 import { ChevronLeft, ChevronRight } from 'lucide-react';
 import type { GalleryImage } from '@/data/plots';
 
@@ -8,7 +8,7 @@ interface PlotImageCarouselProps {
   images: GalleryImage[];
 }
 
-export function PlotImageCarousel({ images }: PlotImageCarouselProps) {
+export const PlotImageCarousel = memo(function PlotImageCarousel({ images }: PlotImageCarouselProps) {
   const [activeIndex, setActiveIndex] = useState(0);
   const [dragOffsetPx, setDragOffsetPx] = useState(0);
   const [isDragging, setIsDragging] = useState(false);
@@ -64,7 +64,7 @@ export function PlotImageCarousel({ images }: PlotImageCarouselProps) {
         onPointerMove={handlePointerMove}
         onPointerUp={finishDrag}
         onPointerCancel={finishDrag}
-        className={`group relative aspect-[16/10] w-full overflow-hidden rounded-2xl border border-[#d4af64]/35 bg-[#18140f] shadow-sm touch-pan-y ${
+        className={`group relative aspect-[16/10] w-full overflow-hidden rounded-xl border border-[#8a6518]/20 bg-[#fffef2]/20 shadow-sm touch-pan-y ${
           isDragging ? 'cursor-grabbing' : 'cursor-grab'
         }`}
       >
@@ -86,7 +86,7 @@ export function PlotImageCarousel({ images }: PlotImageCarouselProps) {
                 decoding="async"
                 className="h-full w-full object-cover"
               />
-              <span className="pointer-events-none absolute left-2.5 top-2.5 rounded-full border border-[#d4af64]/45 bg-[#18140f]/90 px-2.5 py-0.5 text-[10px] font-semibold tracking-wide text-[#fbf7ee] backdrop-blur-md">
+              <span className="pointer-events-none absolute left-2.5 top-2.5 rounded-full border border-[#f6e3b0]/80 bg-gradient-to-br from-[#f3dc9b]/[0.90] via-[#e2c06b]/[0.88] to-[#c99e46]/[0.90] px-2.5 py-0.5 text-[10px] font-semibold tracking-wide text-[#111111] shadow-sm backdrop-blur-sm">
                 {img.tag}
               </span>
             </div>
@@ -99,7 +99,7 @@ export function PlotImageCarousel({ images }: PlotImageCarouselProps) {
               type="button"
               onClick={() => goTo(activeIndex - 1)}
               aria-label="Previous image"
-              className="absolute left-2 top-1/2 -translate-y-1/2 rounded-full border border-[#d4af64]/45 bg-[#18140f]/90 p-1.5 text-[#e5be67] shadow-sm backdrop-blur-md transition hover:scale-105 hover:border-[#e5be67]/75 hover:bg-[#231d15]"
+              className="absolute left-2 top-1/2 -translate-y-1/2 rounded-full border border-[#f6e3b0]/80 bg-gradient-to-br from-[#f3dc9b]/[0.90] via-[#e2c06b]/[0.88] to-[#c99e46]/[0.90] p-1.5 text-[#111111] shadow-sm backdrop-blur-sm transition hover:from-[#fffef2] hover:to-[#fde68a]"
             >
               <ChevronLeft className="h-4 w-4" />
             </button>
@@ -107,7 +107,7 @@ export function PlotImageCarousel({ images }: PlotImageCarouselProps) {
               type="button"
               onClick={() => goTo(activeIndex + 1)}
               aria-label="Next image"
-              className="absolute right-2 top-1/2 -translate-y-1/2 rounded-full border border-[#d4af64]/45 bg-[#18140f]/90 p-1.5 text-[#e5be67] shadow-sm backdrop-blur-md transition hover:scale-105 hover:border-[#e5be67]/75 hover:bg-[#231d15]"
+              className="absolute right-2 top-1/2 -translate-y-1/2 rounded-full border border-[#f6e3b0]/80 bg-gradient-to-br from-[#f3dc9b]/[0.90] via-[#e2c06b]/[0.88] to-[#c99e46]/[0.90] p-1.5 text-[#111111] shadow-sm backdrop-blur-sm transition hover:from-[#fffef2] hover:to-[#fde68a]"
             >
               <ChevronRight className="h-4 w-4" />
             </button>
@@ -116,12 +116,12 @@ export function PlotImageCarousel({ images }: PlotImageCarouselProps) {
 
         {/* Slide Dots */}
         {total > 1 && (
-          <div className="pointer-events-none absolute bottom-2 left-1/2 flex -translate-x-1/2 items-center gap-1.5 rounded-full border border-[#d4af64]/30 bg-[#18140f]/85 px-2.5 py-1 backdrop-blur-sm">
+          <div className="pointer-events-none absolute bottom-2 left-1/2 flex -translate-x-1/2 items-center gap-1.5 rounded-full border border-[#f6e3b0]/80 bg-gradient-to-br from-[#f3dc9b]/[0.90] via-[#e2c06b]/[0.88] to-[#c99e46]/[0.90] px-2.5 py-1 shadow-sm backdrop-blur-sm">
             {images.map((img, i) => (
               <span
                 key={img.src}
                 className={`h-1.5 rounded-full transition-all ${
-                  i === activeIndex ? 'w-4 bg-[#e5be67]' : 'w-1.5 bg-[#fbf7ee]/45'
+                  i === activeIndex ? 'w-4 bg-[#111111]' : 'w-1.5 bg-[#111111]/30'
                 }`}
               />
             ))}
@@ -130,4 +130,4 @@ export function PlotImageCarousel({ images }: PlotImageCarouselProps) {
       </div>
     </div>
   );
-}
+});

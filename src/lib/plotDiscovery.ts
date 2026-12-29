@@ -587,60 +587,92 @@ export function computePlotAlignmentAngle(footprint: Array<[number, number]>): n
 export function computePlotTopViewCamera(
   plotBounds: PlotBoundsInfo,
   aspect = 16 / 9,
-  viewportWidth?: number
+  viewportWidth?: number,
+  _signboardPosition?: [number, number, number]
 ): { position: THREE.Vector3; target: THREE.Vector3 } {
   const safeAspect = Math.max(0.45, aspect);
-  const theta = computePlotAlignmentAngle(plotBounds.footprint);
-  const cosT = Math.cos(theta);
-  const sinT = Math.sin(theta);
+  const isMobileLayout = viewportWidth !== undefined ? viewportWidth < 768 : aspect < 1.0;
 
-  // Camera horizontal offset (+cosT, +sinT) puts:
-  //   Screen-DOWN  = (+cosT, +sinT)
-  //   Screen-UP    = (-cosT, -sinT)
-  //   Screen-RIGHT = (+sinT, -cosT)
-  const downX = cosT;
-  const downZ = sinT;
-  const rightX = sinT;
-  const rightZ = -cosT;
-
-  let spanScreenX = plotBounds.size[2];
-  let spanScreenY = plotBounds.size[0];
+  let theta = computePlotAlignmentAngle(plotBounds.footprint);
   const pts = plotBounds.footprint;
-  if (pts && pts.length >= 3) {
-    let minRX = Infinity;
-    let maxRX = -Infinity;
-    let minRY = Infinity;
-    let maxRY = -Infinity;
-    const cx = plotBounds.centroid[0];
-    const cz = plotBounds.centroid[1];
-    for (const [px, pz] of pts) {
-      const dx = px - cx;
-      const dz = pz - cz;
-      const rx = dx * rightX + dz * rightZ;
-      const ry = dx * -downX + dz * -downZ;
-      if (rx < minRX) minRX = rx;
-      if (rx > maxRX) maxRX = rx;
-      if (ry < minRY) minRY = ry;
-      if (ry > maxRY) maxRY = ry;
+  const cx = plotBounds.centroid[0];
+  const cz = plotBounds.centroid[1];
+
+  const measureProjected = (angle: number) => {
+    const cosT = Math.cos(angle);
+    const sinT = Math.sin(angle);
+    const downX = cosT;
+    const downZ = sinT;
+    const rightX = sinT;
+    const rightZ = -cosT;
+
+    if (pts && pts.length >= 3) {
+      let minRX = Infinity;
+      let maxRX = -Infinity;
+      let minRY = Infinity;
+      let maxRY = -Infinity;
+      for (const [px, pz] of pts) {
+        const dx = px - cx;
+        const dz = pz - cz;
+        const rx = dx * rightX + dz * rightZ;
+        const ry = dx * -downX + dz * -downZ;
+        if (rx < minRX) minRX = rx;
+        if (rx > maxRX) maxRX = rx;
+        if (ry < minRY) minRY = ry;
+        if (ry > maxRY) maxRY = ry;
+      }
+      return {
+        cosT,
+        sinT,
+        downX,
+        downZ,
+        rightX,
+        rightZ,
+        spanX: Math.max(12, maxRX - minRX),
+        spanY: Math.max(12, maxRY - minRY),
+        midRX: (minRX + maxRX) * 0.5,
+        midRY: (minRY + maxRY) * 0.5,
+      };
     }
-    spanScreenX = Math.max(12, maxRX - minRX);
-    spanScreenY = Math.max(12, maxRY - minRY);
+
+    return {
+      cosT,
+      sinT,
+      downX,
+      downZ,
+      rightX,
+      rightZ,
+      spanX: Math.max(12, plotBounds.size[2]),
+      spanY: Math.max(12, plotBounds.size[0]),
+      midRX: 0,
+      midRY: 0,
+    };
+  };
+
+  let proj = measureProjected(theta);
+
+  // For very elongated parcels (e.g. Agriculture Land) on landscape desktop,
+  // align the long axis horizontally so the camera zooms in tightly to fill the frame.
+  if (!isMobileLayout && proj.spanY > proj.spanX * 1.65) {
+    const altA = theta - Math.PI / 2;
+    const altB = theta + Math.PI / 2;
+    theta = Math.cos(altA) >= 0 ? altA : altB;
+    proj = measureProjected(theta);
   }
 
   const tanHalfFov = Math.tan(THREE.MathUtils.degToRad(24)); // half of Canvas fov=48
-  const isMobileLayout = viewportWidth !== undefined ? viewportWidth < 768 : aspect < 1.0;
 
   let height: number;
   let shiftRight = 0;
   let shiftDown = 0;
 
   if (isMobileLayout) {
-    const hY = spanScreenY / (0.35 * 2 * tanHalfFov);
-    const hX = spanScreenX / (0.74 * 2 * tanHalfFov * safeAspect);
-    height = Math.min(620, Math.max(hX, hY, 74));
+    const hY = proj.spanY / (0.62 * 2 * tanHalfFov);
+    const hX = proj.spanX / (0.9 * 2 * tanHalfFov * safeAspect);
+    height = Math.min(620, Math.max(hX, hY, 38));
     const visH = 2 * height * tanHalfFov;
     // Shift camera target Screen-DOWN so the plot sits cleanly above the bottom card & tooltip
-    shiftDown = 0.16 * visH;
+    shiftDown = 0.14 * visH;
   } else {
     const drawerPx = (viewportWidth ?? 1280) >= 1024 ? 380 : 340;
     const sidebarFrac = THREE.MathUtils.clamp(
@@ -648,25 +680,29 @@ export function computePlotTopViewCamera(
       0.22,
       0.44
     );
-    const hX = spanScreenX / (0.62 * (1 - sidebarFrac) * 2 * tanHalfFov * safeAspect);
-    const hY = spanScreenY / (0.58 * 2 * tanHalfFov);
-    height = Math.min(520, Math.max(hX, hY, 64));
+    const hX = proj.spanX / (0.88 * (1 - sidebarFrac) * 2 * tanHalfFov * safeAspect);
+    const hY = proj.spanY / (0.9 * 2 * tanHalfFov);
+    height = Math.min(520, Math.max(hX, hY, 32));
     const visW = 2 * height * tanHalfFov * safeAspect;
     // Shift camera target Screen-RIGHT so the plot sits centered left of the right-hand drawer
     shiftRight = sidebarFrac * 0.5 * visW;
   }
 
+  // Exact oriented bounding-box midpoint centers irregular & tapered parcels perfectly
+  const anchorX = cx + proj.rightX * proj.midRX - proj.downX * proj.midRY;
+  const anchorZ = cz + proj.rightZ * proj.midRX - proj.downZ * proj.midRY;
+
   const target = new THREE.Vector3(
-    plotBounds.centroid[0] + rightX * shiftRight + downX * shiftDown,
+    anchorX + proj.rightX * shiftRight + proj.downX * shiftDown,
     plotBounds.max[1],
-    plotBounds.centroid[1] + rightZ * shiftRight + downZ * shiftDown
+    anchorZ + proj.rightZ * shiftRight + proj.downZ * shiftDown
   );
 
   // Tiny aligned horizontal offset preserves plot rotation with zero gimbal flip at ~89.8°
   const position = new THREE.Vector3(
-    target.x + cosT * 0.35,
+    target.x + proj.cosT * 0.35,
     plotBounds.max[1] + height,
-    target.z + sinT * 0.35
+    target.z + proj.sinT * 0.35
   );
 
   return { position, target };

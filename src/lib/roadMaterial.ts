@@ -116,10 +116,13 @@ export type RoadMarkingMode = 'outer' | 'society' | 'cube427' | 'plan';
 
 const ROAD_MARKING_COMMON_GLSL = /* glsl */ `
 float roadAAStrip(float dist, float halfW, float fw) {
-  float w = max(fw * 1.65, 0.035);
+  float w = max(fw * 2.0, 0.035);
   float lo = max(-halfW, dist - 0.5 * w);
   float hi = min(halfW, dist + 0.5 * w);
-  return clamp((max(0.0, hi - lo) / w) * 1.2, 0.0, 1.0);
+  float cov = clamp(max(0.0, hi - lo) / w, 0.0, 1.0);
+  // Smoothly attenuate sub-pixel markings at far mobile zoom to eliminate shimmer
+  float fade = 1.0 - smoothstep(halfW * 4.5, halfW * 11.0, w);
+  return cov * fade;
 }
 
 float roadAADash(float along, float dashLen, float gapLen, float fwY) {
@@ -157,7 +160,7 @@ export function createMarkedAsphaltRoadMaterial(
   const base = createAsphaltRoadMaterial(1, 1);
   const { material } = base;
 
-  material.customProgramCacheKey = () => `asphalt-road-markings-${mode}-v5`;
+  material.customProgramCacheKey = () => `asphalt-road-markings-${mode}-v6`;
   material.onBeforeCompile = (shader) => {
     if (mode === 'outer' || mode === 'society') {
       shader.vertexShader = shader.vertexShader
@@ -299,6 +302,9 @@ export function createAsphaltRoadMaterial(
     roughness: 0.86,
     metalness: 0.04,
     flatShading: false,
+    polygonOffset: true,
+    polygonOffsetFactor: -1,
+    polygonOffsetUnits: -2,
   });
 
   return {

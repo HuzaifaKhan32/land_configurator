@@ -4,6 +4,7 @@ import React, {
   Component,
   Suspense,
   memo,
+  useCallback,
   useEffect,
   useMemo,
   useRef,
@@ -21,8 +22,12 @@ import { Canvas, useFrame, useThree, type ThreeEvent } from '@react-three/fiber'
 import * as THREE from 'three';
 import { EstateDetails, LANDMARK_PINS, PLOT_PIN_HEIGHT } from '@/components/EstateDetails';
 import { PlotCameraRig } from '@/components/PlotCameraRig';
+import {
+  SelectedPlotDimensionsOverlay,
+  SelectedPlotDimensionsSync,
+} from '@/components/SelectedPlotDimensions';
 import { SurroundingLandscape } from '@/components/SurroundingLandscape';
-import { MODEL_URL, normalizeMeshKey } from '@/data/plots';
+import { MODEL_URL, formatPlotArea, normalizeMeshKey } from '@/data/plots';
 import {
   discoverScenePlots,
   resolveLogicalMeshName,
@@ -46,7 +51,6 @@ import type {
 
 interface LandCanvasProps {
   selectedPlotName: string | null;
-  hoveredPlotName: string | null;
   statusFilter: StatusFilter;
   statusOverrides?: Record<string, PlotStatus>;
   cameraCommand: CameraCommand;
@@ -55,7 +59,6 @@ interface LandCanvasProps {
     plots: DiscoveredPlot[];
     sceneBounds: SceneBoundsInfo;
   }) => void;
-  onHoverPlot: (meshName: string | null) => void;
   onSelectPlot: (meshName: string) => void;
   onSceneReady?: () => void;
 }
@@ -118,14 +121,14 @@ class SceneErrorBoundary extends Component<{ children: ReactNode }, ErrorBoundar
   render() {
     if (this.state.error) {
       return (
-        <div className="flex h-full w-full items-center justify-center bg-[#16120c] p-6">
-          <div className="max-w-md rounded-2xl border border-[#d4af64]/45 bg-[#18140f]/95 p-6 text-center text-[#fbf7ee] shadow-2xl shadow-black/50">
-            <h2 className="text-base font-semibold text-[#e5be67]">Unable to load 3D showcase</h2>
-            <p className="mt-2 text-xs leading-relaxed text-[#cfc4ae]">
+        <div className="flex h-full w-full items-center justify-center bg-[#e2caa0] p-6">
+          <div className="max-w-md rounded-2xl border border-[#f6e3b0]/80 bg-gradient-to-br from-[#faecc4]/[0.92] via-[#efd58c]/[0.90] to-[#d9b259]/[0.92] p-6 text-center text-[#111111] shadow-[0_18px_46px_rgba(92,66,18,0.28),inset_0_1px_0_rgba(255,252,240,0.8)] backdrop-blur-md">
+            <h2 className="text-base font-bold text-[#111111]">Unable to load 3D showcase</h2>
+            <p className="mt-2 text-xs leading-relaxed text-[#4a3712]">
               Please refresh the page or try again on a WebGL-enabled browser.
             </p>
             {process.env.NODE_ENV === 'development' && (
-              <p className="mt-2 font-mono text-[11px] text-rose-300">
+              <p className="mt-2 font-mono text-[11px] text-rose-800">
                 {this.state.error.message}
               </p>
             )}
@@ -246,28 +249,39 @@ function SceneSuspenseFallback() {
 function SelectedPlotBlurSync({
   selectedPlot,
   overlayRef,
-  disabled = false,
 }: {
   selectedPlot: DiscoveredPlot | null;
   overlayRef: React.RefObject<HTMLDivElement | null>;
-  disabled?: boolean;
 }) {
   const { camera, size } = useThree();
   const tempVec = useMemo(() => new THREE.Vector3(), []);
   const lastMaskRef = useRef('');
 
   useEffect(() => {
-    if ((!selectedPlot || disabled) && overlayRef.current) {
+    const el = overlayRef.current;
+    if (!el) return;
+    if (!selectedPlot || size.width < 768) {
       lastMaskRef.current = '';
-      overlayRef.current.style.maskImage = '';
-      overlayRef.current.style.removeProperty('-webkit-mask-image');
+      el.style.opacity = '0';
+      el.style.visibility = 'hidden';
+      el.style.maskImage = '';
+      el.style.removeProperty('-webkit-mask-image');
     }
-  }, [selectedPlot, disabled, overlayRef]);
+  }, [selectedPlot, size.width, overlayRef]);
 
   useFrame(() => {
     const el = overlayRef.current;
-    if (!el || !selectedPlot || disabled) return;
-    if (size.width < 768) return;
+    if (!el) return;
+    if (!selectedPlot || size.width < 768) {
+      if (lastMaskRef.current !== '') {
+        lastMaskRef.current = '';
+        el.style.opacity = '0';
+        el.style.visibility = 'hidden';
+        el.style.maskImage = '';
+        el.style.removeProperty('-webkit-mask-image');
+      }
+      return;
+    }
 
     const pts = selectedPlot.bounds.footprint;
     if (!pts || pts.length < 3) return;
@@ -305,6 +319,8 @@ function SelectedPlotBlurSync({
     lastMaskRef.current = mask;
     el.style.maskImage = mask;
     el.style.setProperty('-webkit-mask-image', mask);
+    el.style.visibility = 'visible';
+    el.style.opacity = '1';
   });
 
   return null;
@@ -434,7 +450,7 @@ function HoverPlotPinPillSync({
     lastSigRef.current = sig;
 
     const statusLabel = hoveredPlot.status === 'available' ? 'Available' : 'Reserved';
-    const accentHex = hoveredPlot.status === 'available' ? '#245539' : '#b45309';
+    const accentHex = hoveredPlot.status === 'available' ? '#15803d' : '#c2410c';
 
     if (codeRef.current && codeRef.current.textContent !== hoveredPlot.code) {
       codeRef.current.textContent = hoveredPlot.code;
@@ -443,7 +459,7 @@ function HoverPlotPinPillSync({
       statusRef.current.textContent = statusLabel;
     }
     if (badgeRef.current) {
-      badgeRef.current.style.backgroundColor = accentHex;
+      badgeRef.current.style.color = accentHex;
     }
 
     pillEl.style.transform = `translate3d(${rx}px, ${ry}px, 0) translate(-50%, -100%)`;
@@ -469,9 +485,11 @@ function LandmarkPinsOverlaySync({
   const camVec = useMemo(() => new THREE.Vector3(), []);
   const ndcVec = useMemo(() => new THREE.Vector3(), []);
   const lastStateRef = useRef<string[]>([]);
+  const lastCamKeyRef = useRef('');
 
   useEffect(() => {
     lastStateRef.current = [];
+    lastCamKeyRef.current = '';
     if (!enabled) {
       for (const el of pinRefs.current) {
         if (el) el.style.opacity = '0';
@@ -485,6 +503,26 @@ function LandmarkPinsOverlaySync({
     const w = size.width;
     const h = size.height;
     if (w < 100 || h < 100) return;
+
+    const mv = camera.matrixWorldInverse.elements;
+    const pr = camera.projectionMatrix.elements;
+    const camKey = [
+      Math.round(mv[0] * 1000),
+      Math.round(mv[4] * 1000),
+      Math.round(mv[5] * 1000),
+      Math.round(mv[8] * 1000),
+      Math.round(mv[10] * 1000),
+      Math.round(mv[12] * 20),
+      Math.round(mv[13] * 20),
+      Math.round(mv[14] * 20),
+      Math.round(pr[0] * 1000),
+      Math.round(pr[5] * 1000),
+      w,
+      h,
+    ].join('|');
+
+    if (camKey === lastCamKeyRef.current) return;
+    lastCamKeyRef.current = camKey;
 
     for (let i = 0; i < LANDMARK_PINS.length; i++) {
       const el = pinRefs.current[i];
@@ -523,6 +561,98 @@ function LandmarkPinsOverlaySync({
   return null;
 }
 
+/**
+ * Zero-GC, zero-re-render 2D projection for the sleek minimal white task card
+ * anchored directly above the focused plot's world coordinates (while its
+ * wooden signboard smoothly scales to 0).
+ */
+function FocusedPlotTaskCardSync({
+  selectedPlot,
+  cardRef,
+  innerRef,
+  dotRef,
+  titleRef,
+  metaRef,
+}: {
+  selectedPlot: DiscoveredPlot | null;
+  cardRef: React.RefObject<HTMLDivElement | null>;
+  innerRef: React.RefObject<HTMLDivElement | null>;
+  dotRef: React.RefObject<HTMLSpanElement | null>;
+  titleRef: React.RefObject<HTMLSpanElement | null>;
+  metaRef: React.RefObject<HTMLSpanElement | null>;
+}) {
+  const { camera, size, invalidate } = useThree();
+  const camVec = useMemo(() => new THREE.Vector3(), []);
+  const ndcVec = useMemo(() => new THREE.Vector3(), []);
+  const lastSigRef = useRef('');
+
+  useEffect(() => {
+    lastSigRef.current = '';
+    if (!selectedPlot) {
+      if (cardRef.current) cardRef.current.style.opacity = '0';
+      if (innerRef.current) innerRef.current.style.transform = 'translateY(8px) scale(0.94)';
+    }
+    invalidate();
+  }, [selectedPlot, cardRef, innerRef, invalidate]);
+
+  useFrame(() => {
+    const cardEl = cardRef.current;
+    const innerEl = innerRef.current;
+    if (!cardEl || !innerEl) return;
+
+    if (!selectedPlot) {
+      if (lastSigRef.current !== '0') {
+        lastSigRef.current = '0';
+        cardEl.style.opacity = '0';
+        innerEl.style.transform = 'translateY(8px) scale(0.94)';
+      }
+      return;
+    }
+
+    const wx = selectedPlot.bounds.centroid[0];
+    const wy = selectedPlot.bounds.max[1] + 2.6;
+    const wz = selectedPlot.bounds.centroid[1];
+
+    camVec.set(wx, wy, wz).applyMatrix4(camera.matrixWorldInverse);
+    if (camVec.z >= 0) {
+      if (lastSigRef.current !== '0') {
+        lastSigRef.current = '0';
+        cardEl.style.opacity = '0';
+        innerEl.style.transform = 'translateY(8px) scale(0.94)';
+      }
+      return;
+    }
+
+    ndcVec.set(wx, wy, wz).project(camera);
+    const rx = Math.round((ndcVec.x * 0.5 + 0.5) * size.width);
+    const ry = Math.round((-ndcVec.y * 0.5 + 0.5) * size.height);
+    const sig = `1:${selectedPlot.meshName}:${selectedPlot.status}:${rx}:${ry}`;
+    if (lastSigRef.current === sig) return;
+    lastSigRef.current = sig;
+
+    const isAvailable = selectedPlot.status === 'available';
+    const statusLabel = isAvailable ? 'Available' : 'Reserved';
+    const areaLabel = formatPlotArea(selectedPlot);
+
+    if (titleRef.current && titleRef.current.textContent !== selectedPlot.code) {
+      titleRef.current.textContent = selectedPlot.code;
+    }
+    const metaText = `${statusLabel} · ${areaLabel}`;
+    if (metaRef.current && metaRef.current.textContent !== metaText) {
+      metaRef.current.textContent = metaText;
+    }
+    if (dotRef.current) {
+      dotRef.current.style.backgroundColor = isAvailable ? '#10b981' : '#f59e0b';
+    }
+
+    cardEl.style.transform = `translate3d(${rx}px, ${ry}px, 0) translate(-50%, -50%)`;
+    cardEl.style.opacity = '1';
+    innerEl.style.transform = 'translateY(0px) scale(1)';
+  });
+
+  return null;
+}
+
 interface LandSceneContentProps {
   selectedPlotName: string | null;
   hoveredPlotName: string | null;
@@ -530,12 +660,20 @@ interface LandSceneContentProps {
   statusOverrides?: Record<string, PlotStatus>;
   isMobileViewport: boolean;
   blurOverlayRef: React.RefObject<HTMLDivElement | null>;
+  dimensionEdgeRefs: React.RefObject<Array<SVGGElement | null>>;
+  isCameraTransitioning: boolean;
+  onTransitionStateChange: (isTransitioning: boolean) => void;
   landmarkPinRefs: React.RefObject<Array<HTMLDivElement | null>>;
   hoverPillRef: React.RefObject<HTMLDivElement | null>;
   hoverInnerRef: React.RefObject<HTMLDivElement | null>;
   hoverBadgeRef: React.RefObject<HTMLSpanElement | null>;
   hoverCodeRef: React.RefObject<HTMLSpanElement | null>;
   hoverStatusRef: React.RefObject<HTMLSpanElement | null>;
+  focusCardRef: React.RefObject<HTMLDivElement | null>;
+  focusCardInnerRef: React.RefObject<HTMLDivElement | null>;
+  focusCardDotRef: React.RefObject<HTMLSpanElement | null>;
+  focusCardTitleRef: React.RefObject<HTMLSpanElement | null>;
+  focusCardMetaRef: React.RefObject<HTMLSpanElement | null>;
   cameraCommand: CameraCommand;
   viewMode: ViewMode;
   onSceneDiscovered: LandCanvasProps['onSceneDiscovered'];
@@ -551,12 +689,20 @@ function LandSceneContent({
   statusOverrides,
   isMobileViewport,
   blurOverlayRef,
+  dimensionEdgeRefs,
+  isCameraTransitioning,
+  onTransitionStateChange,
   landmarkPinRefs,
   hoverPillRef,
   hoverInnerRef,
   hoverBadgeRef,
   hoverCodeRef,
   hoverStatusRef,
+  focusCardRef,
+  focusCardInnerRef,
+  focusCardDotRef,
+  focusCardTitleRef,
+  focusCardMetaRef,
   cameraCommand,
   viewMode,
   onSceneDiscovered,
@@ -615,6 +761,9 @@ function LandSceneContent({
       roughness: 0.84,
       metalness: 0.02,
       flatShading: false,
+      polygonOffset: true,
+      polygonOffsetFactor: -1,
+      polygonOffsetUnits: -1,
     });
     const seedbedGrassMat = new THREE.MeshStandardMaterial({
       color: '#4c7e34',
@@ -996,7 +1145,7 @@ function LandSceneContent({
   return (
     <>
       <color attach="background" args={['#e2caa0']} />
-      <fogExp2 attach="fog" args={['#e2caa0', 0.00052]} />
+      <fogExp2 attach="fog" args={['#e2caa0', isMobileViewport ? 0.00022 : 0.00048]} />
 
       <ambientLight color="#FFF0D8" intensity={isMobileViewport ? 0.52 : 0.36} />
       <hemisphereLight args={['#ffe8c8', '#6b5d4d', isMobileViewport ? 0.68 : 0.55]} />
@@ -1059,6 +1208,8 @@ function LandSceneContent({
         selectedPlotName={selectedPlotName}
         hoveredPlotName={hoveredPlotName}
         isMobile={isMobileViewport}
+        viewMode={viewMode}
+        onSelectPlot={onSelectPlot}
       />
 
       <primitive
@@ -1081,12 +1232,17 @@ function LandSceneContent({
         plots={effectivePlots}
         cameraCommand={cameraCommand}
         viewMode={viewMode}
+        onTransitionStateChange={onTransitionStateChange}
       />
 
       <SelectedPlotBlurSync
         selectedPlot={selectedPlot}
         overlayRef={blurOverlayRef}
-        disabled={isMobileViewport}
+      />
+      <SelectedPlotDimensionsSync
+        selectedPlot={selectedPlot}
+        edgeRefs={dimensionEdgeRefs}
+        visible={Boolean(selectedPlot) && !isCameraTransitioning}
       />
       <HoverPlotPinPillSync
         hoveredPlot={hoveredPlot}
@@ -1101,31 +1257,68 @@ function LandSceneContent({
         enabled={!selectedPlotName}
         pinRefs={landmarkPinRefs}
       />
+      <FocusedPlotTaskCardSync
+        selectedPlot={selectedPlot}
+        cardRef={focusCardRef}
+        innerRef={focusCardInnerRef}
+        dotRef={focusCardDotRef}
+        titleRef={focusCardTitleRef}
+        metaRef={focusCardMetaRef}
+      />
     </>
   );
 }
 
 export const LandCanvas = memo(function LandCanvas(props: LandCanvasProps) {
   const [contextLost, setContextLost] = useState(false);
+  const [hoveredPlotName, setHoveredPlotName] = useState<string | null>(null);
   const [isCompactDevice] = useState(() =>
     typeof window !== 'undefined'
       ? window.matchMedia('(pointer: coarse)').matches ||
-        Math.min(window.innerWidth, window.innerHeight) < 640
+      Math.min(window.innerWidth, window.innerHeight) < 640
       : false
   );
   const blurOverlayRef = useRef<HTMLDivElement>(null);
+  const dimensionEdgeRefs = useRef<Array<SVGGElement | null>>([]);
   const landmarkPinRefs = useRef<Array<HTMLDivElement | null>>([]);
+  const [discoveredPlots, setDiscoveredPlots] = useState<DiscoveredPlot[]>([]);
+  const [isCameraTransitioning, setIsCameraTransitioning] = useState(false);
+
+  useEffect(() => {
+    setIsCameraTransitioning(Boolean(props.selectedPlotName));
+  }, [props.selectedPlotName]);
+
+  const onSceneDiscoveredProp = props.onSceneDiscovered;
+  const handleSceneDiscovered = useCallback(
+    (data: { plots: DiscoveredPlot[]; sceneBounds: SceneBoundsInfo }) => {
+      setDiscoveredPlots(data.plots);
+      onSceneDiscoveredProp(data);
+    },
+    [onSceneDiscoveredProp]
+  );
+  const selectedPlotObj = useMemo(
+    () => discoveredPlots.find((p) => p.meshName === props.selectedPlotName) ?? null,
+    [discoveredPlots, props.selectedPlotName]
+  );
   const hoverPillRef = useRef<HTMLDivElement>(null);
   const hoverInnerRef = useRef<HTMLDivElement>(null);
   const hoverBadgeRef = useRef<HTMLSpanElement>(null);
   const hoverCodeRef = useRef<HTMLSpanElement>(null);
   const hoverStatusRef = useRef<HTMLSpanElement>(null);
+  const focusCardRef = useRef<HTMLDivElement>(null);
+  const focusCardInnerRef = useRef<HTMLDivElement>(null);
+  const focusCardDotRef = useRef<HTMLSpanElement>(null);
+  const focusCardTitleRef = useRef<HTMLSpanElement>(null);
+  const focusCardMetaRef = useRef<HTMLSpanElement>(null);
 
   return (
-    <div className="relative h-full w-full touch-none">
+    <div
+      onPointerLeave={() => setHoveredPlotName(null)}
+      className="relative h-full w-full touch-none"
+    >
       {contextLost && (
-        <div className="absolute inset-0 z-30 flex items-center justify-center bg-[#16120c]/90 p-6 text-center backdrop-blur-md">
-          <div className="rounded-2xl border border-[#d4af64]/45 bg-[#18140f]/95 p-5 text-sm text-[#fbf7ee] shadow-2xl shadow-black/50">
+        <div className="absolute inset-0 z-30 flex items-center justify-center bg-black/45 p-6 text-center backdrop-blur-sm">
+          <div className="rounded-2xl border border-[#f6e3b0]/80 bg-gradient-to-br from-[#faecc4]/[0.92] via-[#efd58c]/[0.90] to-[#d9b259]/[0.92] p-5 text-sm font-medium text-[#111111] shadow-[0_18px_46px_rgba(92,66,18,0.28),inset_0_1px_0_rgba(255,252,240,0.8)] backdrop-blur-md">
             WebGL context was lost. Reload the page to restore the 3D scene.
           </div>
         </div>
@@ -1133,16 +1326,18 @@ export const LandCanvas = memo(function LandCanvas(props: LandCanvasProps) {
 
       <SceneErrorBoundary>
         <Canvas
-          dpr={isCompactDevice ? [1, 1.25] : [1, 1.5]}
+          dpr={[1, 2]}
           frameloop="demand"
           shadows={!isCompactDevice}
           gl={{
+            alpha: false,
+            stencil: false,
             antialias: true,
             powerPreference: 'high-performance',
             toneMapping: THREE.ACESFilmicToneMapping,
             toneMappingExposure: 1.05,
           }}
-          camera={{ fov: 48, near: 12, far: 3600, position: [291, 248, -15] }}
+          camera={{ fov: 48, near: 20, far: 3800, position: [291, 248, -15] }}
           onCreated={({ gl }) => {
             gl.outputColorSpace = THREE.SRGBColorSpace;
             gl.shadowMap.type = THREE.PCFSoftShadowMap;
@@ -1159,14 +1354,25 @@ export const LandCanvas = memo(function LandCanvas(props: LandCanvasProps) {
           <Suspense fallback={<SceneSuspenseFallback />}>
             <LandSceneContent
               {...props}
+              hoveredPlotName={hoveredPlotName}
+              onHoverPlot={setHoveredPlotName}
+              onSceneDiscovered={handleSceneDiscovered}
               isMobileViewport={isCompactDevice}
               blurOverlayRef={blurOverlayRef}
+              dimensionEdgeRefs={dimensionEdgeRefs}
+              isCameraTransitioning={isCameraTransitioning}
+              onTransitionStateChange={setIsCameraTransitioning}
               landmarkPinRefs={landmarkPinRefs}
               hoverPillRef={hoverPillRef}
               hoverInnerRef={hoverInnerRef}
               hoverBadgeRef={hoverBadgeRef}
               hoverCodeRef={hoverCodeRef}
               hoverStatusRef={hoverStatusRef}
+              focusCardRef={focusCardRef}
+              focusCardInnerRef={focusCardInnerRef}
+              focusCardDotRef={focusCardDotRef}
+              focusCardTitleRef={focusCardTitleRef}
+              focusCardMetaRef={focusCardMetaRef}
               onSceneReady={props.onSceneReady}
             />
           </Suspense>
@@ -1189,46 +1395,30 @@ export const LandCanvas = memo(function LandCanvas(props: LandCanvasProps) {
               <div
                 className={
                   isParent
-                    ? 'flex items-center gap-1.5 whitespace-nowrap rounded-full border border-[#e5be67]/75 bg-[#18140f]/95 px-3 py-1 text-[11px] font-extrabold tracking-tight text-[#fbf7ee] shadow-xl shadow-black/40 sm:gap-2 sm:px-4 sm:py-1.5 sm:text-[13px]'
-                    : 'flex items-center gap-1.5 whitespace-nowrap rounded-full border border-[#d4af64]/45 bg-[#18140f]/95 px-2.5 py-0.5 text-[10px] font-bold tracking-tight text-[#fbf7ee] shadow-lg shadow-black/35 sm:px-3 sm:py-1 sm:text-[11px]'
+                    ? 'relative flex items-center gap-1.5 whitespace-nowrap rounded-full border border-[#f6e3b0]/90 bg-gradient-to-br from-[#faecc4]/[0.96] via-[#ebd084]/[0.95] to-[#d6ae55]/[0.96] px-2.5 py-1 text-[10px] font-bold uppercase tracking-[0.08em] text-[#111111] shadow-[0_6px_18px_rgba(92,66,18,0.24),inset_0_1px_0_rgba(255,250,235,0.75)] sm:gap-2 sm:px-3 sm:py-1.5 sm:text-[11px]'
+                    : 'relative flex items-center gap-1.5 whitespace-nowrap rounded-full border border-[#f6e3b0]/85 bg-gradient-to-br from-[#f3dc9b]/[0.94] via-[#e2c06b]/[0.94] to-[#c99e46]/[0.95] px-2 py-0.5 text-[9.5px] font-semibold uppercase tracking-[0.07em] text-[#111111] shadow-[0_6px_16px_rgba(92,66,18,0.22),inset_0_1px_0_rgba(255,250,235,0.7)] sm:px-2.5 sm:py-1 sm:text-[10px]'
                 }
               >
                 {pin.id === 'gate' ? (
-                  <span className="flex h-4 w-4 items-center justify-center rounded-full bg-[#d4af64] text-[#1a140c]">
-                    <svg viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth="1.6" className="h-2.5 w-2.5">
-                      <path d="M2.5 13V6.5a5.5 5.5 0 0 1 11 0V13M6 13V9a2 2 0 0 1 4 0v4" />
-                    </svg>
-                  </span>
+                  <svg viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth="1.6" className="h-3.5 w-3.5 shrink-0 text-[#111111]">
+                    <path d="M2.5 13V6.5a5.5 5.5 0 0 1 11 0V13M6 13V9a2 2 0 0 1 4 0v4" />
+                  </svg>
                 ) : pin.id === 'mosque' ? (
-                  <span className="flex h-4 w-4 items-center justify-center rounded-full bg-[#e5be67] text-[#1a140c]">
-                    <svg viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth="1.6" className="h-2.5 w-2.5">
-                      <path d="M8 2.5C5.6 4.2 4.5 6 4.5 8h7c0-2-1.1-3.8-3.5-5.5ZM3 8v5h10V8M2 13h12" />
-                    </svg>
-                  </span>
+                  <svg viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth="1.6" className="h-3.5 w-3.5 shrink-0 text-[#111111]">
+                    <path d="M8 2.5C5.6 4.2 4.5 6 4.5 8h7c0-2-1.1-3.8-3.5-5.5ZM3 8v5h10V8M2 13h12" />
+                  </svg>
                 ) : pin.id === 'admin' ? (
-                  <span className="flex h-4 w-4 items-center justify-center rounded-full bg-[#e5be67] text-[#1a140c]">
-                    <svg viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth="1.6" className="h-2.5 w-2.5">
-                      <path d="M3 14V3.5A1.5 1.5 0 0 1 4.5 2h7A1.5 1.5 0 0 1 13 3.5V14M6 5.5h1M9 5.5h1M6 8.5h1M9 8.5h1M6.5 14v-3h3v3" />
-                    </svg>
-                  </span>
+                  <svg viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth="1.6" className="h-3.5 w-3.5 shrink-0 text-[#111111]">
+                    <path d="M3 14V3.5A1.5 1.5 0 0 1 4.5 2h7A1.5 1.5 0 0 1 13 3.5V14M6 5.5h1M9 5.5h1M6 8.5h1M9 8.5h1M6.5 14v-3h3v3" />
+                  </svg>
                 ) : pin.id === 'village' ? (
-                  <span
-                    className={
-                      isParent
-                        ? 'flex h-5 w-5 items-center justify-center rounded-full bg-[#e5be67] text-[#1a140c]'
-                        : 'flex h-4 w-4 items-center justify-center rounded-full bg-[#e5be67] text-[#1a140c]'
-                    }
-                  >
-                    <svg viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth="1.6" className={isParent ? 'h-3 w-3' : 'h-2.5 w-2.5'}>
-                      <path d="M2 7.5 8 3l6 4.5M4 6.5V13h8V6.5M6.5 13v-3.5h3V13" />
-                    </svg>
-                  </span>
+                  <svg viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth="1.6" className={`shrink-0 text-[#111111] ${isParent ? 'h-4 w-4' : 'h-3.5 w-3.5'}`}>
+                    <path d="M2 7.5 8 3l6 4.5M4 6.5V13h8V6.5M6.5 13v-3.5h3V13" />
+                  </svg>
                 ) : (
-                  <span className="flex h-4 w-4 items-center justify-center rounded-full bg-[#78b343] text-[#161e0d]">
-                    <svg viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth="1.6" className="h-2.5 w-2.5">
-                      <path d="M8 13.5V7.5M8 7.5c0-2.6 2-4.5 4.8-4.5 0 2.7-1.9 4.5-4.8 4.5Zm0 1.5c0-2.2-1.8-3.8-4.2-3.8 0 2.2 1.6 3.8 4.2 3.8Z" />
-                    </svg>
-                  </span>
+                  <svg viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth="1.6" className="h-3.5 w-3.5 shrink-0 text-emerald-700">
+                    <path d="M8 13.5V7.5M8 7.5c0-2.6 2-4.5 4.8-4.5 0 2.7-1.9 4.5-4.8 4.5Zm0 1.5c0-2.2-1.8-3.8-4.2-3.8 0 2.2 1.6 3.8 4.2 3.8Z" />
+                  </svg>
                 )}
                 <span>{pin.label}</span>
               </div>
@@ -1247,18 +1437,18 @@ export const LandCanvas = memo(function LandCanvas(props: LandCanvasProps) {
         <div
           ref={hoverInnerRef}
           style={{ transform: 'scale(0.9)' }}
-          className="relative inline-flex items-center gap-2 whitespace-nowrap rounded-full border border-[#d4af64]/45 bg-[#18140f]/95 px-3.5 py-1.5 text-xs font-bold tracking-tight text-[#fbf7ee] shadow-2xl shadow-black/45 transition-transform duration-150 ease-out sm:px-4 sm:py-2 sm:text-[13px] sm:backdrop-blur-xl"
+          className="relative inline-flex items-center gap-2 whitespace-nowrap rounded-full border border-[#fef9c3] bg-gradient-to-br from-[#fffef2]/[0.97] via-[#fef9c3]/[0.96] to-[#fde68a]/[0.97] px-3 py-1.5 text-[11px] font-semibold uppercase tracking-[0.07em] text-[#111111] shadow-[0_8px_22px_rgba(92,66,18,0.24)] transition-transform duration-150 ease-out sm:px-3.5 sm:text-xs"
         >
           <span
             ref={hoverBadgeRef}
-            className="flex h-5 w-5 shrink-0 items-center justify-center rounded-full bg-[#245539] text-[#fbf8f2] shadow-sm"
+            className="flex shrink-0 items-center justify-center text-[#15803d]"
           >
             <svg
               viewBox="0 0 16 16"
               fill="none"
               stroke="currentColor"
               strokeWidth="1.7"
-              className="h-3 w-3"
+              className="h-3.5 w-3.5"
             >
               <path
                 d="M8 14s4.5-3.8 4.5-7.2a4.5 4.5 0 1 0-9 0C3.5 10.2 8 14 8 14Z"
@@ -1267,18 +1457,56 @@ export const LandCanvas = memo(function LandCanvas(props: LandCanvasProps) {
               <circle cx="8" cy="6.8" r="1.4" fill="currentColor" stroke="none" />
             </svg>
           </span>
-          <span ref={hoverCodeRef} className="font-bold text-[#fbf7ee]" />
-          <span className="h-3.5 w-px bg-[#d4af64]/35" />
-          <span ref={hoverStatusRef} className="text-[11px] font-semibold text-[#e5be67] sm:text-xs" />
-          <span className="pointer-events-none absolute -bottom-[5px] left-1/2 h-2.5 w-2.5 -translate-x-1/2 rotate-45 border-b border-r border-[#d4af64]/45 bg-[#18140f]/95" />
+          <span ref={hoverCodeRef} className="font-bold text-[#111111]" />
+          <span className="h-3.5 w-px bg-[#8a6518]/25" />
+          <span ref={hoverStatusRef} className="text-[10px] font-semibold text-[#3b2c0c] sm:text-[11px]" />
+          <span className="pointer-events-none absolute -bottom-[5px] left-1/2 h-2 w-2 -translate-x-1/2 rotate-45 border-b border-r border-[#fef9c3] bg-[#fde68a]" />
         </div>
       </div>
+
+      {/* Sleek Minimal White Task Card Projected Over the Focused Plot */}
+      <div
+        ref={focusCardRef}
+        aria-hidden="true"
+        style={{ opacity: 0 }}
+        className="pointer-events-none fixed left-0 top-0 z-[18] transition-opacity duration-200 ease-out will-change-transform"
+      >
+        <div
+          ref={focusCardInnerRef}
+          style={{ transform: 'translateY(8px) scale(0.94)' }}
+          className="inline-flex items-center gap-2.5 whitespace-nowrap rounded-2xl border border-[#E5E7EB] bg-white px-3.5 py-2 text-[#111827] shadow-[0_10px_28px_rgba(15,23,42,0.16),0_2px_8px_rgba(15,23,42,0.08)] transition-transform duration-200 ease-out"
+        >
+          <span
+            ref={focusCardDotRef}
+            className="h-2.5 w-2.5 shrink-0 rounded-full bg-emerald-500 ring-2 ring-black/[0.06]"
+          />
+          <div className="flex flex-col leading-tight">
+            <span
+              ref={focusCardTitleRef}
+              className="text-xs font-bold tracking-tight text-[#111827]"
+            />
+            <span
+              ref={focusCardMetaRef}
+              className="text-[10.5px] font-medium text-[#6B7280] tabular-nums"
+            />
+          </div>
+        </div>
+      </div>
+
+      {/* Focused-Plot CAD Edge Dimensions (strictly visible when plot camera settles) */}
+      <SelectedPlotDimensionsOverlay
+        selectedPlot={selectedPlotObj}
+        edgeRefs={dimensionEdgeRefs}
+        visible={Boolean(selectedPlotObj) && !isCameraTransitioning}
+      />
 
       {/* Soft wide feathered radial lens blur around the focused plot */}
       <div
         ref={blurOverlayRef}
         aria-hidden="true"
         style={{
+          opacity: 0,
+          visibility: 'hidden',
           backdropFilter: props.selectedPlotName
             ? 'blur(3.5px) brightness(0.95) saturate(0.94)'
             : 'none',
@@ -1287,8 +1515,7 @@ export const LandCanvas = memo(function LandCanvas(props: LandCanvasProps) {
             : 'none',
           backgroundColor: 'rgba(28, 23, 17, 0.07)',
         }}
-        className={`pointer-events-none absolute inset-0 z-[5] hidden transition-opacity duration-300 md:block ${props.selectedPlotName ? 'opacity-100' : 'invisible opacity-0'
-          }`}
+        className="pointer-events-none absolute inset-0 z-[5] hidden transition-opacity duration-300 md:block"
       />
     </div>
   );

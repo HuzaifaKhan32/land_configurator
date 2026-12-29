@@ -1,5 +1,6 @@
 'use client';
 
+import { memo } from 'react';
 import type { DiscoveredPlot, StatusFilter } from '@/types/plot';
 
 interface StatusFilterBarProps {
@@ -13,32 +14,30 @@ const FILTER_OPTIONS: Array<{
   value: StatusFilter;
   label: string;
   dotClass: string;
-  activeClass: string;
 }> = [
   {
     value: 'all',
     label: 'All Plots',
-    dotClass: 'bg-[#e5be67]',
-    activeClass:
-      'bg-gradient-to-r from-[#e5be67] to-[#cfa044] text-[#1a140c] font-bold shadow-md shadow-amber-950/30',
+    dotClass: 'bg-[#18181b]',
   },
   {
     value: 'available',
     label: 'Available',
-    dotClass: 'bg-emerald-400',
-    activeClass:
-      'bg-gradient-to-r from-emerald-600 to-emerald-700 text-[#fbfaf6] font-bold shadow-md shadow-emerald-950/40',
+    dotClass: 'bg-emerald-600',
   },
   {
     value: 'reserved',
     label: 'Reserved',
-    dotClass: 'bg-amber-400',
-    activeClass:
-      'bg-gradient-to-r from-amber-500 to-amber-600 text-[#1a140c] font-bold shadow-md shadow-amber-950/30',
+    dotClass: 'bg-orange-600',
   },
 ];
 
-export function StatusFilterBar({
+const ACTIVE_TAB_CLASS =
+  'bg-gradient-to-br from-[#fffef2] via-[#fef9c3] to-[#fde68a] text-[#111111] ring-1 ring-white/90 shadow-[0_2px_10px_rgba(254,240,138,0.55),inset_0_1px_0_rgba(255,255,255,0.9)]';
+const IDLE_TAB_CLASS =
+  'bg-transparent text-[#111111]/90 hover:bg-[#fffef2]/35 hover:text-[#111111]';
+
+export const StatusFilterBar = memo(function StatusFilterBar({
   plots,
   activeFilter,
   onFilterChange,
@@ -54,7 +53,7 @@ export function StatusFilterBar({
     <div
       role="tablist"
       aria-label="Filter plots by availability status"
-      className={`custom-scrollbar inline-flex max-w-[calc(100vw-24px)] flex-nowrap items-center gap-0.5 overflow-x-auto rounded-full border border-[#d4af64]/45 bg-[#18140f]/95 p-1 shadow-2xl shadow-black/40 sm:gap-1 sm:p-1.5 sm:backdrop-blur-xl ${
+      className={`custom-scrollbar inline-flex max-w-[calc(100vw-24px)] flex-nowrap items-center gap-1 overflow-x-auto rounded-full border-[1.5px] border-white/90 bg-gradient-to-br from-[#f3dc9b]/[0.88] via-[#e2c06b]/[0.86] to-[#c99e46]/[0.88] p-1 shadow-[0_8px_24px_rgba(92,66,18,0.28),inset_0_1px_0_rgba(255,255,255,0.75)] backdrop-blur-sm sm:backdrop-blur-md ${
         disabled ? 'pointer-events-none' : 'pointer-events-auto'
       }`}
     >
@@ -67,29 +66,17 @@ export function StatusFilterBar({
             role="tab"
             aria-selected={isActive}
             onClick={() => onFilterChange(option.value)}
-            className={`inline-flex shrink-0 items-center gap-1 whitespace-nowrap rounded-full px-2.5 py-1 text-[11px] font-semibold transition-all duration-150 sm:gap-1.5 sm:px-3.5 sm:py-1.5 sm:text-[13px] ${
-              isActive
-                ? option.activeClass
-                : 'text-[#e5dcc9] hover:bg-[#2a2319]/90 hover:text-[#fbf7ee]'
+            className={`inline-flex shrink-0 items-center gap-1.5 whitespace-nowrap rounded-full px-3 py-1.5 text-[11px] font-semibold tracking-[0.02em] text-[#111111] transition-all duration-200 focus:outline-none focus-visible:ring-2 focus-visible:ring-[#111111]/40 sm:gap-2 sm:px-4 sm:py-2 sm:text-xs ${
+              isActive ? ACTIVE_TAB_CLASS : IDLE_TAB_CLASS
             }`}
           >
             <span
-              className={`h-1.5 w-1.5 rounded-full sm:h-2 sm:w-2 ${
-                isActive
-                  ? option.value === 'available'
-                    ? 'bg-white'
-                    : 'bg-[#1a140c]/80'
-                  : option.dotClass
-              }`}
+              className={`h-2 w-2 shrink-0 rounded-full ring-1 ring-black/15 ${option.dotClass}`}
             />
             <span>{option.label}</span>
             <span
-              className={`rounded-full px-1.5 py-0.5 text-[10px] font-bold tabular-nums sm:text-[11px] ${
-                isActive
-                  ? option.value === 'available'
-                    ? 'bg-white/20 text-white'
-                    : 'bg-[#1a140c]/15 text-[#1a140c]'
-                  : 'bg-[#2a2319] text-[#e5be67]'
+              className={`rounded-full px-1.5 py-0.5 text-[10px] font-bold tabular-nums leading-none ${
+                isActive ? 'bg-[#111111]/10 text-[#111111]' : 'bg-[#fffef2]/45 text-[#111111]'
               }`}
             >
               {counts[option.value]}
@@ -99,4 +86,4 @@ export function StatusFilterBar({
       })}
     </div>
   );
-}
+});
