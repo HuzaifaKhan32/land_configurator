@@ -1,6 +1,26 @@
 import * as THREE from 'three';
+import {
+  AL_JANNAT_VILLAGE_ROADS_UV,
+  SOCIETY_N,
+  SOCIETY_ORIGIN,
+  SOCIETY_T,
+  SOCIETY_MIN_U,
+  SOCIETY_MAX_U,
+  SOCIETY_DEPTH_V,
+  societyToWorld,
+  type Point2D,
+} from '@/data/nearbyProjects';
 
-export type Point2D = [number, number];
+export {
+  SOCIETY_ORIGIN,
+  SOCIETY_T,
+  SOCIETY_N,
+  SOCIETY_MIN_U,
+  SOCIETY_MAX_U,
+  SOCIETY_DEPTH_V,
+  societyToWorld,
+  type Point2D,
+};
 
 export interface RoadPolyline {
   points: Point2D[];
@@ -26,107 +46,22 @@ export interface HouseAnchor {
   yaw: number;
 }
 
-export const SOCIETY_ORIGIN: Point2D = [24.39, -296.98];
-export const SOCIETY_T: Point2D = [0.7567, -0.6538];
-export const SOCIETY_N: Point2D = [-0.6538, -0.7567];
-export const SOCIETY_MIN_U = -36;
-export const SOCIETY_MAX_U = 36;
-export const SOCIETY_DEPTH_V = 58;
-
-export function societyToWorld(u: number, v: number): Point2D {
-  return [
-    SOCIETY_ORIGIN[0] + u * SOCIETY_T[0] + v * SOCIETY_N[0],
-    SOCIETY_ORIGIN[1] + u * SOCIETY_T[1] + v * SOCIETY_N[1],
-  ];
-}
-
 export const SOCIETY_CLEARANCE = {
   origin: SOCIETY_ORIGIN,
   t: SOCIETY_T,
   n: SOCIETY_N,
-  minU: -41,
-  maxU: 41,
+  minU: -86,
+  maxU: 90,
   minV: -8,
-  maxV: 64,
+  maxV: 148,
 };
 
 function buildSocietyRoadPolylines(): RoadPolyline[] {
-  return [
-    // Main entrance spine from Main Gate NE road edge through gate arch at u = 2.0
-    {
-      points: [societyToWorld(2.0, -0.85), societyToWorld(2.0, 20.6)],
-      width: 4.2,
-      topY: 0.300,
-    },
-    // Al Jannat Village short driveway connecting spine west edge to Village east gate
-    {
-      points: [societyToWorld(-7.0, 9.0), societyToWorld(-0.1, 9.0)],
-      width: 3.0,
-      topY: 0.296,
-    },
-    // Lower cross-roads (trimmed cleanly to spine & boulevard edges — zero overlap)
-    {
-      points: [societyToWorld(4.1, 19.1), societyToWorld(21.8, 19.1)],
-      width: 3.0,
-      topY: 0.296,
-    },
-    {
-      points: [societyToWorld(25.4, 19.1), societyToWorld(33.5, 19.1)],
-      width: 3.0,
-      topY: 0.296,
-    },
-    {
-      points: [societyToWorld(-33.5, 19.1), societyToWorld(-25.4, 19.1)],
-      width: 3.0,
-      topY: 0.296,
-    },
-    // East straight boulevard (south & north segments trimmed to Mid Cross-Avenue edges)
-    {
-      points: [societyToWorld(23.6, 3.0), societyToWorld(23.6, 38.2)],
-      width: 3.6,
-      topY: 0.298,
-    },
-    {
-      points: [societyToWorld(23.6, 41.8), societyToWorld(23.6, 53.0)],
-      width: 3.6,
-      topY: 0.298,
-    },
-    // West straight boulevard (south & north segments trimmed to Mid Cross-Avenue edges)
-    {
-      points: [societyToWorld(-23.6, 17.6), societyToWorld(-23.6, 38.2)],
-      width: 3.6,
-      topY: 0.298,
-    },
-    {
-      points: [societyToWorld(-23.6, 41.8), societyToWorld(-23.6, 53.0)],
-      width: 3.6,
-      topY: 0.298,
-    },
-    // Mid straight cross-avenue running full compact width (clear north of Olive Farmhouse)
-    {
-      points: [societyToWorld(-33.5, 40.0), societyToWorld(33.5, 40.0)],
-      width: 3.6,
-      topY: 0.300,
-    },
-    // Upper straight cross-avenue
-    {
-      points: [societyToWorld(-33.5, 54.5), societyToWorld(33.5, 54.5)],
-      width: 3.0,
-      topY: 0.296,
-    },
-    // West-mid sub-road serving West-inner tiny farmhouses
-    {
-      points: [societyToWorld(-21.8, 29.0), societyToWorld(2.0, 29.0)],
-      width: 2.8,
-      topY: 0.296,
-    },
-    // Center-north sub-road separating North-row blocks
-    {
-      points: [societyToWorld(0.0, 41.8), societyToWorld(0.0, 53.0)],
-      width: 3.0,
-      topY: 0.296,
-    },
-  ];
+  return AL_JANNAT_VILLAGE_ROADS_UV.map((lane) => ({
+    points: [societyToWorld(lane.from[0], lane.from[1]), societyToWorld(lane.to[0], lane.to[1])],
+    width: lane.width,
+    topY: lane.topY,
+  }));
 }
 
 export const HIGHWAY_POLYLINES: RoadPolyline[] = [
@@ -154,33 +89,9 @@ export const HIGHWAY_POLYLINES: RoadPolyline[] = [
   },
 ];
 
-export const SUBROAD_POLYLINES: RoadPolyline[] = [
-  // W/NW Collector Road (tightly tucked at Cube.427 shoulder — zero gap or overlap flicker)
-  {
-    points: [
-      [-259.49, -50.24],
-      [-345, -150],
-      [-310, -280],
-      [-430, -1420],
-    ],
-    width: 10.5,
-    topY: 0.275,
-    startSkipMeters: 1.2,
-  },
-  // SW / Sarena City Road (tightly tucked at NW Highway shoulder — zero gap or overlap flicker)
-  {
-    points: [
-      [-347.37, 41.44],
-      [-255, 215],
-      [-90, 290],
-      [120, 275],
-      [1420, 180],
-    ],
-    width: 10.5,
-    topY: 0.265,
-    startSkipMeters: 2.6,
-  },
-];
+// Top (W/NW Collector) & bottom (SW / Sarena City) outer sub-roads eliminated;
+// only the Main Gate 40' highway remains.
+export const SUBROAD_POLYLINES: RoadPolyline[] = [];
 
 const CUBE427_MARKING_POLYLINE: RoadPolyline = {
   points: [

@@ -1,11 +1,59 @@
 import * as THREE from 'three';
-import type { DiscoveredPlot } from '@/types/plot';
+import type { DiscoveredPlot, SceneBoundsInfo, ViewMode } from '@/types/plot';
+
+export interface PerspectiveViewPreset {
+  id: ViewMode;
+  label: string;
+  shortLabel: string;
+  description: string;
+}
+
+export const PERSPECTIVE_VIEWS: PerspectiveViewPreset[] = [
+  {
+    id: '3d',
+    label: 'Aerial Overview',
+    shortLabel: 'Aerial',
+    description: 'Elevated front-east masterplan perspective',
+  },
+  {
+    id: 'top',
+    label: '90° Top View',
+    shortLabel: 'Top 90°',
+    description: 'Straight overhead masterplan layout',
+  },
+  {
+    id: 'gate',
+    label: 'Main Gate',
+    shortLabel: 'Gate',
+    description: 'Approach angle facing the main entrance',
+  },
+  {
+    id: 'isometric',
+    label: 'Low-Angle 3D',
+    shortLabel: 'Low 3D',
+    description: 'Dramatic angled architectural sweep',
+  },
+  {
+    id: 'north',
+    label: 'Rear / North View',
+    shortLabel: 'North',
+    description: 'Reverse angle from the northern perimeter',
+  },
+  {
+    id: 'south',
+    label: 'South / Sarena View',
+    shortLabel: 'South',
+    description: 'Perspective from the southern boundary',
+  },
+];
 
 export interface FitPlanOptions {
   /** Breathing-room multiplier around the fitted bounding box / footprint. */
   padding?: number;
   /** Aerial elevation angle in degrees above horizon (default: 40). */
   elevationDeg?: number;
+  /** Horizontal azimuth angle in degrees around the target (0 = +X looking -X). */
+  azimuthDeg?: number;
   /** When true, positions camera directly overhead (90° top-down view). */
   isTopDown?: boolean;
   /** Optional actual world-space footprint vertices [x, y, z] for tight exact fitting. */
@@ -83,6 +131,7 @@ export function computeFittedPlanPose(
   const padding = options.padding ?? (safeAspect < 1.0 ? 1.02 : 1.18);
   const isTopDown = Boolean(options.isTopDown);
   const elevRad = THREE.MathUtils.degToRad(options.elevationDeg ?? 40);
+  const azRad = THREE.MathUtils.degToRad(options.azimuthDeg ?? 0);
 
   const center = box.getCenter(new THREE.Vector3());
   const size = box.getSize(new THREE.Vector3());
@@ -93,6 +142,18 @@ export function computeFittedPlanPose(
 
   const cosE = Math.cos(elevRad);
   const sinE = Math.sin(elevRad);
+  const cosA = Math.cos(azRad);
+  const sinA = Math.sin(azRad);
+
+  // Orthonormal camera basis vectors for arbitrary azimuth (matches az=0 exactly)
+  const rightX = sinA;
+  const rightZ = -cosA;
+  const camDirX = cosE * cosA;
+  const camDirY = sinE;
+  const camDirZ = cosE * sinA;
+  const camUpX = -sinE * cosA;
+  const camUpY = cosE;
+  const camUpZ = -sinE * sinA;
 
   let distance: number;
   if (options.footprintPoints && options.footprintPoints.length > 0) {
@@ -101,9 +162,13 @@ export function computeFittedPlanPose(
       const rx = vx - center.x;
       const ry = vy - center.y;
       const rz = vz - center.z;
-      const screenX = -rz;
-      const screenY = isTopDown ? -rx : -rx * sinE + ry * cosE;
-      const alongCam = isTopDown ? ry : rx * cosE + ry * sinE;
+      const screenX = rx * rightX + rz * rightZ;
+      const screenY = isTopDown
+        ? -rx * cosA - rz * sinA
+        : rx * camUpX + ry * camUpY + rz * camUpZ;
+      const alongCam = isTopDown
+        ? ry
+        : rx * camDirX + ry * camDirY + rz * camDirZ;
       const dX = (Math.abs(screenX) * padding) / tanHalfH + alongCam;
       const dY = (Math.abs(screenY) * padding) / tanHalfV + alongCam;
       if (dX > reqD) reqD = dX;
@@ -111,11 +176,10 @@ export function computeFittedPlanPose(
     }
     distance = reqD;
   } else {
-    // Estate looks straight plot-side from +X toward -X:
-    //   - screen width  spans world Z (`size.z`)
-    //   - screen height spans world X (`size.x`) foreshortened by sin(elev) + world Y
-    const spanW = Math.max(20, size.z);
-    const spanH = Math.max(20, size.x);
+    const absCosA = Math.abs(cosA);
+    const absSinA = Math.abs(sinA);
+    const spanW = Math.max(20, size.x * absSinA + size.z * absCosA);
+    const spanH = Math.max(20, size.x * absCosA + size.z * absSinA);
 
     if (isTopDown) {
       const distForW = (spanW * 0.5 * padding) / tanHalfH;
@@ -136,9 +200,11 @@ export function computeFittedPlanPose(
     // Tiny +0.35 X offset avoids gimbal flip while keeping North straight up
     position = new THREE.Vector3(center.x + 0.35, center.y + distance, center.z);
   } else {
-    const horizDist = distance * cosE;
-    const height = distance * sinE;
-    position = new THREE.Vector3(center.x + horizDist, center.y + height, center.z);
+    position = new THREE.Vector3(
+      center.x + camDirX * distance,
+      center.y + camDirY * distance,
+      center.z + camDirZ * distance
+    );
   }
 
   return {
@@ -146,7 +212,94 @@ export function computeFittedPlanPose(
     target: center,
     distance,
     minDistance: Math.min(95, Math.max(45, Math.round(distance * 0.14))),
-    maxDistance: Math.round(distance * (safeAspect < 1.0 ? 1.28 : 1.4)),
+    maxDistance: Math.round(distance * (safeAspect < 1.0 ? 1.45 : 1.55)),
+  };
+}
+
+/**
+ * Computes a curated, viewport-fitted camera pose for any supported ViewMode.
+ */
+export function computePerspectivePose(
+  viewMode: ViewMode,
+  planBox: THREE.Box3 | null,
+  planPoints: Array<[number, number, number]>,
+  sceneBounds: SceneBoundsInfo | null,
+  aspect: number
+): FittedPlanPose {
+  const safeAspect = Math.max(0.38, aspect);
+
+  if (viewMode === 'gate') {
+    const scale = safeAspect < 1.0 ? 1.28 : 1.0;
+    const target = new THREE.Vector3(-22, 4, -85);
+    const offset = new THREE.Vector3(-168, 70, -135).multiplyScalar(scale);
+    const position = target.clone().add(offset);
+    const distance = offset.length();
+    return {
+      position,
+      target,
+      distance,
+      minDistance: 45,
+      maxDistance: 720,
+    };
+  }
+
+  if (planBox) {
+    switch (viewMode) {
+      case 'top':
+        return computeFittedPlanPose(planBox, 48, safeAspect, {
+          isTopDown: true,
+          footprintPoints: planPoints,
+        });
+      case 'isometric':
+        return computeFittedPlanPose(planBox, 48, safeAspect, {
+          azimuthDeg: 36,
+          elevationDeg: 22,
+          padding: safeAspect < 1.0 ? 0.92 : 0.98,
+          footprintPoints: planPoints,
+        });
+      case 'north':
+        return computeFittedPlanPose(planBox, 48, safeAspect, {
+          azimuthDeg: 180,
+          elevationDeg: 34,
+          footprintPoints: planPoints,
+        });
+      case 'south':
+        return computeFittedPlanPose(planBox, 48, safeAspect, {
+          azimuthDeg: 90,
+          elevationDeg: 32,
+          footprintPoints: planPoints,
+        });
+      case '3d':
+      default:
+        return computeFittedPlanPose(planBox, 48, safeAspect, {
+          azimuthDeg: 0,
+          elevationDeg: 40,
+          footprintPoints: planPoints,
+        });
+    }
+  }
+
+  // Fallback pose before plots finish discovering
+  const fallbackTarget = sceneBounds
+    ? new THREE.Vector3(sceneBounds.center[0], sceneBounds.min[1] + 4, sceneBounds.center[2])
+    : new THREE.Vector3(-34, 4, -15);
+  const offsetMap: Record<ViewMode, [number, number, number]> = {
+    '3d': [325, 244, 0],
+    top: [0.35, 380, 0],
+    gate: [-168, 70, -135],
+    isometric: [240, 118, 175],
+    north: [-325, 215, 0],
+    south: [0, 215, 325],
+  };
+  const [ox, oy, oz] = offsetMap[viewMode] ?? offsetMap['3d'];
+  const offset = new THREE.Vector3(ox, oy, oz).multiplyScalar(safeAspect < 1.0 ? 1.18 : 1.0);
+  const distance = offset.length();
+  return {
+    position: fallbackTarget.clone().add(offset),
+    target: fallbackTarget,
+    distance,
+    minDistance: 55,
+    maxDistance: Math.max(680, Math.round(distance * 1.5)),
   };
 }
 

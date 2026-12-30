@@ -56,14 +56,7 @@ export const PlotDetailDrawer = memo(function PlotDetailDrawer({
   onBackToOverview,
 }: PlotDetailDrawerProps) {
   const [isMobileExpanded, setIsMobileExpanded] = useState(false);
-  const [cachedPlot, setCachedPlot] = useState<DiscoveredPlot | null>(plot);
   const [copied, setCopied] = useState(false);
-
-  useEffect(() => {
-    if (plot) {
-      setCachedPlot(plot);
-    }
-  }, [plot]);
 
   // Reset mobile drawer & share state whenever user selects a different plot
   useEffect(() => {
@@ -77,10 +70,9 @@ export const PlotDetailDrawer = memo(function PlotDetailDrawer({
     return () => window.clearTimeout(t);
   }, [copied]);
 
-  const activePlot = plot ?? cachedPlot;
-  if (!activePlot) return null;
+  if (!plot) return null;
 
-  const isOpen = Boolean(plot);
+  const activePlot = plot;
   const statusStyle = STATUS_STYLES[activePlot.status];
   const areaText = formatPlotArea(activePlot);
   const dims = activePlot.dimensions ?? activePlot.bounds.measuredDimensions;
@@ -134,17 +126,12 @@ export const PlotDetailDrawer = memo(function PlotDetailDrawer({
   return (
     <aside
       aria-label="Selected plot details"
-      aria-hidden={!isOpen}
-      className={`fixed bottom-[calc(env(safe-area-inset-bottom)+0.75rem)] left-3 right-3 z-30 transition-all duration-300 ease-out md:bottom-4 md:left-auto md:right-4 md:top-4 md:w-[320px] lg:bottom-5 lg:right-5 lg:top-5 lg:w-[356px] ${
-        isOpen
-          ? 'pointer-events-auto translate-y-0 opacity-100 md:translate-x-0'
-          : 'pointer-events-none translate-y-6 opacity-0 md:translate-y-0 md:translate-x-8'
-      }`}
+      className="animate-plot-detail-fade-in pointer-events-auto fixed bottom-[calc(env(safe-area-inset-bottom)+0.75rem)] left-3 right-3 z-30 opacity-0 md:bottom-4 md:left-auto md:right-4 md:top-4 md:w-[320px] lg:bottom-5 lg:right-5 lg:top-5 lg:w-[356px]"
     >
       {/* Mobile-only tooltip above the expand button */}
       <div
         className={`pointer-events-none absolute -top-9 right-10 z-40 flex flex-col items-end transition-all duration-200 md:hidden ${
-          isOpen && !isMobileExpanded ? 'translate-y-0 opacity-100' : 'translate-y-1 opacity-0'
+          !isMobileExpanded ? 'translate-y-0 opacity-100' : 'translate-y-1 opacity-0'
         }`}
       >
         <span className="rounded-full border border-[#fef9c3] bg-gradient-to-br from-[#fffef2]/[0.95] via-[#fef9c3]/[0.92] to-[#fde68a]/[0.95] px-2.5 py-1 text-[11px] font-semibold tracking-tight text-[#111111] shadow-[0_6px_16px_rgba(92,66,18,0.22)] backdrop-blur-sm">

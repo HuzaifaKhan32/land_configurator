@@ -58,6 +58,8 @@ export interface OptimizedPlotSignsController {
   clearFocus: () => void;
   /** Smoothly tilts all wooden boards on local X (e.g. -0.45 aerial ↔ -Math.PI/2 top-down). */
   setTiltX: (targetTiltX: number) => void;
+  /** Smoothly rotates all wooden signboards around Y so they remain readable in 360° orbit. */
+  setYaw: (targetYaw: number) => void;
   /** Dynamically boosts board/text scale (clamped to [1, 1.55]) for far zoom-out legibility. */
   setBoardScaleBoost: (multiplier: number) => void;
   /** Advances scale & tilt animations with zero heap allocations. Returns true if dirty/active. */
@@ -308,8 +310,9 @@ export function createContactShadowTexture(): THREE.CanvasTexture {
 
 /**
  * Builds `BoxGeometry(width, height, depth)` with normalized single-cell UVs:
- *   - Front (+Z, verts 16..19): inset slightly to avoid atlas bleeding across cells.
- *   - Edges & back (verts 0..15, 20..23): mapped into the outer brownish-mustard wood
+ *   - Front (+Z, verts 16..19) & Back (-Z, verts 20..23): inset slightly to avoid atlas
+ *     bleeding across cells and keep 2-leg billboards readable from both sides in 360° orbit.
+ *   - Side edges (verts 0..15): mapped into the outer brownish-mustard wood
  *     border (`#a87228`) so the whole board renders in 1 draw call.
  */
 export function createRemappedBoardGeometry(
@@ -323,7 +326,7 @@ export function createRemappedBoardGeometry(
   for (let i = 0; i < uv.count; i++) {
     const u = uv.getX(i);
     const v = uv.getY(i);
-    if (i >= 16 && i <= 19) {
+    if (i >= 16 && i <= 23) {
       uv.setXY(i, 0.01 + u * 0.98, 0.02 + v * 0.96);
     } else {
       uv.setXY(i, 0.008 + u * 0.02, 0.1 + v * 0.8);
@@ -346,6 +349,9 @@ export function createOptimizedPlotSigns(
 
   let currentTiltX = options.initialTiltX ?? -0.45;
   let targetTiltX = currentTiltX;
+  let currentYaw = Math.PI / 2;
+  let targetYaw = currentYaw;
+  let useDynamicYaw = false;
   let boardScaleBoost = 1;
 
   const group = new THREE.Group();
@@ -455,7 +461,7 @@ uniform vec2 uAtlasCellSize;`
   const writeInstanceMatrices = (i: number) => {
     const p = plots[i];
     const s = scales[i] * markerScale;
-    const yaw = p.yaw ?? Math.PI / 2;
+    const yaw = useDynamicYaw ? currentYaw : (p.yaw ?? Math.PI / 2);
     const px = p.position[0];
     const py = p.position[1];
     const pz = p.position[2];
@@ -537,6 +543,11 @@ uniform vec2 uAtlasCellSize;`
     targetTiltX = nextTiltX;
   };
 
+  const setYaw = (nextYaw: number) => {
+    useDynamicYaw = true;
+    targetYaw = nextYaw;
+  };
+
   const setBoardScaleBoost = (multiplier: number) => {
     const clamped = THREE.MathUtils.clamp(multiplier, 1, 1.55);
     if (Math.abs(clamped - boardScaleBoost) <= 0.015) return;
@@ -545,12 +556,13 @@ uniform vec2 uAtlasCellSize;`
       const p = plots[i];
       const s = scales[i] * markerScale;
       const bScale = s * boardScaleBoost;
+      const yaw = useDynamicYaw ? currentYaw : (p.yaw ?? Math.PI / 2);
       dummy.position.set(
         p.position[0],
         p.position[1] + BOARD_MOUNT_Y * s + (boardScaleBoost - 1) * BOARD_DEPTH * 0.6 * s,
         p.position[2]
       );
-      dummy.rotation.set(currentTiltX, p.yaw ?? Math.PI / 2, 0);
+      dummy.rotation.set(currentTiltX, yaw, 0);
       dummy.scale.set(bScale, bScale, bScale);
       dummy.updateMatrix();
       boardsMesh.setMatrixAt(i, dummy.matrix);
@@ -572,20 +584,50 @@ uniform vec2 uAtlasCellSize;`
       dirty = true;
     }
 
-    if (tiltChanged) {
+    let yawChanged = false;
+    if (useDynamicYaw) {
+      const yawDiff = Math.atan2(
+        Math.sin(targetYaw - currentYaw),
+        Math.cos(targetYaw - currentYaw)
+      );
+      if (Math.abs(yawDiff) > 0.002) {
+        const yawAlpha = 1 - Math.exp(-10 * dt);
+        currentYaw += yawDiff * yawAlpha;
+        if (Math.abs(Math.atan2(Math.sin(targetYaw - currentYaw), Math.cos(targetYaw - currentYaw))) <= 0.003) {
+          currentYaw = targetYaw;
+        }
+        yawChanged = true;
+        dirty = true;
+      }
+    }
+
+    if (tiltChanged || yawChanged) {
       for (let i = 0; i < count; i++) {
         const p = plots[i];
         const s = scales[i] * markerScale;
         const bScale = s * boardScaleBoost;
+        const yaw = useDynamicYaw ? currentYaw : (p.yaw ?? Math.PI / 2);
+
+        if (yawChanged) {
+          dummy.position.set(p.position[0], p.position[1], p.position[2]);
+          dummy.rotation.set(0, yaw, 0);
+          dummy.scale.set(s, s, s);
+          dummy.updateMatrix();
+          legsMesh.setMatrixAt(i, dummy.matrix);
+        }
+
         dummy.position.set(
           p.position[0],
           p.position[1] + BOARD_MOUNT_Y * s + (boardScaleBoost - 1) * BOARD_DEPTH * 0.6 * s,
           p.position[2]
         );
-        dummy.rotation.set(currentTiltX, p.yaw ?? Math.PI / 2, 0);
+        dummy.rotation.set(currentTiltX, yaw, 0);
         dummy.scale.set(bScale, bScale, bScale);
         dummy.updateMatrix();
         boardsMesh.setMatrixAt(i, dummy.matrix);
+      }
+      if (yawChanged) {
+        legsMesh.instanceMatrix.needsUpdate = true;
       }
       boardsMesh.instanceMatrix.needsUpdate = true;
     }
@@ -614,7 +656,10 @@ uniform vec2 uAtlasCellSize;`
       }
     }
 
-    return dirty || animatingIndices.length > 0 || Math.abs(targetTiltX - currentTiltX) > 0.001;
+    const yawStillMoving =
+      useDynamicYaw &&
+      Math.abs(Math.atan2(Math.sin(targetYaw - currentYaw), Math.cos(targetYaw - currentYaw))) > 0.002;
+    return dirty || animatingIndices.length > 0 || Math.abs(targetTiltX - currentTiltX) > 0.001 || yawStillMoving;
   };
 
   const getRaycasterTargets = (): THREE.Object3D[] => [boardsMesh];
@@ -653,6 +698,7 @@ uniform vec2 uAtlasCellSize;`
     focusPlotById,
     clearFocus,
     setTiltX,
+    setYaw,
     setBoardScaleBoost,
     update,
     getRaycasterTargets,

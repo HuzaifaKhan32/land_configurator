@@ -4,13 +4,12 @@ import { memo, useEffect, useMemo } from 'react';
 import * as THREE from 'three';
 import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
 import {
-  SOCIETY_DEPTH_V,
-  SOCIETY_MAX_U,
-  SOCIETY_MIN_U,
+  AL_JANNAT_VILLAGE_BOUNDARY_UV,
+  AL_JANNAT_VILLAGE_FARMHOUSES,
   SOCIETY_ORIGIN,
   SOCIETY_T,
   societyToWorld,
-} from '@/lib/desertRoads';
+} from '@/data/nearbyProjects';
 import {
   createDatePalmGeometries,
   createOliveTreeGeometries,
@@ -18,85 +17,6 @@ import {
 
 const noopRaycast = () => null;
 const SOCIETY_YAW = Math.atan2(-SOCIETY_T[1], SOCIETY_T[0]);
-
-type FarmhouseVariant = 'village' | 'olive';
-
-interface FarmhouseSiteSpec {
-  id: FarmhouseVariant;
-  position: [number, number, number];
-  rotationY: number;
-  poolSize: [number, number];
-  palmCoords: Array<[number, number, number]>;
-  oliveCoords: Array<[number, number, number]>;
-}
-
-const FARMHOUSE_SITES: FarmhouseSiteSpec[] = [
-  {
-    id: 'village',
-    position: [7.9, 0.16, -294.6],
-    rotationY: SOCIETY_YAW,
-    poolSize: [3.8, 2.0],
-    palmCoords: [
-      [-5.0, -4.9, 0.36],
-      [-5.3, -1.1, 0.34],
-      [5.0, -4.8, 0.35],
-      [5.2, 3.8, 0.35],
-      [-4.9, 4.8, 0.32],
-    ],
-    oliveCoords: [
-      [-2.8, 4.4, 0.38],
-      [4.8, -0.7, 0.36],
-    ],
-  },
-  {
-    id: 'olive',
-    position: [15.3, 0.14, -327.4],
-    rotationY: SOCIETY_YAW,
-    poolSize: [3.6, 1.9],
-    palmCoords: [
-      [-5.0, -5.0, 0.35],
-      [5.0, -4.8, 0.34],
-    ],
-    oliveCoords: [
-      [-4.9, -1.8, 0.38],
-      [-4.8, 1.8, 0.37],
-      [-4.6, 4.6, 0.39],
-      [-1.5, 4.9, 0.36],
-      [4.9, -2.0, 0.38],
-      [5.0, 1.4, 0.37],
-      [4.6, 4.5, 0.38],
-    ],
-  },
-];
-
-// 13 collision-free tiny luxury farmhouses inside the compact 72m x 58m box society (u in [-36..36], v in [0..58])
-const SOCIETY_FARMHOUSES: Array<{
-  u: number;
-  v: number;
-  hw: number;
-  hd: number;
-  faceYaw: number;
-  variant: number;
-}> = [
-  // 3 South-row tiny farmhouses (v = 9.2)
-  { u: -29.8, v: 9.2,  hw: 4.6, hd: 5.5, faceYaw: Math.PI,        variant: 0 },
-  { u: 13.0,  v: 9.2,  hw: 6.2, hd: 5.5, faceYaw: Math.PI,        variant: 1 },
-  { u: 30.2,  v: 9.2,  hw: 4.2, hd: 5.5, faceYaw: Math.PI,        variant: 0 },
-  // 1 West-outer mid farmhouse (hd along u, hw along v)
-  { u: -30.5, v: 29.4, hw: 6.2, hd: 4.0, faceYaw: -Math.PI * 0.5, variant: 1 },
-  // 4 West-inner mid tiny farmhouses
-  { u: -15.5, v: 22.2, hw: 4.8, hd: 4.2, faceYaw: Math.PI,        variant: 0 },
-  { u: -5.6,  v: 22.2, hw: 4.2, hd: 4.2, faceYaw: Math.PI,        variant: 1 },
-  { u: -15.5, v: 34.4, hw: 4.8, hd: 3.1, faceYaw: 0,              variant: 1 },
-  { u: -5.6,  v: 34.4, hw: 4.2, hd: 3.1, faceYaw: 0,              variant: 0 },
-  // 1 East-outer mid farmhouse (hd along u, hw along v)
-  { u: 30.5,  v: 29.4, hw: 6.2, hd: 4.0, faceYaw: Math.PI * 0.5,  variant: 0 },
-  // 4 North-row compact farmhouses (v = 47.4)
-  { u: -30.5, v: 47.4, hw: 4.2, hd: 4.5, faceYaw: 0,              variant: 0 },
-  { u: -11.6, v: 47.4, hw: 7.5, hd: 4.5, faceYaw: 0,              variant: 1 },
-  { u: 11.6,  v: 47.4, hw: 7.5, hd: 4.5, faceYaw: 0,              variant: 0 },
-  { u: 30.5,  v: 47.4, hw: 4.2, hd: 4.5, faceYaw: 0,              variant: 1 },
-];
 
 function normalizeForMerge(geo: THREE.BufferGeometry): THREE.BufferGeometry {
   const nonIndexed = geo.index ? geo.toNonIndexed() : geo.clone();
@@ -197,73 +117,7 @@ function buildMergedFarmhouses() {
     targetCrown.push(cClone);
   };
 
-  // 1. Al Jannat Village & Olive Farmhouse centerpiece oasis compounds (compact 14m x 14m)
-  for (const site of FARMHOUSE_SITES) {
-    eRot.set(0, site.rotationY, 0);
-    qTemp.setFromEuler(eRot);
-    vPos.set(site.position[0], site.position[1], site.position[2]);
-    vScale.set(1, 1, 1);
-    mSite.compose(vPos, qTemp, vScale);
-
-    const [pw, pd] = site.poolSize;
-    const deckW = pw + 1.5;
-    const deckD = pd + 1.3;
-
-    pushBox(buckets.lawn, 13.8, 0.12, 13.8, 0, 0.06, 0);
-    pushBox(buckets.lawnLight, 5.4, 0.04, 4.4, -2.2, 0.13, 2.6);
-    pushBox(buckets.stone, 2.7, 0.05, 3.5, 0, 0.14, 5.15);
-    pushBox(buckets.stone, 7.0, 0.05, 1.25, 0, 0.14, 0.8);
-
-    pushBox(buckets.terracotta, 14.0, 0.7, 0.28, 0, 0.35, -6.86);
-    pushBox(buckets.terracotta, 0.28, 0.7, 13.8, -6.86, 0.35, 0);
-    pushBox(buckets.terracotta, 0.28, 0.7, 13.8, 6.86, 0.35, 0);
-    pushBox(buckets.terracotta, 5.5, 0.7, 0.28, -4.15, 0.35, 6.86);
-    pushBox(buckets.terracotta, 5.5, 0.7, 0.28, 4.15, 0.35, 6.86);
-
-    pushBox(buckets.stucco, 6.8, 2.2, 3.8, 0, 1.2, -3.1);
-    pushBox(buckets.terracotta, 7.1, 0.28, 4.1, 0, 2.44, -3.1);
-    pushBox(buckets.terracotta, 2.0, 2.65, 1.9, -2.1, 1.42, -2.05);
-    pushBox(buckets.glass, 3.6, 1.25, 0.1, 0.77, 0.95, -1.18);
-    pushBox(buckets.glass, 1.25, 0.7, 0.1, -2.1, 1.85, -1.08);
-
-    pushBox(buckets.stucco, 4.5, 0.18, 1.4, 0.77, 1.72, -0.55);
-    for (const cx of [-1.2, 0.77, 2.74]) {
-      pushBox(buckets.terracotta, 0.18, 1.6, 0.18, cx, 0.92, 0.05);
-    }
-
-    for (const px of [-1.4, 1.4]) {
-      for (const pz of [-0.85, 0.85]) {
-        pushBox(buckets.timber, 0.12, 1.15, 0.12, 0.95 + px, 3.12, -3.2 + pz);
-      }
-    }
-    for (const pz of [-0.85, -0.28, 0.28, 0.85]) {
-      pushBox(buckets.timber, 3.2, 0.1, 0.14, 0.95, 3.72, -3.2 + pz);
-    }
-
-    pushBox(buckets.poolDeck, deckW, 0.12, deckD, 1.4, 0.18, 2.1);
-    pushBox(buckets.water, pw, 0.04, pd, 1.4, 0.25, 2.1);
-    for (const lx of [-0.68, 0.68]) {
-      pushBox(buckets.lounger, 0.42, 0.12, 0.9, 1.4 + lx, 0.3, 2.1 + pd * 0.5 + 0.38);
-      pushBox(buckets.lounger, 0.4, 0.1, 0.34, 1.4 + lx, 0.38, 2.1 + pd * 0.5 + 0.68, -0.45);
-    }
-
-    pushBox(buckets.poolDeck, 2.4, 0.12, 2.4, -3.2, 0.18, 2.1);
-    for (const px of [-0.95, 0.95]) {
-      for (const pz of [-0.95, 0.95]) {
-        pushBox(buckets.timber, 0.12, 1.35, 0.12, -3.2 + px, 0.9, 2.1 + pz);
-      }
-    }
-    pushBox(buckets.fabric, 2.2, 0.1, 2.2, -3.2, 1.62, 2.1);
-
-    site.palmCoords.forEach(([tx, tz, sc], idx) => {
-      pushTree(palmSrc.trunkGeo, palmSrc.crownGeo, buckets.palmTrunk, buckets.palmCrown, tx, tz, sc, idx * 1.45);
-    });
-    site.oliveCoords.forEach(([tx, tz, sc], idx) => {
-      pushTree(oliveSrc.trunkGeo, oliveSrc.crownGeo, buckets.oliveTrunk, buckets.oliveCrown, tx, tz, sc, idx * 1.9);
-    });
-  }
-
-  // 2. Compact Rectangular Box Al Jannat Village Society (72m x 58m), Gate Arch & 13 Tiny Farmhouses
+  // 1. Exact Multi-Vertex Polygon Boundary Wall, Pillars, Grand Entrance Gate & Guard Room
   //    Society local coords: +X = u (along SOCIETY_T), -Z = v (along SOCIETY_N)
   eRot.set(0, SOCIETY_YAW, 0);
   qTemp.setFromEuler(eRot);
@@ -271,8 +125,9 @@ function buildMergedFarmhouses() {
   vScale.set(1, 1, 1);
   mSite.compose(vPos, qTemp, vScale);
 
-  const wallH = 1.9;
-  const wallT = 0.48;
+  const wallH = 2.15;
+  const wallT = 0.56;
+
   const pushWallSpan = (u0: number, v0: number, u1: number, v1: number, height = wallH) => {
     const du = u1 - u0;
     const dv = v1 - v0;
@@ -281,62 +136,72 @@ function buildMergedFarmhouses() {
     const midU = (u0 + u1) * 0.5;
     const midV = (v0 + v1) * 0.5;
     const ry = Math.atan2(dv, du);
-    pushBox(buckets.stucco, len + 0.12, height, wallT, midU, height * 0.5, -midV, 0, ry);
-    pushBox(buckets.terracotta, len + 0.2, 0.2, wallT + 0.16, midU, height + 0.1, -midV, 0, ry);
+    pushBox(buckets.stucco, len + 0.16, height, wallT, midU, height * 0.5, -midV, 0, ry);
+    pushBox(buckets.terracotta, len + 0.26, 0.24, wallT + 0.2, midU, height + 0.12, -midV, 0, ry);
   };
 
-  const pushPillar = (u: number, v: number, h = 2.35) => {
-    pushBox(buckets.terracotta, 0.82, h, 0.82, u, h * 0.5, -v);
-    pushBox(buckets.stucco, 0.98, 0.2, 0.98, u, h + 0.1, -v);
+  const pushPillar = (u: number, v: number, h = 2.7) => {
+    pushBox(buckets.terracotta, 0.96, h, 0.96, u, h * 0.5, -v);
+    pushBox(buckets.stucco, 1.16, 0.24, 1.16, u, h + 0.12, -v);
   };
 
-  // Front frontage wall along v = 0 split at u = [-2.0..6.0] for the 8m entrance gate centered at u = 2.0
-  pushWallSpan(SOCIETY_MIN_U, 0, -2.0, 0);
-  pushWallSpan(6.0, 0, SOCIETY_MAX_U, 0);
-  // Back wall along v = 58
-  pushWallSpan(SOCIETY_MIN_U, SOCIETY_DEPTH_V, SOCIETY_MAX_U, SOCIETY_DEPTH_V);
-  // West & East walls
-  pushWallSpan(SOCIETY_MIN_U, 0, SOCIETY_MIN_U, SOCIETY_DEPTH_V);
-  pushWallSpan(SOCIETY_MAX_U, 0, SOCIETY_MAX_U, SOCIETY_DEPTH_V);
+  const polyUV = AL_JANNAT_VILLAGE_BOUNDARY_UV;
+  for (let i = 0; i < polyUV.length; i++) {
+    const [u0, v0] = polyUV[i];
+    const [u1, v1] = polyUV[(i + 1) % polyUV.length];
 
-  // Evenly spaced terracotta pillars along all 4 perimeter walls & 4 corners
-  for (const pu of [-36, -18, 18, 36]) {
-    pushPillar(pu, 0);
-  }
-  for (const pu of [-36, -18, 0, 18, 36]) {
-    pushPillar(pu, SOCIETY_DEPTH_V);
-  }
-  for (const pv of [20, 40]) {
-    pushPillar(SOCIETY_MIN_U, pv);
-    pushPillar(SOCIETY_MAX_U, pv);
-  }
-
-  // Compact Grand Entrance Gate Arch at u = 2.0, v = 0
-  pushBox(buckets.terracotta, 1.4, 4.4, 1.4, -2.0, 2.2, 0);
-  pushBox(buckets.terracotta, 1.4, 4.4, 1.4, 6.0, 2.2, 0);
-  pushBox(buckets.stucco, 9.8, 1.05, 1.3, 2.0, 4.15, 0);
-  pushBox(buckets.terracotta, 10.3, 0.24, 1.65, 2.0, 4.78, 0);
-  // Guard room flanking gate
-  pushBox(buckets.stucco, 2.6, 2.0, 2.2, -3.6, 1.0, -1.5);
-  pushBox(buckets.terracotta, 2.85, 0.2, 2.45, -3.6, 2.1, -1.5);
-
-  // Slim back park strip & side accent trees
-  const boxWidth = SOCIETY_MAX_U - SOCIETY_MIN_U;
-  pushBox(buckets.lawn, boxWidth - 2.0, 0.05, 1.6, 0, 0.04, -56.9);
-  for (let i = 0; i < 5; i++) {
-    const gu = -28 + i * 14;
-    if (i % 2 === 0) {
-      pushTree(palmSrc.trunkGeo, palmSrc.crownGeo, buckets.palmTrunk, buckets.palmCrown, gu, -56.9, 0.34, i * 1.2);
+    // Split the front edge (v = 0) cleanly for the 9m Grand Entrance Gate centered at u = 0
+    if (i === 0 && v0 === 0 && v1 === 0) {
+      pushWallSpan(u0, 0, -4.5, 0);
+      pushWallSpan(4.5, 0, u1, 0);
     } else {
-      pushTree(oliveSrc.trunkGeo, oliveSrc.crownGeo, buckets.oliveTrunk, buckets.oliveCrown, gu, -56.9, 0.38, i * 1.7);
+      pushWallSpan(u0, v0, u1, v1);
+    }
+
+    // Corner pillar + evenly spaced interval pillars every ~24m
+    pushPillar(u0, v0);
+    const segLen = Math.hypot(u1 - u0, v1 - v0);
+    const divisions = Math.max(1, Math.round(segLen / 24));
+    for (let s = 1; s < divisions; s++) {
+      const t = s / divisions;
+      const pu = u0 + (u1 - u0) * t;
+      const pv = v0 + (v1 - v0) * t;
+      if (i === 0 && Math.abs(pu) < 6.5) continue;
+      pushPillar(pu, pv, 2.55);
     }
   }
-  pushTree(oliveSrc.trunkGeo, oliveSrc.crownGeo, buckets.oliveTrunk, buckets.oliveCrown, -34.6, -29, 0.34, 0.8);
-  pushTree(palmSrc.trunkGeo, palmSrc.crownGeo, buckets.palmTrunk, buckets.palmCrown, 34.6, -29, 0.34, 2.1);
 
-  // 13 Tiny Luxury Farmhouse Compounds (miniature Al Jannat Village / Olive Farmhouse style)
-  for (let idx = 0; idx < SOCIETY_FARMHOUSES.length; idx++) {
-    const fh = SOCIETY_FARMHOUSES[idx];
+  // Grand Entrance Gate Arch centered at u = 0, v = 0
+  pushBox(buckets.terracotta, 1.65, 5.2, 1.65, -4.5, 2.6, 0);
+  pushBox(buckets.terracotta, 1.65, 5.2, 1.65, 4.5, 2.6, 0);
+  pushBox(buckets.stucco, 11.4, 1.25, 1.5, 0, 4.85, 0);
+  pushBox(buckets.terracotta, 12.0, 0.28, 1.85, 0, 5.6, 0);
+  // Guard room flanking gate
+  pushBox(buckets.stucco, 3.2, 2.35, 2.6, -6.5, 1.18, -1.8);
+  pushBox(buckets.terracotta, 3.5, 0.22, 2.9, -6.5, 2.46, -1.8);
+
+  // Subtle green belt accent trees along the perimeter
+  const edgeTreeUVs: Array<[number, number, 'palm' | 'olive', number]> = [
+    [-68, 10, 'palm', 0.34],
+    [72, 10, 'palm', 0.34],
+    [78, 52, 'olive', 0.38],
+    [66, 104, 'palm', 0.35],
+    [48, 134, 'olive', 0.39],
+    [-4, 134, 'palm', 0.36],
+    [-54, 132, 'olive', 0.38],
+    [-74, 82, 'palm', 0.35],
+  ];
+  edgeTreeUVs.forEach(([tu, tv, kind, sc], idx) => {
+    if (kind === 'palm') {
+      pushTree(palmSrc.trunkGeo, palmSrc.crownGeo, buckets.palmTrunk, buckets.palmCrown, tu, -tv, sc, idx * 1.35);
+    } else {
+      pushTree(oliveSrc.trunkGeo, oliveSrc.crownGeo, buckets.oliveTrunk, buckets.oliveCrown, tu, -tv, sc, idx * 1.85);
+    }
+  });
+
+  // 2. All 22 Luxury Farmhouse Compounds inside Al Jannat Village
+  for (let idx = 0; idx < AL_JANNAT_VILLAGE_FARMHOUSES.length; idx++) {
+    const fh = AL_JANNAT_VILLAGE_FARMHOUSES[idx];
     const wxz = societyToWorld(fh.u, fh.v);
     eRot.set(0, SOCIETY_YAW + fh.faceYaw, 0);
     qTemp.setFromEuler(eRot);
@@ -350,48 +215,80 @@ function buildMergedFarmhouses() {
     const halfD = lotD * 0.5;
     const vSide = fh.variant === 0 ? 1 : -1;
 
-    // Irrigated green lawn & stone entrance path
+    // Irrigated green lawn, bright patch & stone entrance walkway
     pushBox(buckets.lawn, lotW, 0.1, lotD, 0, 0.05, 0);
-    pushBox(buckets.stone, 1.5, 0.04, lotD * 0.24, 0, 0.12, halfD - lotD * 0.13);
+    if (fh.isFeatured) {
+      pushBox(buckets.lawnLight, lotW * 0.42, 0.04, lotD * 0.34, -lotW * 0.18 * vSide, 0.12, lotD * 0.18);
+    }
+    pushBox(buckets.stone, 1.8, 0.05, lotD * 0.25, 0, 0.12, halfD - lotD * 0.13);
 
     // Low terracotta compound perimeter wall with front entrance gap
-    pushBox(buckets.terracotta, lotW + 0.1, 0.48, 0.2, 0, 0.24, -halfD + 0.1);
-    pushBox(buckets.terracotta, 0.2, 0.48, lotD, -halfW + 0.1, 0.24, 0);
-    pushBox(buckets.terracotta, 0.2, 0.48, lotD, halfW - 0.1, 0.24, 0);
-    const frontSegW = Math.max(1.2, (lotW - 2.2) * 0.5);
-    pushBox(buckets.terracotta, frontSegW, 0.48, 0.2, -halfW + frontSegW * 0.5, 0.24, halfD - 0.1);
-    pushBox(buckets.terracotta, frontSegW, 0.48, 0.2, halfW - frontSegW * 0.5, 0.24, halfD - 0.1);
+    pushBox(buckets.terracotta, lotW + 0.12, 0.56, 0.24, 0, 0.28, -halfD + 0.12);
+    pushBox(buckets.terracotta, 0.24, 0.56, lotD, -halfW + 0.12, 0.28, 0);
+    pushBox(buckets.terracotta, 0.24, 0.56, lotD, halfW - 0.12, 0.28, 0);
+    const frontSegW = Math.max(1.2, (lotW - 2.6) * 0.5);
+    pushBox(buckets.terracotta, frontSegW, 0.56, 0.24, -halfW + frontSegW * 0.5, 0.28, halfD - 0.12);
+    pushBox(buckets.terracotta, frontSegW, 0.56, 0.24, halfW - frontSegW * 0.5, 0.28, halfD - 0.12);
 
-    // Tiny modern stucco villa + terracotta parapet roof & dark glass window band
-    const villaW = lotW * 0.56;
+    // Modern stucco villa + terracotta parapet roof, accent tower & reflective glass band
+    const villaW = lotW * (fh.isFeatured ? 0.58 : 0.54);
     const villaD = lotD * 0.34;
-    const villaH = fh.variant === 0 ? 1.8 : 1.65;
+    const villaH = fh.isFeatured ? 2.25 : fh.variant === 0 ? 1.95 : 1.75;
     const villaZ = -lotD * 0.22;
     pushBox(buckets.stucco, villaW, villaH, villaD, 0, villaH * 0.5 + 0.1, villaZ);
-    pushBox(buckets.terracotta, villaW + 0.22, 0.22, villaD + 0.22, 0, villaH + 0.21, villaZ);
-    pushBox(buckets.terracotta, villaW * 0.28, villaH + 0.4, villaD * 0.52, -villaW * 0.34 * vSide, (villaH + 0.4) * 0.5 + 0.1, villaZ + villaD * 0.22);
-    pushBox(buckets.glass, villaW * 0.48, 0.9, 0.08, villaW * 0.14 * vSide, 0.85, villaZ + villaD * 0.5 + 0.03);
+    pushBox(buckets.terracotta, villaW + 0.24, 0.24, villaD + 0.24, 0, villaH + 0.22, villaZ);
+    pushBox(
+      buckets.terracotta,
+      villaW * 0.28,
+      villaH + 0.48,
+      villaD * 0.54,
+      -villaW * 0.34 * vSide,
+      (villaH + 0.48) * 0.5 + 0.1,
+      villaZ + villaD * 0.22
+    );
+    pushBox(
+      buckets.glass,
+      villaW * 0.5,
+      1.0,
+      0.1,
+      villaW * 0.14 * vSide,
+      0.92,
+      villaZ + villaD * 0.5 + 0.04
+    );
 
-    // Turquoise mini swimming pool + stone deck
-    const poolW = lotW * 0.3;
-    const poolD = lotD * 0.2;
-    const poolX = lotW * 0.15 * vSide;
-    const poolZ = lotD * 0.18;
-    pushBox(buckets.poolDeck, poolW + 0.75, 0.1, poolD + 0.65, poolX, 0.15, poolZ);
-    pushBox(buckets.water, poolW, 0.04, poolD, poolX, 0.21, poolZ);
+    // Turquoise swimming pool + stone deck
+    if (fh.hasPool) {
+      const poolW = Math.min(4.8, lotW * 0.3);
+      const poolD = Math.min(2.6, lotD * 0.2);
+      const poolX = lotW * 0.16 * vSide;
+      const poolZ = lotD * 0.18;
+      pushBox(buckets.poolDeck, poolW + 1.0, 0.1, poolD + 0.85, poolX, 0.15, poolZ);
+      pushBox(buckets.water, poolW, 0.04, poolD, poolX, 0.21, poolZ);
 
-    // Tiny shaded timber pergola opposite the pool
+      if (fh.isFeatured) {
+        for (const lx of [-0.85, 0.85]) {
+          pushBox(buckets.lounger, 0.46, 0.12, 0.95, poolX + lx, 0.28, poolZ + poolD * 0.5 + 0.42);
+          pushBox(buckets.lounger, 0.44, 0.1, 0.36, poolX + lx, 0.36, poolZ + poolD * 0.5 + 0.72, -0.45);
+        }
+      }
+    }
+
+    // Shaded timber pergola opposite the pool
     const cabX = -lotW * 0.22 * vSide;
-    const cabSize = Math.min(1.5, lotD * 0.22);
-    pushBox(buckets.poolDeck, cabSize + 0.25, 0.1, cabSize + 0.25, cabX, 0.15, poolZ);
-    pushBox(buckets.fabric, cabSize, 0.08, cabSize, cabX, 1.25, poolZ);
-    pushBox(buckets.timber, 0.1, 1.12, 0.1, cabX - cabSize * 0.4, 0.66, poolZ - cabSize * 0.4);
-    pushBox(buckets.timber, 0.1, 1.12, 0.1, cabX + cabSize * 0.4, 0.66, poolZ + cabSize * 0.4);
+    const cabSize = Math.min(2.2, lotD * 0.22);
+    const cabZ = lotD * 0.18;
+    pushBox(buckets.poolDeck, cabSize + 0.3, 0.1, cabSize + 0.3, cabX, 0.15, cabZ);
+    pushBox(buckets.fabric, cabSize, 0.09, cabSize, cabX, 1.38, cabZ);
+    pushBox(buckets.timber, 0.11, 1.25, 0.11, cabX - cabSize * 0.4, 0.72, cabZ - cabSize * 0.4);
+    pushBox(buckets.timber, 0.11, 1.25, 0.11, cabX + cabSize * 0.4, 0.72, cabZ - cabSize * 0.4);
+    pushBox(buckets.timber, 0.11, 1.25, 0.11, cabX - cabSize * 0.4, 0.72, cabZ + cabSize * 0.4);
+    pushBox(buckets.timber, 0.11, 1.25, 0.11, cabX + cabSize * 0.4, 0.72, cabZ + cabSize * 0.4);
 
-    // 1 small corner palm, plus alternating olive on wider lots
-    pushTree(palmSrc.trunkGeo, palmSrc.crownGeo, buckets.palmTrunk, buckets.palmCrown, -halfW + 1.0, -halfD + 1.0, 0.26, idx * 1.1);
-    if (lotW >= 11 && idx % 2 === 0) {
-      pushTree(oliveSrc.trunkGeo, oliveSrc.crownGeo, buckets.oliveTrunk, buckets.oliveCrown, halfW - 1.0, halfD - 1.1, 0.28, idx * 1.7);
+    // Date palms & olive trees framing each compound
+    pushTree(palmSrc.trunkGeo, palmSrc.crownGeo, buckets.palmTrunk, buckets.palmCrown, -halfW + 1.2, -halfD + 1.2, fh.isFeatured ? 0.34 : 0.28, idx * 1.1);
+    pushTree(oliveSrc.trunkGeo, oliveSrc.crownGeo, buckets.oliveTrunk, buckets.oliveCrown, halfW - 1.2, halfD - 1.3, fh.isFeatured ? 0.36 : 0.3, idx * 1.7);
+    if (fh.isFeatured || lotW >= 18) {
+      pushTree(palmSrc.trunkGeo, palmSrc.crownGeo, buckets.palmTrunk, buckets.palmCrown, halfW - 1.3, -halfD + 1.4, 0.3, idx * 2.1);
     }
   }
 
@@ -454,9 +351,9 @@ function buildMergedFarmhouses() {
 }
 
 /**
- * Renders the compact 72m x 58m gated Al Jannat Village box society (enclosing
- * Al Jannat Village, Olive Farmhouse, perimeter boundary wall, entrance gate, and
- * 13 tiny farmhouses) merged into minimal draw calls for smooth mobile performance.
+ * Renders the expanded gated Al Jannat Village exact polygon society containing
+ * perimeter walls, entrance gate arch, guard room, and 22 named luxury farmhouses
+ * merged into minimal static draw calls for smooth mobile performance.
  */
 export const NearbyFarmhouses = memo(function NearbyFarmhouses({
   isMobile = false,

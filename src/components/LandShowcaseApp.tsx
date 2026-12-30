@@ -11,6 +11,7 @@ import { findPlotByShareParam, getPlotShareSlug } from '@/data/plots';
 import { applyStatusOverrides, fetchLivePlotStatuses } from '@/lib/sheetStatuses';
 import type {
   CameraCommand,
+  CameraInteractionMode,
   DiscoveredPlot,
   PlotStatus,
   SceneBoundsInfo,
@@ -37,8 +38,11 @@ export function LandShowcaseApp() {
   const lastStatusFetchRef = useRef(0);
 
   const [selectedPlotName, setSelectedPlotName] = useState<string | null>(null);
+  const [isCameraTransitioning, setIsCameraTransitioning] = useState(false);
   const [statusFilter, setStatusFilter] = useState<StatusFilter>('all');
   const [viewMode, setViewMode] = useState<ViewMode>('3d');
+  const [interactionMode, setInteractionMode] = useState<CameraInteractionMode>('pan');
+  const [isAutoOrbiting, setIsAutoOrbiting] = useState(false);
   const [isPlanOpen, setIsPlanOpen] = useState(false);
 
   const [isSceneReady, setIsSceneReady] = useState(false);
@@ -146,10 +150,12 @@ export function LandShowcaseApp() {
         if (param) {
           const matched = findPlotByShareParam(data.plots, param);
           if (matched) {
+            setIsCameraTransitioning(true);
             setSelectedPlotName(matched.meshName);
             setCameraCommand((prev) => ({
               type: 'plot',
               plotName: matched.meshName,
+              transitionStyle: 'jump',
               nonce: prev.nonce + 1,
             }));
           }
@@ -160,29 +166,52 @@ export function LandShowcaseApp() {
   );
 
   const handleSelectPlot = useCallback((meshName: string) => {
+    setIsAutoOrbiting(false);
+    setIsCameraTransitioning(true);
     setSelectedPlotName(meshName);
     setCameraCommand((prev) => ({
       type: 'plot',
       plotName: meshName,
+      transitionStyle: 'jump',
       nonce: prev.nonce + 1,
     }));
   }, []);
 
   const handleBackToOverview = useCallback(() => {
+    setIsAutoOrbiting(false);
+    setViewMode('3d');
     setSelectedPlotName(null);
     setCameraCommand((prev) => ({
       type: 'overview',
+      transitionStyle: 'jump',
       nonce: prev.nonce + 1,
     }));
   }, []);
 
   const handleSwitchViewMode = useCallback((nextMode: ViewMode) => {
+    setIsAutoOrbiting(false);
     setViewMode(nextMode);
     setSelectedPlotName(null);
     setCameraCommand((prev) => ({
       type: 'overview',
+      transitionStyle: 'jump',
       nonce: prev.nonce + 1,
     }));
+  }, []);
+
+  const handleToggleAutoOrbit = useCallback(() => {
+    setSelectedPlotName(null);
+    setIsAutoOrbiting((prev) => {
+      const next = !prev;
+      if (next) {
+        setViewMode((current) => (current === 'top' ? '3d' : current));
+      }
+      return next;
+    });
+  }, []);
+
+  const handleToggleInteractionMode = useCallback(() => {
+    setInteractionMode((prev) => (prev === 'pan' ? 'orbit' : 'pan'));
   }, []);
 
   const handleOpenPlan = useCallback(() => setIsPlanOpen(true), []);
@@ -254,6 +283,8 @@ export function LandShowcaseApp() {
     return filtered;
   }, [effectivePlots, statusFilter, selectedPlot]);
 
+  const showPlotDetails = Boolean(selectedPlot) && !isCameraTransitioning;
+
   return (
     <main className="relative h-[100dvh] w-screen overflow-hidden bg-[#050505] select-none">
       {/* Full-Viewport Interactive 3D Scene */}
@@ -263,6 +294,11 @@ export function LandShowcaseApp() {
         statusOverrides={statusOverrides}
         cameraCommand={cameraCommand}
         viewMode={viewMode}
+        interactionMode={interactionMode}
+        isAutoOrbiting={isAutoOrbiting}
+        isCameraTransitioning={isCameraTransitioning}
+        onCameraTransitionChange={setIsCameraTransitioning}
+        onAutoOrbitChange={setIsAutoOrbiting}
         onSceneDiscovered={handleSceneDiscovered}
         onSelectPlot={handleSelectPlot}
         onSceneReady={handleSceneReady}
@@ -315,8 +351,12 @@ export function LandShowcaseApp() {
         selectedPlotName={selectedPlotName}
         hasSelectedPlot={Boolean(selectedPlot)}
         viewMode={viewMode}
+        interactionMode={interactionMode}
+        isAutoOrbiting={isAutoOrbiting}
         isPlanOpen={isPlanOpen}
         onSwitchViewMode={handleSwitchViewMode}
+        onToggleInteractionMode={handleToggleInteractionMode}
+        onToggleAutoOrbit={handleToggleAutoOrbit}
         onSelectPlot={handleSelectPlot}
         onResetToOverview={handleBackToOverview}
         onViewPlan={handleOpenPlan}
@@ -378,13 +418,16 @@ export function LandShowcaseApp() {
         />
       </div>
 
-      {/* Slide-out Detail Panel */}
-      <PlotDetailDrawer
-        plot={selectedPlot}
-        plots={drawerPlots}
-        onSelectPlot={handleSelectPlot}
-        onBackToOverview={handleBackToOverview}
-      />
+      {/* Slide-out Detail Panel (mounts strictly after camera animation ends with smooth opacity fade-in) */}
+      {showPlotDetails && selectedPlot && (
+        <PlotDetailDrawer
+          key={selectedPlot.meshName}
+          plot={selectedPlot}
+          plots={drawerPlots}
+          onSelectPlot={handleSelectPlot}
+          onBackToOverview={handleBackToOverview}
+        />
+      )}
     </main>
   );
 }

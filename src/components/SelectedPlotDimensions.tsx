@@ -42,7 +42,7 @@ export const SelectedPlotDimensionsOverlay = memo(function SelectedPlotDimension
               edgeRefs.current[idx] = el;
             }}
             data-dim-label={edge.label}
-            className="transition-opacity duration-200"
+            className="transition-opacity duration-500 ease-out"
             style={{ opacity: 0, filter: 'drop-shadow(0 1px 3px rgba(0,0,0,0.65))' }}
           >
             {/* Main bold dimension line split cleanly around the label pill */}

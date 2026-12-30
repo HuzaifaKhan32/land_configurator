@@ -77,7 +77,15 @@ export interface SceneBoundsInfo {
   radius: number;
 }
 
-export type ViewMode = '3d' | 'top';
+export type ViewMode =
+  | '3d'
+  | 'top'
+  | 'gate'
+  | 'isometric'
+  | 'north'
+  | 'south';
+
+export type CameraInteractionMode = 'pan' | 'orbit';
 
 export type CameraCommandType = 'overview' | 'plot' | 'hotspot' | 'location';
 
@@ -86,5 +94,6 @@ export interface CameraCommand {
   plotName?: string;
   hotspotId?: string;
   targetPoint?: [number, number, number];
+  transitionStyle?: 'jump' | 'smooth';
   nonce: number;
 }

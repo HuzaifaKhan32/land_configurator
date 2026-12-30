@@ -4,6 +4,11 @@ import { memo, useEffect, useMemo, useRef } from 'react';
 import { useThree } from '@react-three/fiber';
 import * as THREE from 'three';
 import { PlotSignboards } from '@/components/PlotSignboards';
+import {
+  AL_JANNAT_VILLAGE_CENTER,
+  AL_JANNAT_VILLAGE_FARMHOUSES,
+  SARENA_CITY_CENTER,
+} from '@/data/nearbyProjects';
 import { buildLabelAtlas, type LabelQuadSpec } from '@/lib/labelAtlas';
 import type { DiscoveredPlot, StatusFilter, ViewMode } from '@/types/plot';
 
@@ -142,7 +147,7 @@ function roadTextYaw(dx: number, dz: number): number {
 }
 
 export interface LandmarkPinSpec {
-  id: 'gate' | 'mosque' | 'admin' | 'village' | 'olive';
+  id: 'gate' | 'mosque' | 'admin' | 'village' | 'arham' | 'olive' | 'sarena';
   label: string;
   base: [number, number, number];
   stemHeight: number;
@@ -151,6 +156,9 @@ export interface LandmarkPinSpec {
 }
 
 export const PLOT_PIN_HEIGHT = 6.2;
+
+const ARHAM_FH = AL_JANNAT_VILLAGE_FARMHOUSES.find((f) => f.id === 'fh-01')!;
+const OLIVE_FH = AL_JANNAT_VILLAGE_FARMHOUSES.find((f) => f.id === 'fh-07')!;
 
 export const LANDMARK_PINS: LandmarkPinSpec[] = [
   {
@@ -177,17 +185,32 @@ export const LANDMARK_PINS: LandmarkPinSpec[] = [
   {
     id: 'village',
     label: 'Al Jannat Village',
-    base: [-8.7, 0.4, -329.2],
-    stemHeight: 17.5,
+    base: [AL_JANNAT_VILLAGE_CENTER[0], 0.4, AL_JANNAT_VILLAGE_CENTER[1]],
+    stemHeight: 22.0,
     accent: '#0f766e',
     isParent: true,
   },
   {
+    id: 'arham',
+    label: ARHAM_FH.name,
+    base: [ARHAM_FH.worldPos[0], 0.4, ARHAM_FH.worldPos[1]],
+    stemHeight: 11.5,
+    accent: '#15803d',
+  },
+  {
     id: 'olive',
-    label: 'Olive Farmhouse',
-    base: [15.3, 0.4, -327.4],
-    stemHeight: 10.5,
+    label: OLIVE_FH.name,
+    base: [OLIVE_FH.worldPos[0], 0.4, OLIVE_FH.worldPos[1]],
+    stemHeight: 11.5,
     accent: '#4d7c0f',
+  },
+  {
+    id: 'sarena',
+    label: 'Sarina City',
+    base: [SARENA_CITY_CENTER[0], 0.4, SARENA_CITY_CENTER[1]],
+    stemHeight: 20.0,
+    accent: '#9F7450',
+    isParent: true,
   },
 ];
 
@@ -259,6 +282,7 @@ export const EstateDetails = memo(function EstateDetails({
     const pinAdminMat = makePinMat('#1e40af', 0.35, 0.15);
     const pinVillageMat = makePinMat('#0f766e', 0.35, 0.15);
     const pinOliveMat = makePinMat('#4d7c0f', 0.35, 0.15);
+    const pinSarenaMat = makePinMat('#9F7450', 0.35, 0.15);
 
     const seedbedMat = isMobile
       ? new THREE.MeshLambertMaterial({ color: '#3f5e2c' })
@@ -283,6 +307,7 @@ export const EstateDetails = memo(function EstateDetails({
       pinAdminMat,
       pinVillageMat,
       pinOliveMat,
+      pinSarenaMat,
       seedbedMat,
     };
   }, [isMobile]);
@@ -628,6 +653,7 @@ export const EstateDetails = memo(function EstateDetails({
       assets.pinAdminMat.dispose();
       assets.pinVillageMat.dispose();
       assets.pinOliveMat.dispose();
+      assets.pinSarenaMat.dispose();
       assets.seedbedMat.dispose();
     };
   }, [assets]);
@@ -646,12 +672,12 @@ export const EstateDetails = memo(function EstateDetails({
   // Single CanvasTexture atlas for Sarena City & 13 road labels (plot numbers are 3D wooden signboards)
   const labelAtlas = useMemo(() => {
     const plotSpecs: LabelQuadSpec[] = [
-      // Vertical Sarena City label outside left-side (+Z) boundary wall
+      // Ground label centered inside exact red-lined Sarina City boundary
       {
-        text: 'Sarena City',
-        position: [10, 0.45, 232],
+        text: 'Sarina City',
+        position: [SARENA_CITY_CENTER[0], 0.45, SARENA_CITY_CENTER[1]],
         yaw: Math.PI,
-        fontSize: 11,
+        fontSize: 16,
         style: 'plot',
         alpha: 0.96,
       },
@@ -745,7 +771,9 @@ export const EstateDetails = memo(function EstateDetails({
                   ? assets.pinAdminMat
                   : pin.id === 'village'
                     ? assets.pinVillageMat
-                    : assets.pinOliveMat;
+                    : pin.id === 'sarena'
+                      ? assets.pinSarenaMat
+                      : assets.pinOliveMat;
 
           const isParent = Boolean(pin.isParent);
 

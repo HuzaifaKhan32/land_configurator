@@ -52,6 +52,7 @@ export const PlotSignboards = memo(function PlotSignboards({
   const pointerDownPosRef = useRef<{ x: number; y: number } | null>(null);
   const estateCenterRef = useRef(new THREE.Vector3(-16.6, 0, 19.1));
   const lastCamPosRef = useRef(new THREE.Vector3(Infinity, Infinity, Infinity));
+  const lastCamYawRef = useRef(Math.PI / 2);
   const lastAgriBoostRef = useRef(1);
   const agriGroupRefs = useRef<Array<THREE.Group | null>>([]);
   const agriBoardRefs = useRef<Array<THREE.Mesh | null>>([]);
@@ -243,8 +244,23 @@ export const PlotSignboards = memo(function PlotSignboards({
       }
     }
 
-    if (signs && signs.update(dt)) {
-      keepAnimating = true;
+    if (signs) {
+      const dx = camera.position.x - estateCenterRef.current.x;
+      const dz = camera.position.z - estateCenterRef.current.z;
+      if (Math.hypot(dx, dz) > 0.15) {
+        const camYaw = Math.atan2(dx, dz);
+        const yawDelta = Math.atan2(
+          Math.sin(camYaw - lastCamYawRef.current),
+          Math.cos(camYaw - lastCamYawRef.current)
+        );
+        if (Math.abs(yawDelta) > 0.015) {
+          lastCamYawRef.current = camYaw;
+          signs.setYaw(camYaw);
+        }
+      }
+      if (signs.update(dt)) {
+        keepAnimating = true;
+      }
     }
 
     const targetTilt = isTopDown ? SIGN_TILT_TOP : SIGN_TILT_AERIAL;

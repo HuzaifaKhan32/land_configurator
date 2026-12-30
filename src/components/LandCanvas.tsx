@@ -27,6 +27,10 @@ import {
   SelectedPlotDimensionsSync,
 } from '@/components/SelectedPlotDimensions';
 import { SurroundingLandscape } from '@/components/SurroundingLandscape';
+import {
+  AL_JANNAT_VILLAGE_CENTER,
+  AL_JANNAT_VILLAGE_FARMHOUSES,
+} from '@/data/nearbyProjects';
 import { MODEL_URL, formatPlotArea, normalizeMeshKey } from '@/data/plots';
 import {
   discoverScenePlots,
@@ -42,6 +46,7 @@ import {
 import { applyStatusOverrides } from '@/lib/sheetStatuses';
 import type {
   CameraCommand,
+  CameraInteractionMode,
   DiscoveredPlot,
   PlotStatus,
   SceneBoundsInfo,
@@ -55,6 +60,11 @@ interface LandCanvasProps {
   statusOverrides?: Record<string, PlotStatus>;
   cameraCommand: CameraCommand;
   viewMode: ViewMode;
+  interactionMode?: CameraInteractionMode;
+  isAutoOrbiting?: boolean;
+  isCameraTransitioning?: boolean;
+  onCameraTransitionChange?: (isTransitioning: boolean) => void;
+  onAutoOrbitChange?: (active: boolean) => void;
   onSceneDiscovered: (data: {
     plots: DiscoveredPlot[];
     sceneBounds: SceneBoundsInfo;
@@ -332,6 +342,10 @@ interface SelectedOutlineProps {
 }
 
 function SelectedPlotOutline({ meshes, accentHex }: SelectedOutlineProps) {
+  const { invalidate } = useThree();
+  const matRefs = useRef<Array<THREE.LineBasicMaterial | null>>([]);
+  const fadeRef = useRef(0);
+
   const edgesData = useMemo(() => {
     return meshes.map((mesh) => {
       const edges = new THREE.EdgesGeometry(mesh.geometry, 20);
@@ -350,16 +364,33 @@ function SelectedPlotOutline({ meshes, accentHex }: SelectedOutlineProps) {
   }, [meshes]);
 
   useEffect(() => {
+    fadeRef.current = 0;
+    for (const mat of matRefs.current) {
+      if (mat) mat.opacity = 0;
+    }
+    invalidate();
     return () => {
       for (const item of edgesData) {
         item.edges.dispose();
       }
     };
-  }, [edgesData]);
+  }, [edgesData, invalidate]);
+
+  useFrame((_, delta) => {
+    if (fadeRef.current >= 1) return;
+    const dt = Math.min(Math.max(delta, 0), 0.05);
+    fadeRef.current = Math.min(1, fadeRef.current + dt / 0.45);
+    for (const mat of matRefs.current) {
+      if (mat) mat.opacity = fadeRef.current;
+    }
+    if (fadeRef.current < 1) {
+      invalidate();
+    }
+  });
 
   return (
     <group>
-      {edgesData.map((item) => (
+      {edgesData.map((item, idx) => (
         <lineSegments
           key={item.uuid}
           geometry={item.edges}
@@ -368,7 +399,15 @@ function SelectedPlotOutline({ meshes, accentHex }: SelectedOutlineProps) {
           scale={item.scale}
           renderOrder={10}
         >
-          <lineBasicMaterial color={accentHex} toneMapped={false} />
+          <lineBasicMaterial
+            ref={(el) => {
+              matRefs.current[idx] = el;
+            }}
+            color={accentHex}
+            transparent
+            opacity={0}
+            toneMapped={false}
+          />
         </lineSegments>
       ))}
     </group>
@@ -561,6 +600,117 @@ function LandmarkPinsOverlaySync({
   return null;
 }
 
+const NON_FEATURED_VILLAGE_FARMHOUSES = AL_JANNAT_VILLAGE_FARMHOUSES.filter((fh) => !fh.isFeatured);
+
+/**
+ * Zero-re-render 2D screen-space projection for the 20 non-featured Al Jannat Village
+ * farmhouse name badges (Arham & Olive have full landmark pins). Visible only when
+ * zoomed/panned near the village (<= 310m from village center) and no plot is focused.
+ */
+function VillageFarmhouseLabelsSync({
+  enabled,
+  labelRefs,
+}: {
+  enabled: boolean;
+  labelRefs: React.RefObject<Array<HTMLDivElement | null>>;
+}) {
+  const { camera, size, invalidate } = useThree();
+  const camVec = useMemo(() => new THREE.Vector3(), []);
+  const ndcVec = useMemo(() => new THREE.Vector3(), []);
+  const lastStateRef = useRef<string[]>([]);
+  const lastCamKeyRef = useRef('');
+
+  useEffect(() => {
+    lastStateRef.current = [];
+    lastCamKeyRef.current = '';
+    if (!enabled) {
+      for (const el of labelRefs.current) {
+        if (el) el.style.opacity = '0';
+      }
+    }
+    invalidate();
+  }, [enabled, labelRefs, invalidate]);
+
+  useFrame(() => {
+    if (!enabled) return;
+    const w = size.width;
+    const h = size.height;
+    if (w < 100 || h < 100) return;
+
+    const mv = camera.matrixWorldInverse.elements;
+    const pr = camera.projectionMatrix.elements;
+    const camKey = [
+      Math.round(mv[0] * 1000),
+      Math.round(mv[4] * 1000),
+      Math.round(mv[5] * 1000),
+      Math.round(mv[8] * 1000),
+      Math.round(mv[10] * 1000),
+      Math.round(mv[12] * 20),
+      Math.round(mv[13] * 20),
+      Math.round(mv[14] * 20),
+      Math.round(pr[0] * 1000),
+      Math.round(pr[5] * 1000),
+      w,
+      h,
+    ].join('|');
+
+    if (camKey === lastCamKeyRef.current) return;
+    lastCamKeyRef.current = camKey;
+
+    const distToVillage = Math.hypot(
+      camera.position.x - AL_JANNAT_VILLAGE_CENTER[0],
+      camera.position.z - AL_JANNAT_VILLAGE_CENTER[1],
+      camera.position.y
+    );
+
+    if (distToVillage > 310) {
+      for (let i = 0; i < NON_FEATURED_VILLAGE_FARMHOUSES.length; i++) {
+        const el = labelRefs.current[i];
+        if (el && lastStateRef.current[i] !== '0') {
+          lastStateRef.current[i] = '0';
+          el.style.opacity = '0';
+        }
+      }
+      return;
+    }
+
+    for (let i = 0; i < NON_FEATURED_VILLAGE_FARMHOUSES.length; i++) {
+      const el = labelRefs.current[i];
+      if (!el) continue;
+
+      const fh = NON_FEATURED_VILLAGE_FARMHOUSES[i];
+      const wx = fh.worldPos[0];
+      const wy = 4.2;
+      const wz = fh.worldPos[1];
+
+      camVec.set(wx, wy, wz).applyMatrix4(camera.matrixWorldInverse);
+      ndcVec.set(wx, wy, wz).project(camera);
+
+      const visible =
+        camVec.z < 0 && Math.abs(ndcVec.x) <= 1.05 && Math.abs(ndcVec.y) <= 1.05;
+
+      if (!visible) {
+        if (lastStateRef.current[i] !== '0') {
+          lastStateRef.current[i] = '0';
+          el.style.opacity = '0';
+        }
+        continue;
+      }
+
+      const rx = Math.round((ndcVec.x * 0.5 + 0.5) * w);
+      const ry = Math.round((-ndcVec.y * 0.5 + 0.5) * h);
+      const sig = `1:${rx}:${ry}`;
+      if (lastStateRef.current[i] === sig) continue;
+      lastStateRef.current[i] = sig;
+
+      el.style.transform = `translate3d(${rx}px, ${ry}px, 0) translate(-50%, -50%)`;
+      el.style.opacity = '1';
+    }
+  });
+
+  return null;
+}
+
 /**
  * Zero-GC, zero-re-render 2D projection for the sleek minimal white task card
  * anchored directly above the focused plot's world coordinates (while its
@@ -664,6 +814,7 @@ interface LandSceneContentProps {
   isCameraTransitioning: boolean;
   onTransitionStateChange: (isTransitioning: boolean) => void;
   landmarkPinRefs: React.RefObject<Array<HTMLDivElement | null>>;
+  villageLabelRefs: React.RefObject<Array<HTMLDivElement | null>>;
   hoverPillRef: React.RefObject<HTMLDivElement | null>;
   hoverInnerRef: React.RefObject<HTMLDivElement | null>;
   hoverBadgeRef: React.RefObject<HTMLSpanElement | null>;
@@ -676,6 +827,9 @@ interface LandSceneContentProps {
   focusCardMetaRef: React.RefObject<HTMLSpanElement | null>;
   cameraCommand: CameraCommand;
   viewMode: ViewMode;
+  interactionMode?: CameraInteractionMode;
+  isAutoOrbiting?: boolean;
+  onAutoOrbitChange?: (active: boolean) => void;
   onSceneDiscovered: LandCanvasProps['onSceneDiscovered'];
   onHoverPlot: (meshName: string | null) => void;
   onSelectPlot: (meshName: string) => void;
@@ -693,6 +847,7 @@ function LandSceneContent({
   isCameraTransitioning,
   onTransitionStateChange,
   landmarkPinRefs,
+  villageLabelRefs,
   hoverPillRef,
   hoverInnerRef,
   hoverBadgeRef,
@@ -705,6 +860,9 @@ function LandSceneContent({
   focusCardMetaRef,
   cameraCommand,
   viewMode,
+  interactionMode = 'pan',
+  isAutoOrbiting = false,
+  onAutoOrbitChange,
   onSceneDiscovered,
   onHoverPlot,
   onSelectPlot,
@@ -1165,6 +1323,8 @@ function LandSceneContent({
     return () => cancelAnimationFrame(raf);
   }, [discovery, gl, invalidate, onSceneReady]);
 
+  const showSelectedPlotDetails = Boolean(selectedPlot) && !isCameraTransitioning;
+
   return (
     <>
       <color attach="background" args={['#e2caa0']} />
@@ -1245,7 +1405,7 @@ function LandSceneContent({
         onPointerUp={handlePointerUp}
       />
 
-      {selectedPlot && selectedMeshes.length > 0 && (
+      {showSelectedPlotDetails && selectedMeshes.length > 0 && (
         <SelectedPlotOutline
           meshes={selectedMeshes}
           accentHex="#e5be67"
@@ -1257,19 +1417,22 @@ function LandSceneContent({
         plots={effectivePlots}
         cameraCommand={cameraCommand}
         viewMode={viewMode}
+        interactionMode={interactionMode}
+        isAutoOrbiting={isAutoOrbiting}
+        onAutoOrbitChange={onAutoOrbitChange}
         onTransitionStateChange={onTransitionStateChange}
       />
 
       {!isMobileViewport && (
         <SelectedPlotBlurSync
-          selectedPlot={selectedPlot}
+          selectedPlot={showSelectedPlotDetails ? selectedPlot : null}
           overlayRef={blurOverlayRef}
         />
       )}
       <SelectedPlotDimensionsSync
         selectedPlot={selectedPlot}
         edgeRefs={dimensionEdgeRefs}
-        visible={Boolean(selectedPlot) && !isCameraTransitioning}
+        visible={showSelectedPlotDetails}
       />
       {!isMobileViewport && (
         <HoverPlotPinPillSync
@@ -1286,8 +1449,12 @@ function LandSceneContent({
         enabled={!selectedPlotName}
         pinRefs={landmarkPinRefs}
       />
+      <VillageFarmhouseLabelsSync
+        enabled={!selectedPlotName}
+        labelRefs={villageLabelRefs}
+      />
       <FocusedPlotTaskCardSync
-        selectedPlot={selectedPlot}
+        selectedPlot={showSelectedPlotDetails ? selectedPlot : null}
         cardRef={focusCardRef}
         innerRef={focusCardInnerRef}
         dotRef={focusCardDotRef}
@@ -1310,12 +1477,26 @@ export const LandCanvas = memo(function LandCanvas(props: LandCanvasProps) {
   const blurOverlayRef = useRef<HTMLDivElement>(null);
   const dimensionEdgeRefs = useRef<Array<SVGGElement | null>>([]);
   const landmarkPinRefs = useRef<Array<HTMLDivElement | null>>([]);
+  const villageLabelRefs = useRef<Array<HTMLDivElement | null>>([]);
   const [discoveredPlots, setDiscoveredPlots] = useState<DiscoveredPlot[]>([]);
-  const [isCameraTransitioning, setIsCameraTransitioning] = useState(false);
+  const [internalTransitioning, setInternalTransitioning] = useState(false);
+
+  const onCameraTransitionChangeProp = props.onCameraTransitionChange;
+  const effectiveTransitioning = props.isCameraTransitioning ?? internalTransitioning;
+
+  const handleTransitionStateChange = useCallback(
+    (next: boolean) => {
+      setInternalTransitioning(next);
+      onCameraTransitionChangeProp?.(next);
+    },
+    [onCameraTransitionChangeProp]
+  );
 
   useEffect(() => {
-    setIsCameraTransitioning(Boolean(props.selectedPlotName));
-  }, [props.selectedPlotName]);
+    if (props.isCameraTransitioning === undefined) {
+      setInternalTransitioning(Boolean(props.selectedPlotName));
+    }
+  }, [props.selectedPlotName, props.isCameraTransitioning]);
 
   const onSceneDiscoveredProp = props.onSceneDiscovered;
   const handleSceneDiscovered = useCallback(
@@ -1329,6 +1510,7 @@ export const LandCanvas = memo(function LandCanvas(props: LandCanvasProps) {
     () => discoveredPlots.find((p) => p.meshName === props.selectedPlotName) ?? null,
     [discoveredPlots, props.selectedPlotName]
   );
+  const showSelectedPlotDetailsObj = Boolean(selectedPlotObj) && !effectiveTransitioning;
   const hoverPillRef = useRef<HTMLDivElement>(null);
   const hoverInnerRef = useRef<HTMLDivElement>(null);
   const hoverBadgeRef = useRef<HTMLSpanElement>(null);
@@ -1389,9 +1571,10 @@ export const LandCanvas = memo(function LandCanvas(props: LandCanvasProps) {
               isMobileViewport={isCompactDevice}
               blurOverlayRef={blurOverlayRef}
               dimensionEdgeRefs={dimensionEdgeRefs}
-              isCameraTransitioning={isCameraTransitioning}
-              onTransitionStateChange={setIsCameraTransitioning}
+              isCameraTransitioning={effectiveTransitioning}
+              onTransitionStateChange={handleTransitionStateChange}
               landmarkPinRefs={landmarkPinRefs}
+              villageLabelRefs={villageLabelRefs}
               hoverPillRef={hoverPillRef}
               hoverInnerRef={hoverInnerRef}
               hoverBadgeRef={hoverBadgeRef}
@@ -1444,6 +1627,15 @@ export const LandCanvas = memo(function LandCanvas(props: LandCanvasProps) {
                   <svg viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth="1.6" className={`shrink-0 text-[#111111] ${isParent ? 'h-3 w-3' : 'h-2.5 w-2.5 sm:h-3 sm:w-3'}`}>
                     <path d="M2 7.5 8 3l6 4.5M4 6.5V13h8V6.5M6.5 13v-3.5h3V13" />
                   </svg>
+                ) : pin.id === 'sarena' ? (
+                  <svg viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth="1.6" className="h-3 w-3 shrink-0 text-[#7c5534]">
+                    <path d="M8 14s4.5-3.8 4.5-7.2a4.5 4.5 0 1 0-9 0C3.5 10.2 8 14 8 14Z" strokeLinejoin="round" />
+                    <circle cx="8" cy="6.8" r="1.4" fill="currentColor" stroke="none" />
+                  </svg>
+                ) : pin.id === 'arham' ? (
+                  <svg viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth="1.6" className="h-2.5 w-2.5 shrink-0 text-emerald-700 sm:h-3 sm:w-3">
+                    <path d="M8 13.5V9M4.5 9.5h7L8 2.5 4.5 9.5Z" strokeLinejoin="round" />
+                  </svg>
                 ) : (
                   <svg viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth="1.6" className="h-2.5 w-2.5 shrink-0 text-emerald-700 sm:h-3 sm:w-3">
                     <path d="M8 13.5V7.5M8 7.5c0-2.6 2-4.5 4.8-4.5 0 2.7-1.9 4.5-4.8 4.5Zm0 1.5c0-2.2-1.8-3.8-4.2-3.8 0 2.2 1.6 3.8 4.2 3.8Z" />
@@ -1454,6 +1646,24 @@ export const LandCanvas = memo(function LandCanvas(props: LandCanvasProps) {
             </div>
           );
         })}
+      </div>
+
+      {/* Zoom-Aware 2D Name Badges for Remaining 20 Al Jannat Village Farmhouses */}
+      <div aria-hidden="true" className="pointer-events-none absolute inset-0 z-[14] overflow-hidden">
+        {NON_FEATURED_VILLAGE_FARMHOUSES.map((fh, idx) => (
+          <div
+            key={fh.id}
+            ref={(el) => {
+              villageLabelRefs.current[idx] = el;
+            }}
+            style={{ opacity: 0 }}
+            className="pointer-events-none fixed left-0 top-0 select-none transition-opacity duration-200 will-change-transform"
+          >
+            <div className="whitespace-nowrap rounded-full border border-white/85 bg-[#fffef2]/[0.90] px-1.5 py-[1.5px] text-[7.5px] font-semibold tracking-[0.03em] text-[#2c2210] shadow-[0_2px_6px_rgba(38,28,12,0.18)] backdrop-blur-sm sm:px-2 sm:text-[8.5px]">
+              {fh.name}
+            </div>
+          </div>
+        ))}
       </div>
 
       {/* Single Styled Warm-Cream 3D Hover Pin Popup Pill */}
@@ -1498,12 +1708,12 @@ export const LandCanvas = memo(function LandCanvas(props: LandCanvasProps) {
         ref={focusCardRef}
         aria-hidden="true"
         style={{ opacity: 0 }}
-        className="pointer-events-none fixed left-0 top-0 z-[18] transition-opacity duration-200 ease-out will-change-transform"
+        className="pointer-events-none fixed left-0 top-0 z-[18] transition-opacity duration-500 ease-out will-change-transform"
       >
         <div
           ref={focusCardInnerRef}
           style={{ transform: 'translateY(8px) scale(0.94)' }}
-          className="inline-flex items-center gap-2.5 whitespace-nowrap rounded-2xl border border-[#E5E7EB] bg-white px-3.5 py-2 text-[#111827] shadow-[0_10px_28px_rgba(15,23,42,0.16),0_2px_8px_rgba(15,23,42,0.08)] transition-transform duration-200 ease-out"
+          className="inline-flex items-center gap-2.5 whitespace-nowrap rounded-2xl border border-[#E5E7EB] bg-white px-3.5 py-2 text-[#111827] shadow-[0_10px_28px_rgba(15,23,42,0.16),0_2px_8px_rgba(15,23,42,0.08)] transition-transform duration-500 ease-out"
         >
           <span
             ref={focusCardDotRef}
@@ -1526,7 +1736,7 @@ export const LandCanvas = memo(function LandCanvas(props: LandCanvasProps) {
       <SelectedPlotDimensionsOverlay
         selectedPlot={selectedPlotObj}
         edgeRefs={dimensionEdgeRefs}
-        visible={Boolean(selectedPlotObj) && !isCameraTransitioning}
+        visible={showSelectedPlotDetailsObj}
       />
 
       {/* Soft wide feathered radial lens blur around the focused plot */}
@@ -1536,15 +1746,15 @@ export const LandCanvas = memo(function LandCanvas(props: LandCanvasProps) {
         style={{
           opacity: 0,
           visibility: 'hidden',
-          backdropFilter: props.selectedPlotName
+          backdropFilter: showSelectedPlotDetailsObj
             ? 'blur(3.5px) brightness(0.95) saturate(0.94)'
             : 'none',
-          WebkitBackdropFilter: props.selectedPlotName
+          WebkitBackdropFilter: showSelectedPlotDetailsObj
             ? 'blur(3.5px) brightness(0.95) saturate(0.94)'
             : 'none',
           backgroundColor: 'rgba(28, 23, 17, 0.07)',
         }}
-        className="pointer-events-none absolute inset-0 z-[5] hidden transition-opacity duration-300 md:block"
+        className="pointer-events-none absolute inset-0 z-[5] hidden transition-opacity duration-500 ease-out md:block"
       />
     </div>
   );

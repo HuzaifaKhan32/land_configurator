@@ -6,23 +6,30 @@ import { useFrame, useThree } from '@react-three/fiber';
 import * as THREE from 'three';
 import {
   collectPlotsFootprintPoints,
-  computeFittedPlanPose,
+  computePerspectivePose,
   computePlotsBoundingBox,
 } from '@/lib/fitPlanToCamera';
 import {
   computeHotspotCamera,
-  computeOverviewCamera,
   computePlotTopViewCamera,
-  computeTopOverviewCamera,
 } from '@/lib/plotDiscovery';
 import { computePlotSignboardPlacement } from '@/lib/plotSignboardPlacement';
-import type { CameraCommand, DiscoveredPlot, SceneBoundsInfo, ViewMode } from '@/types/plot';
+import type {
+  CameraCommand,
+  CameraInteractionMode,
+  DiscoveredPlot,
+  SceneBoundsInfo,
+  ViewMode,
+} from '@/types/plot';
 
 interface PlotCameraRigProps {
   sceneBounds: SceneBoundsInfo | null;
   plots: DiscoveredPlot[];
   cameraCommand: CameraCommand;
   viewMode: ViewMode;
+  interactionMode?: CameraInteractionMode;
+  isAutoOrbiting?: boolean;
+  onAutoOrbitChange?: (active: boolean) => void;
   onTransitionStateChange?: (isTransitioning: boolean) => void;
 }
 
@@ -35,19 +42,46 @@ interface ActiveTransition {
   endPolar: number;
   startAzimuth: number;
   endAzimuth: number;
+  arcRadiusLift: number;
+  arcTargetLiftY: number;
+  arcPolarPull: number;
   elapsed: number;
   duration: number;
+  isJump: boolean;
+}
+
+function easeInOutQuint(t: number): number {
+  return t < 0.5 ? 16 * t * t * t * t * t : 1 - Math.pow(-2 * t + 2, 5) / 2;
 }
 
 function easeInOutCubic(t: number): number {
   return t < 0.5 ? 4 * t * t * t : 1 - Math.pow(-2 * t + 2, 3) / 2;
 }
 
+function shortestAngleDiff(from: number, to: number): number {
+  return Math.atan2(Math.sin(to - from), Math.cos(to - from));
+}
+
+const PAN_BOUNDS = {
+  minX: -320,
+  maxX: 420,
+  minZ: -460,
+  maxZ: 520,
+};
+
+const MAX_PAN_SPEED = 340;
+const MAX_AZ_SPEED = 2.6;
+const AUTO_ORBIT_SPEED = 0.16; // rad/s (~39s per full 360° revolution)
+const AUTO_ORBIT_TARGET_POLAR = 0.9; // ~38° elevation
+
 export function PlotCameraRig({
   sceneBounds,
   plots,
   cameraCommand,
   viewMode,
+  interactionMode = 'pan',
+  isAutoOrbiting = false,
+  onAutoOrbitChange,
   onTransitionStateChange,
 }: PlotCameraRigProps) {
   const controlsRef = useRef<ComponentRef<typeof OrbitControls>>(null);
@@ -56,50 +90,64 @@ export function PlotCameraRig({
   const userInteractedRef = useRef(false);
   const lastNonceRef = useRef(-1);
 
+  // Kinetic drag inertia tracking (zero React re-renders)
+  const isDraggingRef = useRef(false);
+  const lastDragMoveTimeRef = useRef(0);
+  const prevTargetForVelRef = useRef(new THREE.Vector3());
+  const prevAzForVelRef = useRef(0);
+  const panVelRef = useRef(new THREE.Vector2());
+  const azVelRef = useRef(0);
+
+  // Settlement pump tracking so OrbitControls damping never stalls under frameloop="demand"
+  const lastFrameCamPosRef = useRef(new THREE.Vector3(Infinity, Infinity, Infinity));
+  const lastFrameTargetRef = useRef(new THREE.Vector3(Infinity, Infinity, Infinity));
+
+  const onAutoOrbitChangeRef = useRef(onAutoOrbitChange);
+  onAutoOrbitChangeRef.current = onAutoOrbitChange;
+
+  const isAutoOrbitingRef = useRef(isAutoOrbiting);
+  isAutoOrbitingRef.current = isAutoOrbiting;
+
   const { camera, size, gl, invalidate } = useThree();
   const aspect = size.width / Math.max(1, size.height);
 
   const planBox = useMemo(() => computePlotsBoundingBox(plots), [plots]);
   const planPoints = useMemo(() => collectPlotsFootprintPoints(plots), [plots]);
 
-  const overviewPose = useMemo(() => {
-    if (planBox) {
-      return computeFittedPlanPose(planBox, 48, aspect, {
-        elevationDeg: 40,
-        isTopDown: false,
-        footprintPoints: planPoints,
-      });
-    }
-    if (!sceneBounds) {
-      return {
-        position: new THREE.Vector3(291, 248, -15),
-        target: new THREE.Vector3(-34, 4, -15),
-        minDistance: 55,
-        maxDistance: 520,
-      };
-    }
-    return computeOverviewCamera(sceneBounds, aspect);
-  }, [planBox, planPoints, sceneBounds, aspect]);
+  const overviewPose = useMemo(
+    () => computePerspectivePose('3d', planBox, planPoints, sceneBounds, aspect),
+    [planBox, planPoints, sceneBounds, aspect]
+  );
 
-  const topOverviewPose = useMemo(() => {
-    if (planBox) {
-      return computeFittedPlanPose(planBox, 48, aspect, {
-        isTopDown: true,
-        footprintPoints: planPoints,
-      });
-    }
-    if (!sceneBounds) {
-      return {
-        position: new THREE.Vector3(-33.65, 384, -15),
-        target: new THREE.Vector3(-34, 4, -15),
-        minDistance: 55,
-        maxDistance: 580,
-      };
-    }
-    return computeTopOverviewCamera(sceneBounds, aspect);
-  }, [planBox, planPoints, sceneBounds, aspect]);
+  const topOverviewPose = useMemo(
+    () => computePerspectivePose('top', planBox, planPoints, sceneBounds, aspect),
+    [planBox, planPoints, sceneBounds, aspect]
+  );
 
-  const activeOverviewPose = viewMode === 'top' ? topOverviewPose : overviewPose;
+  const activeOverviewPose = useMemo(
+    () => computePerspectivePose(viewMode, planBox, planPoints, sceneBounds, aspect),
+    [viewMode, planBox, planPoints, sceneBounds, aspect]
+  );
+
+  const maxAllowedDistance = useMemo(
+    () =>
+      Math.max(
+        overviewPose.maxDistance,
+        topOverviewPose.maxDistance,
+        activeOverviewPose.maxDistance,
+        780
+      ),
+    [overviewPose.maxDistance, topOverviewPose.maxDistance, activeOverviewPose.maxDistance]
+  );
+
+  // Wake renderer whenever auto-orbit toggles on
+  useEffect(() => {
+    if (isAutoOrbiting) {
+      panVelRef.current.set(0, 0);
+      azVelRef.current = 0;
+      invalidate();
+    }
+  }, [isAutoOrbiting, invalidate]);
 
   // Re-center and fit camera cleanly on load, resize, and orientation change
   useEffect(() => {
@@ -111,10 +159,7 @@ export function PlotCameraRig({
     if (controlsRef.current) {
       controlsRef.current.target.copy(activeOverviewPose.target);
       controlsRef.current.minDistance = activeOverviewPose.minDistance;
-      controlsRef.current.maxDistance = Math.max(
-        overviewPose.maxDistance,
-        topOverviewPose.maxDistance
-      );
+      controlsRef.current.maxDistance = maxAllowedDistance;
       controlsRef.current.update();
     } else {
       camera.lookAt(activeOverviewPose.target);
@@ -124,14 +169,13 @@ export function PlotCameraRig({
     sceneBounds,
     planBox,
     activeOverviewPose,
-    overviewPose.maxDistance,
-    topOverviewPose.maxDistance,
+    maxAllowedDistance,
     camera,
     cameraCommand.nonce,
     invalidate,
   ]);
 
-  // Trigger smooth camera flight whenever cameraCommand increments
+  // Trigger cinematic jumping arc (or smooth) camera flight whenever cameraCommand increments
   useEffect(() => {
     if (cameraCommand.nonce === lastNonceRef.current) return;
     lastNonceRef.current = cameraCommand.nonce;
@@ -178,7 +222,14 @@ export function PlotCameraRig({
       };
     }
 
-    if (!nextPose) return;
+    if (!nextPose) {
+      onTransitionStateChange?.(false);
+      return;
+    }
+
+    // Cancel any leftover kinetic momentum before flying
+    panVelRef.current.set(0, 0);
+    azVelRef.current = 0;
 
     const startOffset = camera.position.clone().sub(currentTarget);
     const endOffset = nextPose.position.clone().sub(nextPose.target);
@@ -189,6 +240,23 @@ export function PlotCameraRig({
     const startAzimuth = Math.atan2(startOffset.z, startOffset.x);
     const endAzimuth = Math.atan2(endOffset.z, endOffset.x);
 
+    const deltaAzAbs = Math.abs(shortestAngleDiff(startAzimuth, endAzimuth));
+    const targetDist = currentTarget.distanceTo(nextPose.target);
+    const angDist = deltaAzAbs + Math.abs(endPolar - startPolar);
+    const isJump = cameraCommand.transitionStyle !== 'smooth';
+
+    const duration = isJump
+      ? THREE.MathUtils.clamp(1.65 + targetDist * 0.0032 + angDist * 0.34, 1.65, 2.45)
+      : 1.45;
+
+    const arcRadiusLift = isJump
+      ? targetDist > 20
+        ? Math.min(185, targetDist * 0.48 + 38)
+        : Math.min(110, 26 + angDist * 34)
+      : 0;
+    const arcTargetLiftY = isJump ? Math.min(24, targetDist * 0.07 + 6) : 0;
+    const arcPolarPull = isJump ? Math.min(0.24, angDist * 0.12) : 0;
+
     transitionRef.current = {
       startTarget: currentTarget,
       endTarget: nextPose.target,
@@ -198,111 +266,278 @@ export function PlotCameraRig({
       endPolar,
       startAzimuth,
       endAzimuth,
+      arcRadiusLift,
+      arcTargetLiftY,
+      arcPolarPull,
       elapsed: 0,
-      duration: 0.8,
+      duration,
+      isJump,
     };
     onTransitionStateChange?.(true);
 
     invalidate();
-  }, [cameraCommand, plots, activeOverviewPose, aspect, size.width, camera, onTransitionStateChange, invalidate]);
+  }, [
+    cameraCommand,
+    plots,
+    activeOverviewPose,
+    aspect,
+    size.width,
+    camera,
+    onTransitionStateChange,
+    invalidate,
+  ]);
 
-  // Step active camera animation on demand; idle when finished
-  useFrame((_, delta) => {
-    const tr = transitionRef.current;
-    if (!tr || !controlsRef.current) return;
-
-    tr.elapsed += Math.min(delta, 0.05);
-    const rawProgress = Math.min(1, tr.elapsed / tr.duration);
-    const eased = easeInOutCubic(rawProgress);
-
-    const deltaAz = Math.atan2(
-      Math.sin(tr.endAzimuth - tr.startAzimuth),
-      Math.cos(tr.endAzimuth - tr.startAzimuth)
-    );
-    const r = THREE.MathUtils.lerp(tr.startRadius, tr.endRadius, eased);
-    const polar = THREE.MathUtils.lerp(tr.startPolar, tr.endPolar, eased);
-    const az = tr.startAzimuth + deltaAz * eased;
-    const sinPolar = Math.sin(polar);
-
-    controlsRef.current.target.lerpVectors(tr.startTarget, tr.endTarget, eased);
-    camera.position.set(
-      controlsRef.current.target.x + r * sinPolar * Math.cos(az),
-      controlsRef.current.target.y + r * Math.cos(polar),
-      controlsRef.current.target.z + r * sinPolar * Math.sin(az)
-    );
-    controlsRef.current.update();
-
-    if (rawProgress >= 1) {
-      const endSinPolar = Math.sin(tr.endPolar);
-      controlsRef.current.target.copy(tr.endTarget);
-      camera.position.set(
-        tr.endTarget.x + tr.endRadius * endSinPolar * Math.cos(tr.endAzimuth),
-        tr.endTarget.y + tr.endRadius * Math.cos(tr.endPolar),
-        tr.endTarget.z + tr.endRadius * endSinPolar * Math.sin(tr.endAzimuth)
-      );
-      controlsRef.current.update();
-      transitionRef.current = null;
-      onTransitionStateChange?.(false);
+  const clampPanTarget = (): { hitX: boolean; hitZ: boolean } => {
+    if (!sceneBounds || !controlsRef.current || transitionRef.current) {
+      return { hitX: false, hitZ: false };
     }
-
-    invalidate();
-  });
-
-  const clampPanTarget = () => {
-    if (!sceneBounds || !controlsRef.current || transitionRef.current) return;
     const t = controlsRef.current.target;
 
-    const clampedX = THREE.MathUtils.clamp(t.x, -165, 145);
+    const clampedX = THREE.MathUtils.clamp(t.x, PAN_BOUNDS.minX, PAN_BOUNDS.maxX);
     const clampedY = THREE.MathUtils.clamp(t.y, sceneBounds.min[1], sceneBounds.max[1]);
-    const clampedZ = THREE.MathUtils.clamp(t.z, -305, 250);
+    const clampedZ = THREE.MathUtils.clamp(t.z, PAN_BOUNDS.minZ, PAN_BOUNDS.maxZ);
 
     const dx = clampedX - t.x;
     const dy = clampedY - t.y;
     const dz = clampedZ - t.z;
 
-    if (Math.abs(dx) > 0.001 || Math.abs(dy) > 0.001 || Math.abs(dz) > 0.001) {
+    const hitX = Math.abs(dx) > 0.001;
+    const hitZ = Math.abs(dz) > 0.001;
+
+    if (hitX || Math.abs(dy) > 0.001 || hitZ) {
       t.set(clampedX, clampedY, clampedZ);
       camera.position.x += dx;
       camera.position.y += dy;
       camera.position.z += dz;
     }
+
+    return { hitX, hitZ };
   };
 
-  const isFocused = cameraCommand.type === 'plot' || cameraCommand.type === 'hotspot';
-  const isTopDown = viewMode === 'top' || isFocused;
+  // Step jumping fly-to transitions, drag velocity sampling, kinetic glide, 360° auto-orbit, and damping settlement
+  useFrame((_, delta) => {
+    const controls = controlsRef.current;
+    if (!controls) return;
 
-  // Direction-only heading rotation strictly in 90° top-down view:
-  // - Touch: two-finger twist rotates camera direction around the target
-  // - Mouse: right-click drag rotates direction without moving target or tilt
+    const dt = Math.min(Math.max(delta, 0.001), 0.05);
+
+    // 1) Active cinematic jumping arc (or smooth) fly-to transition
+    const tr = transitionRef.current;
+    if (tr) {
+      tr.elapsed += dt;
+      const rawProgress = Math.min(1, tr.elapsed / tr.duration);
+      const eased = tr.isJump ? easeInOutQuint(rawProgress) : easeInOutCubic(rawProgress);
+      const hop = tr.isJump ? Math.pow(Math.sin(Math.PI * rawProgress), 1.35) : 0;
+
+      const deltaAz = shortestAngleDiff(tr.startAzimuth, tr.endAzimuth);
+      const r = THREE.MathUtils.lerp(tr.startRadius, tr.endRadius, eased) + tr.arcRadiusLift * hop;
+      const polar = THREE.MathUtils.clamp(
+        THREE.MathUtils.lerp(tr.startPolar, tr.endPolar, eased) - tr.arcPolarPull * hop,
+        tr.isJump && hop > 0.01 ? 0.02 : 0.002,
+        1.32
+      );
+      const az = tr.startAzimuth + deltaAz * eased;
+      const sinPolar = Math.sin(polar);
+
+      controls.target.lerpVectors(tr.startTarget, tr.endTarget, eased);
+      controls.target.y += tr.arcTargetLiftY * hop;
+      camera.position.set(
+        controls.target.x + r * sinPolar * Math.cos(az),
+        controls.target.y + r * Math.cos(polar),
+        controls.target.z + r * sinPolar * Math.sin(az)
+      );
+      controls.update();
+
+      if (rawProgress >= 1) {
+        const endSinPolar = Math.sin(tr.endPolar);
+        controls.target.copy(tr.endTarget);
+        camera.position.set(
+          tr.endTarget.x + tr.endRadius * endSinPolar * Math.cos(tr.endAzimuth),
+          tr.endTarget.y + tr.endRadius * Math.cos(tr.endPolar),
+          tr.endTarget.z + tr.endRadius * endSinPolar * Math.sin(tr.endAzimuth)
+        );
+        controls.update();
+        transitionRef.current = null;
+        onTransitionStateChange?.(false);
+      }
+
+      lastFrameCamPosRef.current.copy(camera.position);
+      lastFrameTargetRef.current.copy(controls.target);
+      invalidate();
+      return;
+    }
+
+    // 2) Sample velocity while the user is actively dragging
+    if (isDraggingRef.current) {
+      const target = controls.target;
+      const vx = (target.x - prevTargetForVelRef.current.x) / dt;
+      const vz = (target.z - prevTargetForVelRef.current.z) / dt;
+
+      const ox = camera.position.x - target.x;
+      const oz = camera.position.z - target.z;
+      const currAz = Math.atan2(oz, ox);
+      const dAz = shortestAngleDiff(prevAzForVelRef.current, currAz);
+      const vaz = dAz / dt;
+
+      if (Math.hypot(vx, vz) > 0.5 || Math.abs(vaz) > 0.01) {
+        lastDragMoveTimeRef.current = performance.now();
+        panVelRef.current.x = THREE.MathUtils.lerp(panVelRef.current.x, vx, 0.35);
+        panVelRef.current.y = THREE.MathUtils.lerp(panVelRef.current.y, vz, 0.35);
+        azVelRef.current = THREE.MathUtils.lerp(azVelRef.current, vaz, 0.35);
+      } else {
+        const idleDecay = Math.exp(-10 * dt);
+        panVelRef.current.multiplyScalar(idleDecay);
+        azVelRef.current *= idleDecay;
+      }
+
+      prevTargetForVelRef.current.copy(target);
+      prevAzForVelRef.current = currAz;
+
+      lastFrameCamPosRef.current.copy(camera.position);
+      lastFrameTargetRef.current.copy(target);
+      invalidate();
+      return;
+    }
+
+    let needsNextFrame = false;
+
+    // 3) Kinetic pan & azimuth inertia after drag release
+    const panSpeedSq = panVelRef.current.lengthSq();
+    if (panSpeedSq > 0.0625) {
+      const dx = panVelRef.current.x * dt;
+      const dz = panVelRef.current.y * dt;
+      controls.target.x += dx;
+      controls.target.z += dz;
+      camera.position.x += dx;
+      camera.position.z += dz;
+
+      const { hitX, hitZ } = clampPanTarget();
+      if (hitX) panVelRef.current.x *= 0.25;
+      if (hitZ) panVelRef.current.y *= 0.25;
+
+      panVelRef.current.multiplyScalar(Math.exp(-4.0 * dt));
+      needsNextFrame = true;
+    } else {
+      panVelRef.current.set(0, 0);
+    }
+
+    if (Math.abs(azVelRef.current) > 0.004) {
+      const dAz = azVelRef.current * dt;
+      const cosA = Math.cos(dAz);
+      const sinA = Math.sin(dAz);
+      const ox = camera.position.x - controls.target.x;
+      const oz = camera.position.z - controls.target.z;
+      camera.position.x = controls.target.x + (ox * cosA - oz * sinA);
+      camera.position.z = controls.target.z + (ox * sinA + oz * cosA);
+
+      azVelRef.current *= Math.exp(-4.2 * dt);
+      needsNextFrame = true;
+    } else {
+      azVelRef.current = 0;
+    }
+
+    // 4) Smooth 360° Auto-Orbit tour
+    if (isAutoOrbitingRef.current) {
+      const ox = camera.position.x - controls.target.x;
+      const oy = camera.position.y - controls.target.y;
+      const oz = camera.position.z - controls.target.z;
+      const r = Math.max(0.001, Math.hypot(ox, oy, oz));
+      const polar = Math.acos(THREE.MathUtils.clamp(oy / r, -1, 1));
+      const az = Math.atan2(oz, ox) + AUTO_ORBIT_SPEED * dt;
+
+      let nextPolar = polar;
+      let nextR = r;
+      if (polar < 0.55) {
+        const tiltAlpha = 1 - Math.exp(-2.8 * dt);
+        nextPolar = THREE.MathUtils.lerp(polar, AUTO_ORBIT_TARGET_POLAR, tiltAlpha);
+        nextR = THREE.MathUtils.lerp(r, overviewPose.distance, tiltAlpha);
+      }
+
+      const sinPolar = Math.sin(nextPolar);
+      camera.position.set(
+        controls.target.x + nextR * sinPolar * Math.cos(az),
+        controls.target.y + nextR * Math.cos(nextPolar),
+        controls.target.z + nextR * sinPolar * Math.sin(az)
+      );
+      needsNextFrame = true;
+    }
+
+    if (needsNextFrame) {
+      controls.update();
+    }
+
+    // 5) Settlement pump so OrbitControls damping never stops early under frameloop="demand"
+    const camMoved =
+      camera.position.distanceToSquared(lastFrameCamPosRef.current) > 1e-6 ||
+      controls.target.distanceToSquared(lastFrameTargetRef.current) > 1e-6;
+
+    lastFrameCamPosRef.current.copy(camera.position);
+    lastFrameTargetRef.current.copy(controls.target);
+
+    if (needsNextFrame || camMoved) {
+      invalidate();
+    }
+  });
+
+  // Always prevent context menu on right-drag 360° orbit + cancel auto-orbit on wheel/pointerdown
   useEffect(() => {
-    if (!isTopDown) return;
+    const el = gl.domElement;
+
+    const onContextMenu = (e: MouseEvent) => {
+      e.preventDefault();
+    };
+
+    const onWheel = () => {
+      panVelRef.current.set(0, 0);
+      azVelRef.current = 0;
+      if (isAutoOrbitingRef.current) {
+        onAutoOrbitChangeRef.current?.(false);
+      }
+    };
+
+    const onPointerDown = () => {
+      if (isAutoOrbitingRef.current) {
+        onAutoOrbitChangeRef.current?.(false);
+      }
+    };
+
+    el.addEventListener('contextmenu', onContextMenu);
+    el.addEventListener('wheel', onWheel, { passive: true });
+    el.addEventListener('pointerdown', onPointerDown, { passive: true });
+
+    return () => {
+      el.removeEventListener('contextmenu', onContextMenu);
+      el.removeEventListener('wheel', onWheel);
+      el.removeEventListener('pointerdown', onPointerDown);
+    };
+  }, [gl.domElement]);
+
+  // Lightweight two-finger touch twist heading rotation in Pan mode on mobile devices
+  useEffect(() => {
+    if (interactionMode !== 'pan') return;
     const el = gl.domElement;
     let prevTouchAngle: number | null = null;
-    let rightDragX: number | null = null;
 
     const rotateHeading = (deltaAz: number) => {
       const controls = controlsRef.current;
       if (!controls) return;
-      const ox = camera.position.x - controls.target.x;
-      const oy = camera.position.y - controls.target.y;
-      const oz = camera.position.z - controls.target.z;
-      // Only allow rotation once settled at the 90° top-down orientation
-      if (Math.hypot(ox, oz) / Math.max(1, oy) >= 0.08) return;
-
       if (transitionRef.current) {
         transitionRef.current = null;
         onTransitionStateChange?.(false);
       }
+      if (isAutoOrbitingRef.current) {
+        onAutoOrbitChangeRef.current?.(false);
+      }
       userInteractedRef.current = true;
 
+      const ox = camera.position.x - controls.target.x;
+      const oz = camera.position.z - controls.target.z;
       const cosA = Math.cos(deltaAz);
       const sinA = Math.sin(deltaAz);
-      const rx = ox * cosA - oz * sinA;
-      const rz = ox * sinA + oz * cosA;
       camera.position.set(
-        controls.target.x + rx,
+        controls.target.x + (ox * cosA - oz * sinA),
         camera.position.y,
-        controls.target.z + rz
+        controls.target.z + (ox * sinA + oz * cosA)
       );
       controls.update();
       invalidate();
@@ -323,12 +558,9 @@ export function PlotCameraRig({
       const dx = e.touches[1].clientX - e.touches[0].clientX;
       const dy = e.touches[1].clientY - e.touches[0].clientY;
       const currAngle = Math.atan2(dy, dx);
-      const dAngle = Math.atan2(
-        Math.sin(currAngle - prevTouchAngle),
-        Math.cos(currAngle - prevTouchAngle)
-      );
+      const dAngle = shortestAngleDiff(prevTouchAngle, currAngle);
       prevTouchAngle = currAngle;
-      if (Math.abs(dAngle) > 1e-4) {
+      if (Math.abs(dAngle) > 0.003) {
         rotateHeading(-dAngle);
       }
     };
@@ -337,86 +569,97 @@ export function PlotCameraRig({
       if (e.touches.length < 2) prevTouchAngle = null;
     };
 
-    const onPointerDown = (e: PointerEvent) => {
-      if (e.pointerType === 'mouse' && e.button === 2) {
-        e.stopPropagation();
-        rightDragX = e.clientX;
-      }
-    };
-
-    const onPointerMove = (e: PointerEvent) => {
-      if (rightDragX === null || e.pointerType !== 'mouse') return;
-      const dx = e.clientX - rightDragX;
-      rightDragX = e.clientX;
-      if (dx !== 0) {
-        rotateHeading(-dx * 0.006);
-      }
-    };
-
-    const onPointerUp = () => {
-      rightDragX = null;
-    };
-
-    const onContextMenu = (e: MouseEvent) => {
-      e.preventDefault();
-    };
-
     el.addEventListener('touchstart', onTouchStart, { passive: true });
     el.addEventListener('touchmove', onTouchMove, { passive: true });
     el.addEventListener('touchend', onTouchEnd, { passive: true });
     el.addEventListener('touchcancel', onTouchEnd, { passive: true });
-    el.addEventListener('pointerdown', onPointerDown, true);
-    window.addEventListener('pointermove', onPointerMove);
-    window.addEventListener('pointerup', onPointerUp);
-    window.addEventListener('pointercancel', onPointerUp);
-    el.addEventListener('contextmenu', onContextMenu);
 
     return () => {
       el.removeEventListener('touchstart', onTouchStart);
       el.removeEventListener('touchmove', onTouchMove);
       el.removeEventListener('touchend', onTouchEnd);
       el.removeEventListener('touchcancel', onTouchEnd);
-      el.removeEventListener('pointerdown', onPointerDown, true);
-      window.removeEventListener('pointermove', onPointerMove);
-      window.removeEventListener('pointerup', onPointerUp);
-      window.removeEventListener('pointercancel', onPointerUp);
-      el.removeEventListener('contextmenu', onContextMenu);
     };
-  }, [isTopDown, gl.domElement, camera, invalidate]);
+  }, [interactionMode, gl.domElement, camera, invalidate, onTransitionStateChange]);
+
+  const isFocused = cameraCommand.type === 'plot' || cameraCommand.type === 'hotspot';
 
   return (
     <OrbitControls
       ref={controlsRef}
       makeDefault
-      enableRotate={false}
+      enableRotate
+      minAzimuthAngle={-Infinity}
+      maxAzimuthAngle={Infinity}
       enablePan
       screenSpacePanning={false}
       enableZoom
       enableDamping
-      dampingFactor={0.08}
+      dampingFactor={0.045}
       minPolarAngle={0.002}
-      maxPolarAngle={1.05}
+      maxPolarAngle={1.32}
       minDistance={isFocused ? 22 : activeOverviewPose.minDistance}
-      maxDistance={Math.max(overviewPose.maxDistance, topOverviewPose.maxDistance, isFocused ? 680 : 0)}
-      zoomSpeed={0.95}
-      panSpeed={0.9}
-      mouseButtons={{
-        LEFT: THREE.MOUSE.PAN,
-        MIDDLE: THREE.MOUSE.DOLLY,
-        RIGHT: THREE.MOUSE.PAN,
-      }}
-      touches={{
-        ONE: THREE.TOUCH.PAN,
-        TWO: THREE.TOUCH.DOLLY_PAN,
-      }}
+      maxDistance={maxAllowedDistance}
+      zoomSpeed={1.15}
+      panSpeed={1.45}
+      rotateSpeed={0.8}
+      mouseButtons={
+        interactionMode === 'orbit'
+          ? {
+              LEFT: THREE.MOUSE.ROTATE,
+              MIDDLE: THREE.MOUSE.DOLLY,
+              RIGHT: THREE.MOUSE.PAN,
+            }
+          : {
+              LEFT: THREE.MOUSE.PAN,
+              MIDDLE: THREE.MOUSE.DOLLY,
+              RIGHT: THREE.MOUSE.ROTATE,
+            }
+      }
+      touches={
+        interactionMode === 'orbit'
+          ? {
+              ONE: THREE.TOUCH.ROTATE,
+              TWO: THREE.TOUCH.DOLLY_PAN,
+            }
+          : {
+              ONE: THREE.TOUCH.PAN,
+              TWO: THREE.TOUCH.DOLLY_PAN,
+            }
+      }
       onStart={() => {
         if (transitionRef.current) {
           transitionRef.current = null;
           onTransitionStateChange?.(false);
         }
+        if (isAutoOrbitingRef.current) {
+          onAutoOrbitChangeRef.current?.(false);
+        }
         userInteractedRef.current = true;
+        isDraggingRef.current = true;
+        panVelRef.current.set(0, 0);
+        azVelRef.current = 0;
+        lastDragMoveTimeRef.current = 0;
+        if (controlsRef.current) {
+          prevTargetForVelRef.current.copy(controlsRef.current.target);
+          const ox = camera.position.x - controlsRef.current.target.x;
+          const oz = camera.position.z - controlsRef.current.target.z;
+          prevAzForVelRef.current = Math.atan2(oz, ox);
+        }
+        invalidate();
       }}
       onEnd={() => {
+        isDraggingRef.current = false;
+        const elapsedSinceMove = performance.now() - lastDragMoveTimeRef.current;
+        if (elapsedSinceMove > 100) {
+          panVelRef.current.set(0, 0);
+          azVelRef.current = 0;
+        } else {
+          if (panVelRef.current.length() > MAX_PAN_SPEED) {
+            panVelRef.current.setLength(MAX_PAN_SPEED);
+          }
+          azVelRef.current = THREE.MathUtils.clamp(azVelRef.current, -MAX_AZ_SPEED, MAX_AZ_SPEED);
+        }
         invalidate();
       }}
       onChange={() => {

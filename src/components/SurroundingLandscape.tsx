@@ -4,14 +4,18 @@ import { memo, useEffect, useLayoutEffect, useMemo, useRef } from 'react';
 import { useFrame, useThree } from '@react-three/fiber';
 import * as THREE from 'three';
 import { NearbyFarmhouses } from '@/components/NearbyFarmhouses';
+import { NeighborBoundaries } from '@/components/NeighborBoundaries';
 import type { TreeInstanceItem } from '@/components/TreeInstances';
 import type { PalmTreeModel } from '@/lib/natureKit';
 import {
+  AL_JANNAT_VILLAGE_POLYGON_WORLD,
+  BEHIND_COMPOUND_POLYGON,
+  SARENA_CITY_BOUNDARY_POLYGON,
+  SARENA_CITY_CENTER,
+} from '@/data/nearbyProjects';
+import {
   HIGHWAY_POLYLINES,
   SOCIETY_CLEARANCE,
-  SOCIETY_N,
-  SOCIETY_ORIGIN,
-  SOCIETY_T,
   SUBROAD_POLYLINES,
   buildRoadNetwork,
   type RoadSegment2D,
@@ -41,8 +45,8 @@ const noopRaycast = () => null;
 
 const TERRAIN_CENTER_X = -20;
 const TERRAIN_CENTER_Z = -95;
-const SARENA_CITY_X = 10;
-const SARENA_CITY_Z = 232;
+const SARENA_CITY_X = SARENA_CITY_CENTER[0];
+const SARENA_CITY_Z = SARENA_CITY_CENTER[1];
 const PLANT_MASK_MIN_X = -820;
 const PLANT_MASK_MAX_X = 580;
 const PLANT_MASK_MIN_Z = -700;
@@ -87,6 +91,46 @@ function isInsideEstateFootprint(x: number, z: number, margin = 3.8): boolean {
     if (pointToSegDist(x, z, ax, az, bx, bz) < margin) return true;
   }
   return false;
+}
+
+function isInsidePolygonWithMargin(
+  x: number,
+  z: number,
+  poly: Array<[number, number]>,
+  margin = 0
+): boolean {
+  if (isPointInPolygon(x, z, poly)) return true;
+  if (margin <= 0) return false;
+  for (let i = 0; i < poly.length; i++) {
+    const [ax, az] = poly[i];
+    const [bx, bz] = poly[(i + 1) % poly.length];
+    if (pointToSegDist(x, z, ax, az, bx, bz) < margin) return true;
+  }
+  return false;
+}
+
+function distOutsidePolygon(x: number, z: number, poly: Array<[number, number]>): number {
+  if (isPointInPolygon(x, z, poly)) return 0;
+  let minD = Infinity;
+  for (let i = 0; i < poly.length; i++) {
+    const [ax, az] = poly[i];
+    const [bx, bz] = poly[(i + 1) % poly.length];
+    const d = pointToSegDist(x, z, ax, az, bx, bz);
+    if (d < minD) minD = d;
+  }
+  return minD;
+}
+
+function isInsideSarenaPolygon(x: number, z: number, margin = 0): boolean {
+  return isInsidePolygonWithMargin(x, z, SARENA_CITY_BOUNDARY_POLYGON, margin);
+}
+
+function isInsideVillagePolygon(x: number, z: number, margin = 0): boolean {
+  return isInsidePolygonWithMargin(x, z, AL_JANNAT_VILLAGE_POLYGON_WORLD, margin);
+}
+
+function isInsideBehindCompound(x: number, z: number, margin = 0): boolean {
+  return isInsidePolygonWithMargin(x, z, BEHIND_COMPOUND_POLYGON, margin);
 }
 
 function distOutsideEstate(x: number, z: number): number {
@@ -628,16 +672,13 @@ function createPlantGroundMaskTexture(
       let valG = 0;
 
       let blocked = false;
-      if (isPointInPolygon(wx, wz, ESTATE_POLYGON)) {
+      if (
+        isPointInPolygon(wx, wz, ESTATE_POLYGON) ||
+        isInsideVillagePolygon(wx, wz, 2) ||
+        isInsideSarenaPolygon(wx, wz, 2) ||
+        isInsideBehindCompound(wx, wz, 2)
+      ) {
         blocked = true;
-      } else {
-        const vdx = wx - SOCIETY_ORIGIN[0];
-        const vdz = wz - SOCIETY_ORIGIN[1];
-        const u = vdx * SOCIETY_T[0] + vdz * SOCIETY_T[1];
-        const v = vdx * SOCIETY_N[0] + vdz * SOCIETY_N[1];
-        if (u > -36 && u < 36 && v > 0 && v < 58) {
-          blocked = true;
-        }
       }
 
       if (!blocked) {
@@ -756,7 +797,7 @@ function buildSceneClearanceField(
   }
 
   {
-    const { origin, t, n, minU, maxU, minV, maxV } = SOCIETY_CLEARANCE;
+    const { origin, minU, maxU, minV, maxV } = SOCIETY_CLEARANCE;
     const maxAbsU = Math.max(Math.abs(minU), Math.abs(maxU));
     const maxAbsV = Math.max(Math.abs(minV), Math.abs(maxV));
     const boundR = Math.hypot(maxAbsU, maxAbsV);
@@ -766,21 +807,47 @@ function buildSceneClearanceField(
     const gz1 = Math.min(gridN - 1, Math.floor(((origin[1] + boundR - minZ) / spanZ) * gridN));
     for (let gz = gz0; gz <= gz1; gz++) {
       const wz = minZ + (gz + 0.5) * cellH;
-      const dz = wz - origin[1];
       for (let gx = gx0; gx <= gx1; gx++) {
         const wx = minX + (gx + 0.5) * cellW;
-        const dx = wx - origin[0];
-        const u = dx * t[0] + dz * t[1];
-        const v = dx * n[0] + dz * n[1];
-        if (u >= minU && u <= maxU && v >= minV && v <= maxV) {
+        if (isInsideVillagePolygon(wx, wz, 4)) {
           distGrid[gz * gridN + gx] = 0;
         }
       }
     }
   }
 
-  // Tight text-hugging keep-out rectangle for "Sarena City" label
-  markRectWorld(-18, 218, 38, 246);
+  // Clear full Sarina City wrap-around polygon & closed Behind ("Other Area") compound
+  {
+    const gx0 = Math.max(0, Math.floor(((-105 - minX) / spanX) * gridN));
+    const gx1 = Math.min(gridN - 1, Math.floor(((570 - minX) / spanX) * gridN));
+    const gz0 = Math.max(0, Math.floor(((-175 - minZ) / spanZ) * gridN));
+    const gz1 = Math.min(gridN - 1, Math.floor(((625 - minZ) / spanZ) * gridN));
+    for (let gz = gz0; gz <= gz1; gz++) {
+      const wz = minZ + (gz + 0.5) * cellH;
+      for (let gx = gx0; gx <= gx1; gx++) {
+        const wx = minX + (gx + 0.5) * cellW;
+        if (isInsideSarenaPolygon(wx, wz, 4)) {
+          distGrid[gz * gridN + gx] = 0;
+        }
+      }
+    }
+  }
+
+  {
+    const gx0 = Math.max(0, Math.floor(((-190 - minX) / spanX) * gridN));
+    const gx1 = Math.min(gridN - 1, Math.floor(((-35 - minX) / spanX) * gridN));
+    const gz0 = Math.max(0, Math.floor(((-105 - minZ) / spanZ) * gridN));
+    const gz1 = Math.min(gridN - 1, Math.floor(((140 - minZ) / spanZ) * gridN));
+    for (let gz = gz0; gz <= gz1; gz++) {
+      const wz = minZ + (gz + 0.5) * cellH;
+      for (let gx = gx0; gx <= gx1; gx++) {
+        const wx = minX + (gx + 0.5) * cellW;
+        if (isInsideBehindCompound(wx, wz, 4)) {
+          distGrid[gz * gridN + gx] = 0;
+        }
+      }
+    }
+  }
 
   for (const seg of extraRoadSegments) {
     const len = Math.hypot(seg.bx - seg.ax, seg.bz - seg.az);
@@ -849,6 +916,14 @@ function getDesertHeight(
   baseY: number,
   outerRoadSegments: RoadSegment2D[]
 ): number {
+  if (
+    isInsideSarenaPolygon(x, z, 18) ||
+    isInsideVillagePolygon(x, z, 18) ||
+    isInsideBehindCompound(x, z, 18)
+  ) {
+    return baseY;
+  }
+
   let minRoadEdge = Infinity;
   for (let i = 0; i < outerRoadSegments.length; i++) {
     const s = outerRoadSegments[i];
@@ -1381,32 +1456,17 @@ export const SurroundingLandscape = memo(function SurroundingLandscape({
 
     const isInsideEstateOrAgri = (x: number, z: number) => isInsideEstateFootprint(x, z, 14.0);
 
-    const isInsideVillageBox = (x: number, z: number) => {
-      const vdx = x - SOCIETY_ORIGIN[0];
-      const vdz = z - SOCIETY_ORIGIN[1];
-      const u = vdx * SOCIETY_T[0] + vdz * SOCIETY_T[1];
-      const v = vdx * SOCIETY_N[0] + vdz * SOCIETY_N[1];
-      return u > -46 && u < 46 && v > -10 && v < 68;
-    };
+    const isInsideVillageBox = (x: number, z: number) =>
+      isInsideVillagePolygon(x, z, 10) || isInsideBehindCompound(x, z, 6);
 
-    const distOutsideVillage = (x: number, z: number) => {
-      const vdx = x - SOCIETY_ORIGIN[0];
-      const vdz = z - SOCIETY_ORIGIN[1];
-      const u = vdx * SOCIETY_T[0] + vdz * SOCIETY_T[1];
-      const v = vdx * SOCIETY_N[0] + vdz * SOCIETY_N[1];
-      const du = Math.max(0, -36 - u, u - 36);
-      const dv = Math.max(0, 0 - v, v - 58);
-      return Math.hypot(du, dv);
-    };
+    const distOutsideVillage = (x: number, z: number) =>
+      distOutsidePolygon(x, z, AL_JANNAT_VILLAGE_POLYGON_WORLD);
 
     const shouldSkipBoundaryScatter = (x: number, z: number, isTree: boolean) => {
       const dEstate = distOutsideEstate(x, z);
       const dVillage = distOutsideVillage(x, z);
-      const dSarena = Math.hypot(
-        Math.max(0, Math.abs(x - SARENA_CITY_X) - 32),
-        Math.max(0, Math.abs(z - SARENA_CITY_Z) - 16)
-      );
-      if (dEstate < 36 || dVillage < 26 || dSarena < 22) {
+      const dSarena = distOutsidePolygon(x, z, SARENA_CITY_BOUNDARY_POLYGON);
+      if (dEstate < 36 || dVillage < 26 || dSarena < 20) {
         if (rng() < 0.58) return true;
         if (isTree && !isFarEnough(occupiedTrees, x, z, 14.0)) return true;
       }
@@ -1422,7 +1482,8 @@ export const SurroundingLandscape = memo(function SurroundingLandscape({
     };
 
     const isNearSarena = (x: number, z: number) =>
-      Math.abs(x - SARENA_CITY_X) < 32 && Math.abs(z - SARENA_CITY_Z) < 16;
+      isInsideSarenaPolygon(x, z, 10) ||
+      (Math.abs(x - SARENA_CITY_X) < 34 && Math.abs(z - SARENA_CITY_Z) < 18);
 
     const randMult = () => foliageMults[Math.floor(rng() * foliageMults.length)];
 
@@ -2384,26 +2445,33 @@ roughnessFactor = mix(roughnessFactor, 0.82, grassRoughBlend);`
         raycast={noopRaycast}
       />
 
-      {/* Merged Farmhouse Oasis Compounds (Al Jannat Village & Olive Farmhouse) */}
+      {/* Merged Farmhouse Oasis Compounds (Al Jannat Village — 22 farmhouses) */}
       <NearbyFarmhouses isMobile={isMobile} />
 
-      {/* Rural Houses beside outer collector/Sarena roads */}
-      <instancedMesh
-        ref={houseWallRef}
-        args={[propAssets.houseWallGeo, propAssets.houseWallMat, Math.max(1, placements.houses.length)]}
-        castShadow={!isMobile}
-        receiveShadow={!isMobile}
-        frustumCulled={false}
-        raycast={noopRaycast}
-      />
-      <instancedMesh
-        ref={houseTrimRef}
-        args={[propAssets.houseTrimGeo, propAssets.houseTrimMat, Math.max(1, placements.houses.length)]}
-        castShadow={!isMobile}
-        receiveShadow={!isMobile}
-        frustumCulled={false}
-        raycast={noopRaycast}
-      />
+      {/* Exact Red-Lined Sarena City Boundary & Behind Boundary Wall */}
+      <NeighborBoundaries isMobile={isMobile} />
+
+      {/* Rural Houses beside outer collector/Sarena roads (hidden when sub-roads removed) */}
+      {placements.houses.length > 0 && (
+        <>
+          <instancedMesh
+            ref={houseWallRef}
+            args={[propAssets.houseWallGeo, propAssets.houseWallMat, placements.houses.length]}
+            castShadow={!isMobile}
+            receiveShadow={!isMobile}
+            frustumCulled={false}
+            raycast={noopRaycast}
+          />
+          <instancedMesh
+            ref={houseTrimRef}
+            args={[propAssets.houseTrimGeo, propAssets.houseTrimMat, placements.houses.length]}
+            castShadow={!isMobile}
+            receiveShadow={!isMobile}
+            frustumCulled={false}
+            raycast={noopRaycast}
+          />
+        </>
+      )}
 
       {/* 4x4 Frustum-Culled GLB Palm2 Palms (inner spine + all 7 walls + road shoulders) */}
       <SpatialPalmChunks model={treeKit.palm2} items={placements.palms} isMobile={isMobile} />
