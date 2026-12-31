@@ -23,6 +23,7 @@ interface PlotSignboardsProps {
 
 const noopRaycast = () => null;
 const SIGN_TILT_AERIAL = -0.45; // Steeper upward tilt toward aerial camera (prevents foreshortening)
+const SIGN_TILT_AERIAL_MOBILE = -0.78; // ~45 deg upward tilt so portrait aerial camera sees plaques head-on
 const SIGN_TILT_TOP = -Math.PI / 2;
 const MARKER_SCALE = 7.6; // Scales 1.85x0.95 board & 0.18x1.2 single post cleanly to world meters
 const FOCUS_DURATION = 0.25;
@@ -49,15 +50,16 @@ export const PlotSignboards = memo(function PlotSignboards({
   onSelectPlot,
 }: PlotSignboardsProps) {
   const { gl, invalidate } = useThree();
+  const aerialTilt = isMobile ? SIGN_TILT_AERIAL_MOBILE : SIGN_TILT_AERIAL;
   const pointerDownPosRef = useRef<{ x: number; y: number } | null>(null);
   const estateCenterRef = useRef(new THREE.Vector3(-16.6, 0, 19.1));
   const lastCamPosRef = useRef(new THREE.Vector3(Infinity, Infinity, Infinity));
   const lastCamYawRef = useRef(Math.PI / 2);
   const agriYawRef = useRef(Math.PI / 2);
-  const lastAgriBoostRef = useRef(1);
+  const lastAgriBoostRef = useRef(isMobile ? 1.12 : 1);
   const agriGroupRefs = useRef<Array<THREE.Group | null>>([]);
   const agriBoardRefs = useRef<Array<THREE.Mesh | null>>([]);
-  const agriTiltRef = useRef(isTopDown ? SIGN_TILT_TOP : SIGN_TILT_AERIAL);
+  const agriTiltRef = useRef(isTopDown ? SIGN_TILT_TOP : aerialTilt);
   const agriAnimRef = useRef<
     Array<{ scale: number; start: number; target: number; progress: number }>
   >([]);
@@ -86,7 +88,7 @@ export const PlotSignboards = memo(function PlotSignboards({
   }, [placementKey]);
 
   const maxAniso = useMemo(
-    () => Math.min(8, Math.max(1, gl.capabilities.getMaxAnisotropy())),
+    () => Math.min(16, Math.max(1, gl.capabilities.getMaxAnisotropy())),
     [gl]
   );
 
@@ -101,9 +103,10 @@ export const PlotSignboards = memo(function PlotSignboards({
     }));
     return createOptimizedPlotSigns(inputs, {
       columns: 8,
-      rows: 6,
+      rows: 8,
       markerScale: MARKER_SCALE,
-      initialTiltX: isTopDown ? SIGN_TILT_TOP : SIGN_TILT_AERIAL,
+      initialTiltX: isTopDown ? SIGN_TILT_TOP : aerialTilt,
+      initialBoardScaleBoost: isMobile ? 1.28 : 1,
       maxAnisotropy: maxAniso,
       focusDuration: FOCUS_DURATION,
     });
@@ -192,6 +195,8 @@ export const PlotSignboards = memo(function PlotSignboards({
       const b = agriBoardRefs.current[idx];
       if (b) {
         b.rotation.x = agriTiltRef.current;
+        b.scale.setScalar(lastAgriBoostRef.current);
+        b.position.y = AGRI_BOARD_MOUNT_Y + (lastAgriBoostRef.current - 1) * AGRI_DEPTH * 0.6;
       }
     });
     // eslint-disable-next-line react-hooks/exhaustive-deps
@@ -215,13 +220,30 @@ export const PlotSignboards = memo(function PlotSignboards({
     invalidate();
   }, [signs, agriPlacements, selectedPlotName, invalidate]);
 
-  // Smoothly tilt all boards toward active camera mode (-0.48 aerial <-> -PI/2 top-down)
+  // Smoothly tilt all boards toward active camera mode (-0.45 desktop / -0.78 mobile aerial <-> -PI/2 top-down)
   useEffect(() => {
     if (signs) {
-      signs.setTiltX(isTopDown ? SIGN_TILT_TOP : SIGN_TILT_AERIAL);
+      signs.setTiltX(isTopDown ? SIGN_TILT_TOP : aerialTilt);
     }
     invalidate();
-  }, [signs, isTopDown, invalidate]);
+  }, [signs, isTopDown, aerialTilt, invalidate]);
+
+  // Keep mobile base scale boost synced if viewport switches between desktop & mobile
+  useEffect(() => {
+    if (signs) {
+      signs.setBoardScaleBoost(isMobile ? 1.28 : 1);
+    }
+    const baseAgriBoost = isMobile ? 1.12 : 1;
+    lastAgriBoostRef.current = baseAgriBoost;
+    for (let i = 0; i < agriPlacements.length; i++) {
+      const b = agriBoardRefs.current[i];
+      if (b) {
+        b.scale.setScalar(baseAgriBoost);
+        b.position.y = AGRI_BOARD_MOUNT_Y + (baseAgriBoost - 1) * AGRI_DEPTH * 0.6;
+      }
+    }
+    invalidate();
+  }, [signs, isMobile, agriPlacements.length, invalidate]);
 
   // Demand-driven animation tick: 0 FPS idle once scale & tilt settle
   useFrame(({ camera: activeCam }, delta) => {
@@ -231,11 +253,11 @@ export const PlotSignboards = memo(function PlotSignboards({
     if (isMobile && activeCam.position.distanceToSquared(lastCamPosRef.current) >= 9) {
       lastCamPosRef.current.copy(activeCam.position);
       const dist = activeCam.position.distanceTo(estateCenterRef.current);
-      const t = THREE.MathUtils.clamp((dist - 280) / 870, 0, 1);
+      const t = THREE.MathUtils.clamp((dist - 240) / 680, 0, 1);
       if (signs) {
-        signs.setBoardScaleBoost(1 + t * 0.28);
+        signs.setBoardScaleBoost(1.28 + t * 0.27);
       }
-      const agriBoost = 1 + t * 0.15;
+      const agriBoost = 1.12 + t * 0.16;
       if (Math.abs(agriBoost - lastAgriBoostRef.current) > 0.015) {
         lastAgriBoostRef.current = agriBoost;
         for (let i = 0; i < agriPlacements.length; i++) {
@@ -293,7 +315,7 @@ export const PlotSignboards = memo(function PlotSignboards({
       keepAnimating = true;
     }
 
-    const targetTilt = isTopDown ? SIGN_TILT_TOP : SIGN_TILT_AERIAL;
+    const targetTilt = isTopDown ? SIGN_TILT_TOP : aerialTilt;
     const tiltDiff = targetTilt - agriTiltRef.current;
     if (Math.abs(tiltDiff) > 0.001) {
       const alpha = 1 - Math.exp(-9 * dt);

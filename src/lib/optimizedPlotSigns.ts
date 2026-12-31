@@ -38,10 +38,12 @@ export interface OptimizedPlotSignsOptions {
   markerScale?: number;
   /** Initial board X-axis tilt in radians (default: -0.45). */
   initialTiltX?: number;
-  /** Maximum texture anisotropy, clamped to [1, 8] (default: 8). */
+  /** Maximum texture anisotropy, clamped to [1, 16] (default: 8). */
   maxAnisotropy?: number;
   /** Focus hide/show scale interpolation duration in seconds (default: 0.25). */
   focusDuration?: number;
+  /** Initial dynamic board/text scale boost, clamped to [1, 1.55] (default: 1). */
+  initialBoardScaleBoost?: number;
 }
 
 export interface OptimizedPlotSignsController {
@@ -77,9 +79,9 @@ export interface OptimizedPlotSignsController {
 }
 
 const DEFAULT_COLUMNS = 8;
-const DEFAULT_ROWS = 6;
+const DEFAULT_ROWS = 8;
 const CELL_WIDTH = 256; // 8 * 256 = 2048px
-const CELL_HEIGHT = 128; // 6 * 128 = 768px
+const CELL_HEIGHT = 128; // 8 * 128 = 1024px (strictly Power-of-Two)
 
 const POST_WIDTH = 0.18;
 const POST_HEIGHT = 1.2;
@@ -144,15 +146,15 @@ function paintHighContrastPlaqueCell(
     ctx.fillRect(ox, sy + 1.5, cellW, 1);
   }
 
-  // 2) Inner recessed dark walnut plaque (#3b240d) + crisp mustard trim border (#d9a44a, 4px)
-  const padX = Math.max(8, Math.round(cellW * 0.032));
-  const padY = Math.max(8, Math.round(cellH * 0.065));
+  // 2) Inner recessed dark walnut plaque (#2b1807) + crisp mustard trim border (#d9a44a, 3.5px)
+  const padX = Math.max(6, Math.round(cellW * 0.022));
+  const padY = Math.max(6, Math.round(cellH * 0.045));
   const rx = ox + padX;
   const ry = oy + padY;
   const rw = cellW - padX * 2;
   const rh = cellH - padY * 2;
 
-  ctx.fillStyle = '#3b240d';
+  ctx.fillStyle = '#2b1807';
   ctx.fillRect(rx, ry, rw, rh);
 
   // Very subtle inner depth gradient
@@ -164,29 +166,33 @@ function paintHighContrastPlaqueCell(
   ctx.fillRect(rx, ry, rw, rh);
 
   ctx.strokeStyle = '#d9a44a';
-  ctx.lineWidth = 4;
-  ctx.strokeRect(rx + 2, ry + 2, rw - 4, rh - 4);
+  ctx.lineWidth = 3.5;
+  ctx.strokeRect(rx + 1.75, ry + 1.75, rw - 3.5, rh - 3.5);
 
-  // 3) Massive ultra-bold crisp cream typography (#fff9ec)
+  // 3) Massive ultra-bold crisp white typography (#FFFFFF) with dark outline
   ctx.textAlign = 'center';
   ctx.textBaseline = 'middle';
-  ctx.fillStyle = '#fff9ec';
+  ctx.lineJoin = 'round';
+  ctx.strokeStyle = '#1c0e03';
+  ctx.fillStyle = '#FFFFFF';
 
   const cx = ox + cellW * 0.5;
   const cy = oy + cellH * 0.5;
 
   if (lines.length === 1) {
     const label = lines[0];
-    let fontSize = Math.round(cellH * (88 / 128)); // 88px at 128px cell height
-    if (label.length >= 3) fontSize = Math.round(fontSize * 0.78);
-    if (label.length >= 4) fontSize = Math.round(fontSize * 0.62);
-    ctx.font = `900 ${fontSize}px Arial, sans-serif`;
+    let fontSize = Math.round(cellH * (102 / 128));
+    if (label.length >= 3) fontSize = Math.round(fontSize * 0.80);
+    if (label.length >= 4) fontSize = Math.round(fontSize * 0.65);
+    ctx.font = `900 ${fontSize}px system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", Arial, sans-serif`;
+    ctx.lineWidth = Math.max(3, Math.round(fontSize * 0.065));
+    ctx.strokeText(label, cx, cy + fontSize * 0.045);
     ctx.fillText(label, cx, cy + fontSize * 0.045);
   } else {
     const usableH = rh - 18;
     const usableW = rw - 20;
     let fontSize = Math.round((usableH / (lines.length + 0.16)) * 0.9);
-    ctx.font = `900 ${fontSize}px Arial, sans-serif`;
+    ctx.font = `900 ${fontSize}px system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", Arial, sans-serif`;
     let longest = 1;
     for (const l of lines) {
       longest = Math.max(longest, ctx.measureText(l).width);
@@ -194,10 +200,12 @@ function paintHighContrastPlaqueCell(
     if (longest > usableW) {
       fontSize = Math.floor(fontSize * (usableW / longest));
     }
-    ctx.font = `900 ${fontSize}px Arial, sans-serif`;
+    ctx.font = `900 ${fontSize}px system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", Arial, sans-serif`;
+    ctx.lineWidth = Math.max(2.5, Math.round(fontSize * 0.06));
     const lineStep = fontSize * 1.08;
     const startY = cy - ((lines.length - 1) * lineStep) * 0.5 + fontSize * 0.045;
     for (let li = 0; li < lines.length; li++) {
+      ctx.strokeText(lines[li], cx, startY + li * lineStep);
       ctx.fillText(lines[li], cx, startY + li * lineStep);
     }
   }
@@ -243,7 +251,7 @@ function createSignboardAtlasTexture(
   texture.wrapT = THREE.ClampToEdgeWrapping;
   texture.minFilter = THREE.LinearMipmapLinearFilter;
   texture.magFilter = THREE.LinearFilter;
-  texture.anisotropy = Math.min(8, Math.max(1, maxAnisotropy));
+  texture.anisotropy = Math.min(16, Math.max(1, maxAnisotropy));
   texture.generateMipmaps = true;
   texture.needsUpdate = true;
 
@@ -252,7 +260,7 @@ function createSignboardAtlasTexture(
 
 /**
  * Standalone high-contrast plaque texture builder so Agriculture Land posters
- * share the exact same `#a87228` / `#3b240d` / `#d9a44a` / `#fff9ec` look.
+ * share the exact same `#a87228` / `#2b1807` / `#d9a44a` / `#FFFFFF` look.
  */
 export function createHighContrastBoardTexture(
   lines: string[],
@@ -272,7 +280,7 @@ export function createHighContrastBoardTexture(
   texture.wrapT = THREE.ClampToEdgeWrapping;
   texture.minFilter = THREE.LinearMipmapLinearFilter;
   texture.magFilter = THREE.LinearFilter;
-  texture.anisotropy = Math.min(8, Math.max(1, maxAnisotropy));
+  texture.anisotropy = Math.min(16, Math.max(1, maxAnisotropy));
   texture.generateMipmaps = true;
   texture.needsUpdate = true;
   return texture;
@@ -345,14 +353,14 @@ export function createOptimizedPlotSigns(
   const rows = Math.max(options.rows ?? DEFAULT_ROWS, Math.ceil(Math.max(1, count) / columns));
   const markerScale = options.markerScale ?? 1;
   const focusDuration = Math.max(0.05, options.focusDuration ?? 0.25);
-  const maxAnisotropy = Math.min(8, Math.max(1, options.maxAnisotropy ?? 8));
+  const maxAnisotropy = Math.min(16, Math.max(1, options.maxAnisotropy ?? 8));
 
   let currentTiltX = options.initialTiltX ?? -0.45;
   let targetTiltX = currentTiltX;
   let currentYaw = Math.PI / 2;
   let targetYaw = currentYaw;
   let useDynamicYaw = false;
-  let boardScaleBoost = 1;
+  let boardScaleBoost = THREE.MathUtils.clamp(options.initialBoardScaleBoost ?? 1, 1, 1.55);
 
   const group = new THREE.Group();
   group.name = 'OptimizedPlotSigns';

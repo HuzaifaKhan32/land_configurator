@@ -1672,13 +1672,13 @@ export const LandCanvas = memo(function LandCanvas(props: LandCanvasProps) {
 
       <SceneErrorBoundary onError={props.onSceneError}>
         <Canvas
-          dpr={isCompactDevice ? [1, 1.1] : [1, 2]}
+          dpr={isCompactDevice ? [1.5, 2] : [1, 2]}
           frameloop="demand"
           shadows={!isCompactDevice}
           gl={{
             alpha: false,
             stencil: false,
-            antialias: !isCompactDevice,
+            antialias: true,
             powerPreference: 'high-performance',
             toneMapping: THREE.ACESFilmicToneMapping,
             toneMappingExposure: 1.05,
