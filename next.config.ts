@@ -46,6 +46,7 @@ const securityHeaders = [
 
 const nextConfig: NextConfig = {
   reactStrictMode: true,
+  devIndicators: false,
   compress: true,
   poweredByHeader: false,
   productionBrowserSourceMaps: false,

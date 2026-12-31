@@ -80,7 +80,7 @@ export const StatusFilterBar = memo(function StatusFilterBar({
             <span className="sm:hidden">{option.shortLabel}</span>
             <span className="hidden sm:inline">{option.label}</span>
             <span
-              className={`rounded-full px-1.5 py-0.5 text-[9.5px] font-bold tabular-nums leading-none sm:text-[10px] ${
+              className={`type-technical rounded-full px-1.5 py-0.5 text-[9.5px] font-bold leading-none sm:text-[10px] ${
                 isActive ? 'bg-[#111111]/10 text-[#111111]' : 'bg-[#fffef2]/45 text-[#111111]'
               }`}
             >

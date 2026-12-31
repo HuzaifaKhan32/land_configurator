@@ -89,11 +89,22 @@ export type CameraInteractionMode = 'pan' | 'orbit';
 
 export type CameraCommandType = 'overview' | 'plot' | 'hotspot' | 'location';
 
+export type InfoPanelTab = 'about' | 'land' | 'payment' | 'places';
+
 export interface CameraCommand {
   type: CameraCommandType;
   plotName?: string;
   hotspotId?: string;
   targetPoint?: [number, number, number];
+  cameraPosition?: [number, number, number];
   transitionStyle?: 'jump' | 'smooth';
   nonce: number;
 }
+
+export type SceneLoadStage =
+  | 'landscape'
+  | 'plots'
+  | 'orchards'
+  | 'arriving'
+  | 'ready'
+  | 'error';

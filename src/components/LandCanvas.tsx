@@ -17,6 +17,7 @@ import {
   Environment,
   Lightformer,
   useGLTF,
+  useProgress,
 } from '@react-three/drei';
 import { Canvas, useFrame, useThree, type ThreeEvent } from '@react-three/fiber';
 import * as THREE from 'three';
@@ -50,6 +51,7 @@ import type {
   DiscoveredPlot,
   PlotStatus,
   SceneBoundsInfo,
+  SceneLoadStage,
   StatusFilter,
   ViewMode,
 } from '@/types/plot';
@@ -63,8 +65,16 @@ interface LandCanvasProps {
   interactionMode?: CameraInteractionMode;
   isAutoOrbiting?: boolean;
   isCameraTransitioning?: boolean;
+  isArrivalActive?: boolean;
+  isSceneReady?: boolean;
   onCameraTransitionChange?: (isTransitioning: boolean) => void;
   onAutoOrbitChange?: (active: boolean) => void;
+  onFocusLandmark?: (landmarkId: string) => void;
+  onLoadStageChange?: (stage: SceneLoadStage) => void;
+  onLoadProgress?: (progress: number | null) => void;
+  onSceneError?: (error: Error) => void;
+  onArrivalFadeStart?: () => void;
+  onArrivalComplete?: () => void;
   onSceneDiscovered: (data: {
     plots: DiscoveredPlot[];
     sceneBounds: SceneBoundsInfo;
@@ -115,7 +125,10 @@ interface ErrorBoundaryState {
   error: Error | null;
 }
 
-class SceneErrorBoundary extends Component<{ children: ReactNode }, ErrorBoundaryState> {
+class SceneErrorBoundary extends Component<
+  { children: ReactNode; onError?: (error: Error) => void },
+  ErrorBoundaryState
+> {
   state: ErrorBoundaryState = { error: null };
 
   static getDerivedStateFromError(error: Error): ErrorBoundaryState {
@@ -123,6 +136,7 @@ class SceneErrorBoundary extends Component<{ children: ReactNode }, ErrorBoundar
   }
 
   componentDidCatch(error: Error, info: ErrorInfo) {
+    this.props.onError?.(error);
     if (process.env.NODE_ENV === 'development') {
       console.error('[LandCanvas] Failed to load 3D scene:', error, info);
     }
@@ -131,14 +145,24 @@ class SceneErrorBoundary extends Component<{ children: ReactNode }, ErrorBoundar
   render() {
     if (this.state.error) {
       return (
-        <div className="flex h-full w-full items-center justify-center bg-[#e2caa0] p-6">
-          <div className="max-w-md rounded-2xl border border-[#f6e3b0]/80 bg-gradient-to-br from-[#faecc4]/[0.92] via-[#efd58c]/[0.90] to-[#d9b259]/[0.92] p-6 text-center text-[#111111] shadow-[0_18px_46px_rgba(92,66,18,0.28),inset_0_1px_0_rgba(255,252,240,0.8)] backdrop-blur-md">
-            <h2 className="text-base font-bold text-[#111111]">Unable to load 3D showcase</h2>
-            <p className="mt-2 text-xs leading-relaxed text-[#4a3712]">
-              Please refresh the page or try again on a WebGL-enabled browser.
+        <div className="flex h-full w-full items-end justify-start bg-[#24251D] p-8 sm:p-11">
+          <div className="max-w-sm text-left text-[#E8DEC6]">
+            <h2 className="font-serif text-xl font-normal tracking-[0.04em] text-[#E8DEC6]">
+              Unable to load the masterplan
+            </h2>
+            <p className="mt-2 text-xs leading-relaxed text-[#E8DEC6]/75">
+              Please reload the page or try again on a WebGL-enabled browser.
             </p>
+            <span aria-hidden="true" className="mt-4 block h-px w-8 bg-[#B99A5C]/60" />
+            <button
+              type="button"
+              onClick={() => window.location.reload()}
+              className="mt-3 border-b border-[#B99A5C] pb-0.5 text-xs uppercase tracking-[0.08em] text-[#E8DEC6] transition-colors hover:border-[#E8DEC6]"
+            >
+              Reload
+            </button>
             {process.env.NODE_ENV === 'development' && (
-              <p className="mt-2 font-mono text-[11px] text-rose-800">
+              <p className="mt-3 font-mono text-[11px] text-[#B99A5C]/90">
                 {this.state.error.message}
               </p>
             )}
@@ -148,6 +172,62 @@ class SceneErrorBoundary extends Component<{ children: ReactNode }, ErrorBoundar
     }
     return this.props.children;
   }
+}
+
+/**
+ * Watches real GLTF loading progress via drei's `useProgress` outside `<Suspense>`
+ * and emits honest stage updates without inventing percentages.
+ */
+function AssetLoadProgressBridge({
+  onLoadStageChange,
+  onLoadProgress,
+  onSceneError,
+}: {
+  onLoadStageChange?: (stage: SceneLoadStage) => void;
+  onLoadProgress?: (progress: number | null) => void;
+  onSceneError?: (error: Error) => void;
+}) {
+  const { item, loaded, total, errors } = useProgress();
+  const lastStageRef = useRef<SceneLoadStage | null>(null);
+  const lastProgressRef = useRef<number | null>(null);
+  const landLoadedRef = useRef(false);
+  const errorReportedRef = useRef(false);
+
+  useEffect(() => {
+    if (errors.length > 0 && !errorReportedRef.current) {
+      const glbError = errors.find((err) => /\.glb/i.test(String(err)));
+      if (glbError) {
+        errorReportedRef.current = true;
+        lastStageRef.current = 'error';
+        onLoadStageChange?.('error');
+        onSceneError?.(new Error(String(glbError)));
+        return;
+      }
+    }
+
+    const nextProgress =
+      total > 0 ? Math.min(1, Math.max(0, loaded / total)) : null;
+    if (nextProgress !== lastProgressRef.current) {
+      lastProgressRef.current = nextProgress;
+      onLoadProgress?.(nextProgress);
+    }
+
+    if (/land_4\.glb/i.test(item)) {
+      landLoadedRef.current = true;
+    }
+
+    let nextStage: SceneLoadStage = 'landscape';
+    if (/tree\.glb/i.test(item) || (landLoadedRef.current && total > 0 && loaded >= total)) {
+      nextStage = 'orchards';
+    }
+
+    if (nextStage !== lastStageRef.current) {
+      lastStageRef.current = nextStage;
+      onLoadStageChange?.(nextStage);
+    }
+  }, [item, loaded, total, errors, onLoadStageChange, onLoadProgress, onSceneError]);
+
+  return null;
 }
 
 const noopRaycast = () => null;
@@ -812,7 +892,12 @@ interface LandSceneContentProps {
   blurOverlayRef: React.RefObject<HTMLDivElement | null>;
   dimensionEdgeRefs: React.RefObject<Array<SVGGElement | null>>;
   isCameraTransitioning: boolean;
+  isArrivalActive: boolean;
+  isSceneReady: boolean;
   onTransitionStateChange: (isTransitioning: boolean) => void;
+  onArrivalFadeStart?: () => void;
+  onArrivalComplete?: () => void;
+  onLoadStageChange?: (stage: SceneLoadStage) => void;
   landmarkPinRefs: React.RefObject<Array<HTMLDivElement | null>>;
   villageLabelRefs: React.RefObject<Array<HTMLDivElement | null>>;
   hoverPillRef: React.RefObject<HTMLDivElement | null>;
@@ -845,7 +930,12 @@ function LandSceneContent({
   blurOverlayRef,
   dimensionEdgeRefs,
   isCameraTransitioning,
+  isArrivalActive,
+  isSceneReady,
   onTransitionStateChange,
+  onArrivalFadeStart,
+  onArrivalComplete,
+  onLoadStageChange,
   landmarkPinRefs,
   villageLabelRefs,
   hoverPillRef,
@@ -883,11 +973,14 @@ function LandSceneContent({
   );
 
   useEffect(() => {
+    if (discovery.plots.length > 0) {
+      onLoadStageChange?.('plots');
+    }
     onSceneDiscovered({
       plots: discovery.plots,
       sceneBounds: discovery.sceneBounds,
     });
-  }, [discovery, onSceneDiscovered]);
+  }, [discovery, onSceneDiscovered, onLoadStageChange]);
 
   type PlotMat = THREE.MeshStandardMaterial | THREE.MeshLambertMaterial;
   interface PlotMaterialSet {
@@ -1268,6 +1361,7 @@ function LandSceneContent({
   );
 
   const handlePointerMove = (e: ThreeEvent<PointerEvent>) => {
+    if (isArrivalActive) return;
     if (e.pointerType === 'touch') return;
     const hitMesh = e.object as THREE.Mesh;
     const plotName = discovery.meshToPlotName.get(hitMesh.uuid) ?? null;
@@ -1293,6 +1387,7 @@ function LandSceneContent({
   };
 
   const handlePointerUp = (e: ThreeEvent<PointerEvent>) => {
+    if (isArrivalActive) return;
     const down = pointerDownPosRef.current;
     pointerDownPosRef.current = null;
     if (!down) return;
@@ -1312,23 +1407,33 @@ function LandSceneContent({
   const readyNotifiedRef = useRef(false);
 
   useEffect(() => {
-    const raf = requestAnimationFrame(() => {
+    let raf2 = 0;
+    const raf1 = requestAnimationFrame(() => {
       gl.shadowMap.needsUpdate = true;
       invalidate();
-      if (!readyNotifiedRef.current) {
-        readyNotifiedRef.current = true;
-        onSceneReady?.();
-      }
+      raf2 = requestAnimationFrame(() => {
+        if (!readyNotifiedRef.current) {
+          readyNotifiedRef.current = true;
+          onLoadStageChange?.('arriving');
+          onSceneReady?.();
+        }
+      });
     });
-    return () => cancelAnimationFrame(raf);
-  }, [discovery, gl, invalidate, onSceneReady]);
+    return () => {
+      cancelAnimationFrame(raf1);
+      if (raf2) cancelAnimationFrame(raf2);
+    };
+  }, [discovery, gl, invalidate, onSceneReady, onLoadStageChange]);
 
   const showSelectedPlotDetails = Boolean(selectedPlot) && !isCameraTransitioning;
 
   return (
     <>
       <color attach="background" args={['#e2caa0']} />
-      <fogExp2 attach="fog" args={['#e2caa0', isMobileViewport ? 0.00022 : 0.00048]} />
+      <fogExp2
+        attach="fog"
+        args={['#e2caa0', isMobileViewport ? 0.00022 : 0.00048]}
+      />
 
       <ambientLight color="#FFF0D8" intensity={isMobileViewport ? 0.68 : 0.36} />
       <hemisphereLight args={['#ffe8c8', '#6b5d4d', isMobileViewport ? 0.78 : 0.55]} />
@@ -1419,8 +1524,12 @@ function LandSceneContent({
         viewMode={viewMode}
         interactionMode={interactionMode}
         isAutoOrbiting={isAutoOrbiting}
+        isArrivalActive={isArrivalActive}
+        isSceneReady={isSceneReady}
         onAutoOrbitChange={onAutoOrbitChange}
         onTransitionStateChange={onTransitionStateChange}
+        onArrivalFadeStart={onArrivalFadeStart}
+        onArrivalComplete={onArrivalComplete}
       />
 
       {!isMobileViewport && (
@@ -1436,7 +1545,7 @@ function LandSceneContent({
       />
       {!isMobileViewport && (
         <HoverPlotPinPillSync
-          hoveredPlot={hoveredPlot}
+          hoveredPlot={isArrivalActive ? null : hoveredPlot}
           selectedPlotName={selectedPlotName}
           pillRef={hoverPillRef}
           innerRef={hoverInnerRef}
@@ -1446,11 +1555,11 @@ function LandSceneContent({
         />
       )}
       <LandmarkPinsOverlaySync
-        enabled={!selectedPlotName}
+        enabled={!selectedPlotName && !isArrivalActive}
         pinRefs={landmarkPinRefs}
       />
       <VillageFarmhouseLabelsSync
-        enabled={!selectedPlotName}
+        enabled={!selectedPlotName && !isArrivalActive}
         labelRefs={villageLabelRefs}
       />
       <FocusedPlotTaskCardSync
@@ -1535,7 +1644,7 @@ export const LandCanvas = memo(function LandCanvas(props: LandCanvasProps) {
         </div>
       )}
 
-      <SceneErrorBoundary>
+      <SceneErrorBoundary onError={props.onSceneError}>
         <Canvas
           dpr={isCompactDevice ? [1, 1.35] : [1, 2]}
           frameloop="demand"
@@ -1548,7 +1657,7 @@ export const LandCanvas = memo(function LandCanvas(props: LandCanvasProps) {
             toneMapping: THREE.ACESFilmicToneMapping,
             toneMappingExposure: 1.05,
           }}
-          camera={{ fov: 48, near: 20, far: isCompactDevice ? 2600 : 3600, position: [291, 248, -15] }}
+          camera={{ fov: 48, near: 20, far: 4200, position: [520, 740, -340] }}
           onCreated={({ gl }) => {
             gl.outputColorSpace = THREE.SRGBColorSpace;
             gl.shadowMap.type = THREE.PCFSoftShadowMap;
@@ -1562,6 +1671,11 @@ export const LandCanvas = memo(function LandCanvas(props: LandCanvasProps) {
             canvasEl.addEventListener('webglcontextrestored', handleRestored);
           }}
         >
+          <AssetLoadProgressBridge
+            onLoadStageChange={props.onLoadStageChange}
+            onLoadProgress={props.onLoadProgress}
+            onSceneError={props.onSceneError}
+          />
           <Suspense fallback={<SceneSuspenseFallback />}>
             <LandSceneContent
               {...props}
@@ -1572,7 +1686,12 @@ export const LandCanvas = memo(function LandCanvas(props: LandCanvasProps) {
               blurOverlayRef={blurOverlayRef}
               dimensionEdgeRefs={dimensionEdgeRefs}
               isCameraTransitioning={effectiveTransitioning}
+              isArrivalActive={Boolean(props.isArrivalActive)}
+              isSceneReady={Boolean(props.isSceneReady)}
               onTransitionStateChange={handleTransitionStateChange}
+              onArrivalFadeStart={props.onArrivalFadeStart}
+              onArrivalComplete={props.onArrivalComplete}
+              onLoadStageChange={props.onLoadStageChange}
               landmarkPinRefs={landmarkPinRefs}
               villageLabelRefs={villageLabelRefs}
               hoverPillRef={hoverPillRef}
@@ -1591,7 +1710,7 @@ export const LandCanvas = memo(function LandCanvas(props: LandCanvasProps) {
         </Canvas>
       </SceneErrorBoundary>
 
-      {/* Zero-Re-Render 2D Landmark Pin Badges (replaces drei <Html> CSS3D portals) */}
+      {/* Zero-Re-Render 2D Landmark Pin Badges (clickable to fly camera smoothly) */}
       <div aria-hidden="true" className="pointer-events-none absolute inset-0 z-[15] overflow-hidden">
         {LANDMARK_PINS.map((pin, idx) => {
           const isParent = Boolean(pin.isParent);
@@ -1602,7 +1721,17 @@ export const LandCanvas = memo(function LandCanvas(props: LandCanvasProps) {
                 landmarkPinRefs.current[idx] = el;
               }}
               style={{ opacity: 0 }}
-              className="pointer-events-none fixed left-0 top-0 select-none will-change-transform"
+              onClick={
+                props.onFocusLandmark ? () => props.onFocusLandmark?.(pin.id) : undefined
+              }
+              role={props.onFocusLandmark ? 'button' : undefined}
+              tabIndex={props.onFocusLandmark ? -1 : undefined}
+              aria-label={props.onFocusLandmark ? `Focus on ${pin.label}` : undefined}
+              className={`fixed left-0 top-0 select-none will-change-transform ${
+                props.onFocusLandmark
+                  ? 'pointer-events-auto cursor-pointer transition-transform duration-150 hover:scale-105'
+                  : 'pointer-events-none'
+              }`}
             >
               <div
                 className={
@@ -1631,6 +1760,10 @@ export const LandCanvas = memo(function LandCanvas(props: LandCanvasProps) {
                   <svg viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth="1.6" className="h-3 w-3 shrink-0 text-[#7c5534]">
                     <path d="M8 14s4.5-3.8 4.5-7.2a4.5 4.5 0 1 0-9 0C3.5 10.2 8 14 8 14Z" strokeLinejoin="round" />
                     <circle cx="8" cy="6.8" r="1.4" fill="currentColor" stroke="none" />
+                  </svg>
+                ) : pin.id === 'behind' ? (
+                  <svg viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth="1.6" className="h-3 w-3 shrink-0 text-[#6E492D]">
+                    <path d="M2 4.5h12v7H2zM6 4.5v7M10 4.5v7M2 8h12" strokeLinejoin="round" />
                   </svg>
                 ) : pin.id === 'arham' ? (
                   <svg viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth="1.6" className="h-2.5 w-2.5 shrink-0 text-emerald-700 sm:h-3 sm:w-3">
@@ -1696,7 +1829,7 @@ export const LandCanvas = memo(function LandCanvas(props: LandCanvasProps) {
               <circle cx="8" cy="6.8" r="1.4" fill="currentColor" stroke="none" />
             </svg>
           </span>
-          <span ref={hoverCodeRef} className="font-bold text-[#111111]" />
+          <span ref={hoverCodeRef} className="font-display text-[0.95rem] font-normal tracking-[0.03em] text-[#111111]" />
           <span className="h-3.5 w-px bg-[#8a6518]/25" />
           <span ref={hoverStatusRef} className="text-[10px] font-semibold text-[#3b2c0c] sm:text-[11px]" />
           <span className="pointer-events-none absolute -bottom-[5px] left-1/2 h-2 w-2 -translate-x-1/2 rotate-45 border-b border-r border-[#fef9c3] bg-[#fde68a]" />
@@ -1722,7 +1855,7 @@ export const LandCanvas = memo(function LandCanvas(props: LandCanvasProps) {
           <div className="flex flex-col leading-tight">
             <span
               ref={focusCardTitleRef}
-              className="text-xs font-bold tracking-tight text-[#111827]"
+              className="font-display text-[1.05rem] font-normal leading-tight tracking-[0.02em] text-[#111827]"
             />
             <span
               ref={focusCardMetaRef}

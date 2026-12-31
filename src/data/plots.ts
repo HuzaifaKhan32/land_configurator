@@ -39,7 +39,7 @@ export const GOOGLE_MAPS_URL = resolveSafeMapsUrl(
   typeof process !== 'undefined' ? process.env.NEXT_PUBLIC_GOOGLE_MAPS_URL : undefined
 );
 
-export const SITE_LOCATION_SHORT = 'Deh Shah Mureed, Malir';
+export const SITE_LOCATION_SHORT = 'Gadap, Karachi';
 
 export const PLOT_GALLERY_IMAGES: GalleryImage[] = [
   {
@@ -139,6 +139,16 @@ interface CompactPlotSpec {
 }
 
 const SQ_YD_TO_SQ_M = 0.836127;
+const SQ_YD_TO_SQ_FT = 9;
+const SQ_M_TO_SQ_FT = 10.7639;
+
+function formatFeetInchesFromMeters(meters: number): string {
+  const sign = meters < 0 ? '-' : '+';
+  const totalInches = Math.round(Math.abs(meters) / 0.0254);
+  const feet = Math.floor(totalInches / 12);
+  const inches = totalInches % 12;
+  return inches === 0 ? `${sign}${feet}'` : `${sign}${feet}'-${inches}"`;
+}
 
 const ZONE_DEFAULTS: Record<
   ZoneKey,
@@ -316,7 +326,7 @@ const COMPACT_PLOT_SPECS: CompactPlotSpec[] = [
     zone: 'west-anchor',
     status: 'available',
     areaSqYds: 2113.76,
-    dimensions: '68m × 36m',
+    dimensions: `205'-6" × 105'`,
     facing: 'North (60ft Road)',
     ratePerSqYd: 230,
     extraTags: ['2,113.76 Sq. Yds', 'Flagship Lot'],
@@ -328,7 +338,7 @@ const COMPACT_PLOT_SPECS: CompactPlotSpec[] = [
     zone: 'west-outer',
     status: 'reserved',
     areaSqYds: 1617.44,
-    dimensions: '35m × 37m',
+    dimensions: `150' × 108'-7"`,
     facing: 'West (30ft Road)',
     ratePerSqYd: 215,
     extraTags: ['1,617.44 Sq. Yds', 'Near Clubhouse'],
@@ -339,7 +349,7 @@ const COMPACT_PLOT_SPECS: CompactPlotSpec[] = [
     zone: 'west-outer',
     status: 'available',
     areaSqYds: 953.35,
-    dimensions: '39m × 23m',
+    dimensions: `120'-2" × 75'`,
     facing: 'West (30ft Road)',
     ratePerSqYd: 210,
     extraTags: ['953.35 Sq. Yds'],
@@ -350,7 +360,7 @@ const COMPACT_PLOT_SPECS: CompactPlotSpec[] = [
     zone: 'west-outer',
     status: 'available',
     areaSqYds: 1049.78,
-    dimensions: '43m × 23m',
+    dimensions: `131'-9" × 75'`,
     facing: 'West (30ft Road)',
     ratePerSqYd: 210,
     extraTags: ['1,049.78 Sq. Yds'],
@@ -361,7 +371,7 @@ const COMPACT_PLOT_SPECS: CompactPlotSpec[] = [
     zone: 'west-outer',
     status: 'reserved',
     areaSqYds: 1146.2,
-    dimensions: '46m × 23m',
+    dimensions: `143'-4" × 75'`,
     facing: 'West (30ft Road)',
     ratePerSqYd: 210,
     extraTags: ['1,146.20 Sq. Yds'],
@@ -372,7 +382,7 @@ const COMPACT_PLOT_SPECS: CompactPlotSpec[] = [
     zone: 'west-outer',
     status: 'available',
     areaSqYds: 1242.63,
-    dimensions: '50m × 23m',
+    dimensions: `154'-11" × 75'`,
     facing: 'West (30ft Road)',
     ratePerSqYd: 210,
     extraTags: ['1,242.63 Sq. Yds'],
@@ -383,7 +393,7 @@ const COMPACT_PLOT_SPECS: CompactPlotSpec[] = [
     zone: 'west-outer',
     status: 'available',
     areaSqYds: 1339.05,
-    dimensions: '54m × 23m',
+    dimensions: `166'-6" × 75'`,
     facing: 'West (30ft Road)',
     ratePerSqYd: 215,
     extraTags: ['1,339.05 Sq. Yds'],
@@ -394,7 +404,7 @@ const COMPACT_PLOT_SPECS: CompactPlotSpec[] = [
     zone: 'west-outer',
     status: 'available',
     areaSqYds: 1435.47,
-    dimensions: '57m × 23m',
+    dimensions: `178'-1" × 75'`,
     facing: 'West (30ft Road)',
     ratePerSqYd: 215,
     extraTags: ['1,435.47 Sq. Yds'],
@@ -405,7 +415,7 @@ const COMPACT_PLOT_SPECS: CompactPlotSpec[] = [
     zone: 'west-outer',
     status: 'reserved',
     areaSqYds: 1531.9,
-    dimensions: '61m × 26m',
+    dimensions: `189'-8" × 75'`,
     facing: 'West (30ft Road)',
     ratePerSqYd: 215,
     extraTags: ['1,531.90 Sq. Yds'],
@@ -416,7 +426,7 @@ const COMPACT_PLOT_SPECS: CompactPlotSpec[] = [
     zone: 'west-sw-wing',
     status: 'available',
     areaSqYds: 1592.98,
-    dimensions: '57m × 47m',
+    dimensions: `156'-8" × 140'-1"`,
     facing: 'North-West Corner (30ft Road)',
     ratePerSqYd: 220,
     extraTags: ['1,592.98 Sq. Yds', 'Corner Wing'],
@@ -427,7 +437,7 @@ const COMPACT_PLOT_SPECS: CompactPlotSpec[] = [
     zone: 'west-sw-wing',
     status: 'reserved',
     areaSqYds: 1000.0,
-    dimensions: '46m × 36m',
+    dimensions: `120' × 75'`,
     facing: 'West (30ft Road)',
     ratePerSqYd: 210,
     extraTags: ['1,000.00 Sq. Yds'],
@@ -438,7 +448,7 @@ const COMPACT_PLOT_SPECS: CompactPlotSpec[] = [
     zone: 'west-sw-wing',
     status: 'available',
     areaSqYds: 1000.0,
-    dimensions: '48m × 43m',
+    dimensions: `120' × 75'`,
     facing: 'South-West Corner (30ft Road)',
     ratePerSqYd: 215,
     extraTags: ['1,000.00 Sq. Yds', 'Dual Road Corner'],
@@ -449,7 +459,7 @@ const COMPACT_PLOT_SPECS: CompactPlotSpec[] = [
     zone: 'west-sw-wing',
     status: 'available',
     areaSqYds: 2841.78,
-    dimensions: '49m × 81m',
+    dimensions: `232'-3" × 207'-2"`,
     facing: 'South (30ft Road)',
     ratePerSqYd: 225,
     extraTags: ['2,841.78 Sq. Yds', 'Flagship Wing'],
@@ -460,7 +470,7 @@ const COMPACT_PLOT_SPECS: CompactPlotSpec[] = [
     zone: 'west-sw-wing',
     status: 'available',
     areaSqYds: 1867.96,
-    dimensions: '28m × 71m',
+    dimensions: `207'-2" × 99'-7"`,
     facing: 'South (30ft Road)',
     ratePerSqYd: 220,
     extraTags: ['1,867.96 Sq. Yds', 'Deep Parcel'],
@@ -473,7 +483,7 @@ const COMPACT_PLOT_SPECS: CompactPlotSpec[] = [
     zone: 'west-inner-spine',
     status: 'available',
     areaSqYds: 1172.35,
-    dimensions: '38m × 31m',
+    dimensions: `122'-9" × 100'-10"`,
     facing: 'South-East Corner (30ft Road)',
     ratePerSqYd: 215,
     extraTags: ['1,172.35 Sq. Yds', 'Corner Lot'],
@@ -484,7 +494,7 @@ const COMPACT_PLOT_SPECS: CompactPlotSpec[] = [
     zone: 'west-inner-spine',
     status: 'available',
     areaSqYds: 1000.0,
-    dimensions: '38m × 23m',
+    dimensions: `120' × 75'`,
     facing: 'East (30ft Central Avenue)',
     ratePerSqYd: 205,
   },
@@ -494,7 +504,7 @@ const COMPACT_PLOT_SPECS: CompactPlotSpec[] = [
     zone: 'west-inner-spine',
     status: 'reserved',
     areaSqYds: 1000.0,
-    dimensions: '38m × 23m',
+    dimensions: `120' × 75'`,
     facing: 'East (30ft Central Avenue)',
     ratePerSqYd: 205,
   },
@@ -504,7 +514,7 @@ const COMPACT_PLOT_SPECS: CompactPlotSpec[] = [
     zone: 'west-inner-spine',
     status: 'available',
     areaSqYds: 1000.0,
-    dimensions: '38m × 23m',
+    dimensions: `120' × 75'`,
     facing: 'East (30ft Central Avenue)',
     ratePerSqYd: 205,
   },
@@ -514,7 +524,7 @@ const COMPACT_PLOT_SPECS: CompactPlotSpec[] = [
     zone: 'west-inner-spine',
     status: 'reserved',
     areaSqYds: 1000.0,
-    dimensions: '38m × 23m',
+    dimensions: `120' × 75'`,
     facing: 'East (30ft Central Avenue)',
     ratePerSqYd: 205,
   },
@@ -524,7 +534,7 @@ const COMPACT_PLOT_SPECS: CompactPlotSpec[] = [
     zone: 'west-inner-spine',
     status: 'available',
     areaSqYds: 1000.0,
-    dimensions: '38m × 23m',
+    dimensions: `120' × 75'`,
     facing: 'East (30ft Central Avenue)',
     ratePerSqYd: 205,
   },
@@ -534,7 +544,7 @@ const COMPACT_PLOT_SPECS: CompactPlotSpec[] = [
     zone: 'west-inner-spine',
     status: 'available',
     areaSqYds: 1000.0,
-    dimensions: '38m × 23m',
+    dimensions: `120' × 75'`,
     facing: 'East (30ft Central Avenue)',
     ratePerSqYd: 205,
   },
@@ -544,7 +554,7 @@ const COMPACT_PLOT_SPECS: CompactPlotSpec[] = [
     zone: 'west-inner-spine',
     status: 'reserved',
     areaSqYds: 1000.0,
-    dimensions: '38m × 23m',
+    dimensions: `120' × 75'`,
     facing: 'East (30ft Central Avenue)',
     ratePerSqYd: 205,
   },
@@ -554,7 +564,7 @@ const COMPACT_PLOT_SPECS: CompactPlotSpec[] = [
     zone: 'west-inner-spine',
     status: 'available',
     areaSqYds: 1000.0,
-    dimensions: '38m × 23m',
+    dimensions: `120' × 75'`,
     facing: 'East (30ft Central Avenue)',
     ratePerSqYd: 205,
   },
@@ -564,7 +574,7 @@ const COMPACT_PLOT_SPECS: CompactPlotSpec[] = [
     zone: 'west-inner-spine',
     status: 'available',
     areaSqYds: 1000.0,
-    dimensions: '38m × 23m',
+    dimensions: `120' × 75'`,
     facing: 'East (30ft Central Avenue)',
     ratePerSqYd: 205,
   },
@@ -574,7 +584,7 @@ const COMPACT_PLOT_SPECS: CompactPlotSpec[] = [
     zone: 'west-inner-spine',
     status: 'reserved',
     areaSqYds: 1000.0,
-    dimensions: '38m × 23m',
+    dimensions: `120' × 75'`,
     facing: 'East (30ft Central Avenue)',
     ratePerSqYd: 205,
   },
@@ -586,7 +596,7 @@ const COMPACT_PLOT_SPECS: CompactPlotSpec[] = [
     zone: 'east-north-front',
     status: 'reserved',
     areaSqYds: 1141.66,
-    dimensions: '31m × 41m',
+    dimensions: `132'-2" × 80'-4"`,
     facing: 'North-West Corner (60ft Road)',
     ratePerSqYd: 220,
     extraTags: ['1,141.66 Sq. Yds', 'Corner Lot'],
@@ -597,7 +607,7 @@ const COMPACT_PLOT_SPECS: CompactPlotSpec[] = [
     zone: 'east-north-front',
     status: 'available',
     areaSqYds: 1189.12,
-    dimensions: '24m × 43m',
+    dimensions: `132'-2" × 80'`,
     facing: 'North (60ft Road)',
     ratePerSqYd: 215,
     extraTags: ['1,189.12 Sq. Yds'],
@@ -608,7 +618,7 @@ const COMPACT_PLOT_SPECS: CompactPlotSpec[] = [
     zone: 'east-inner-col',
     status: 'available',
     areaSqYds: 1000.0,
-    dimensions: '43m × 23m',
+    dimensions: `120' × 75'`,
     facing: 'West (30ft Central Avenue)',
     ratePerSqYd: 205,
   },
@@ -618,7 +628,7 @@ const COMPACT_PLOT_SPECS: CompactPlotSpec[] = [
     zone: 'east-inner-col',
     status: 'reserved',
     areaSqYds: 1000.0,
-    dimensions: '43m × 23m',
+    dimensions: `120' × 75'`,
     facing: 'West (30ft Central Avenue)',
     ratePerSqYd: 205,
   },
@@ -628,7 +638,7 @@ const COMPACT_PLOT_SPECS: CompactPlotSpec[] = [
     zone: 'east-inner-col',
     status: 'available',
     areaSqYds: 1000.0,
-    dimensions: '43m × 23m',
+    dimensions: `120' × 75'`,
     facing: 'West (30ft Central Avenue)',
     ratePerSqYd: 205,
   },
@@ -638,7 +648,7 @@ const COMPACT_PLOT_SPECS: CompactPlotSpec[] = [
     zone: 'east-inner-col',
     status: 'reserved',
     areaSqYds: 1000.0,
-    dimensions: '43m × 23m',
+    dimensions: `120' × 75'`,
     facing: 'West (30ft Central Avenue)',
     ratePerSqYd: 205,
   },
@@ -648,7 +658,7 @@ const COMPACT_PLOT_SPECS: CompactPlotSpec[] = [
     zone: 'east-inner-col',
     status: 'available',
     areaSqYds: 1000.0,
-    dimensions: '43m × 23m',
+    dimensions: `120' × 75'`,
     facing: 'West (30ft Central Avenue)',
     ratePerSqYd: 205,
   },
@@ -658,7 +668,7 @@ const COMPACT_PLOT_SPECS: CompactPlotSpec[] = [
     zone: 'east-inner-col',
     status: 'available',
     areaSqYds: 1000.0,
-    dimensions: '43m × 23m',
+    dimensions: `120' × 75'`,
     facing: 'West (30ft Central Avenue)',
     ratePerSqYd: 205,
   },
@@ -668,7 +678,7 @@ const COMPACT_PLOT_SPECS: CompactPlotSpec[] = [
     zone: 'east-inner-col',
     status: 'reserved',
     areaSqYds: 1000.0,
-    dimensions: '43m × 23m',
+    dimensions: `120' × 75'`,
     facing: 'West (30ft Central Avenue)',
     ratePerSqYd: 205,
   },
@@ -678,7 +688,7 @@ const COMPACT_PLOT_SPECS: CompactPlotSpec[] = [
     zone: 'east-inner-col',
     status: 'available',
     areaSqYds: 1000.0,
-    dimensions: '43m × 23m',
+    dimensions: `120' × 75'`,
     facing: 'West (30ft Central Avenue)',
     ratePerSqYd: 205,
   },
@@ -688,7 +698,7 @@ const COMPACT_PLOT_SPECS: CompactPlotSpec[] = [
     zone: 'east-inner-col',
     status: 'available',
     areaSqYds: 1000.0,
-    dimensions: '43m × 23m',
+    dimensions: `120' × 75'`,
     facing: 'West (30ft Central Avenue)',
     ratePerSqYd: 205,
   },
@@ -698,7 +708,7 @@ const COMPACT_PLOT_SPECS: CompactPlotSpec[] = [
     zone: 'east-inner-col',
     status: 'available',
     areaSqYds: 1517.06,
-    dimensions: '43m × 43m',
+    dimensions: `126'-8" × 122'-9"`,
     facing: 'South-West Corner (30ft Road)',
     ratePerSqYd: 220,
     extraTags: ['1,517.06 Sq. Yds', 'Corner Lot'],
@@ -711,7 +721,7 @@ const COMPACT_PLOT_SPECS: CompactPlotSpec[] = [
     zone: 'east-outer-col',
     status: 'available',
     areaSqYds: 1172.35,
-    dimensions: '43m × 34m',
+    dimensions: `122'-9" × 100'-10"`,
     facing: 'South-East Corner (30ft Road)',
     ratePerSqYd: 215,
     extraTags: ['1,172.35 Sq. Yds', 'Corner Lot'],
@@ -722,7 +732,7 @@ const COMPACT_PLOT_SPECS: CompactPlotSpec[] = [
     zone: 'east-outer-col',
     status: 'reserved',
     areaSqYds: 1000.0,
-    dimensions: '43m × 23m',
+    dimensions: `120' × 75'`,
     facing: 'East (30ft Road)',
     ratePerSqYd: 205,
   },
@@ -732,7 +742,7 @@ const COMPACT_PLOT_SPECS: CompactPlotSpec[] = [
     zone: 'east-outer-col',
     status: 'available',
     areaSqYds: 1000.0,
-    dimensions: '43m × 23m',
+    dimensions: `120' × 75'`,
     facing: 'East (30ft Road)',
     ratePerSqYd: 205,
   },
@@ -742,7 +752,7 @@ const COMPACT_PLOT_SPECS: CompactPlotSpec[] = [
     zone: 'east-outer-col',
     status: 'reserved',
     areaSqYds: 1000.0,
-    dimensions: '43m × 23m',
+    dimensions: `120' × 75'`,
     facing: 'East (30ft Road)',
     ratePerSqYd: 205,
   },
@@ -752,7 +762,7 @@ const COMPACT_PLOT_SPECS: CompactPlotSpec[] = [
     zone: 'east-outer-col',
     status: 'available',
     areaSqYds: 1000.0,
-    dimensions: '43m × 23m',
+    dimensions: `120' × 75'`,
     facing: 'East (30ft Road)',
     ratePerSqYd: 205,
   },
@@ -762,7 +772,7 @@ const COMPACT_PLOT_SPECS: CompactPlotSpec[] = [
     zone: 'east-outer-col',
     status: 'available',
     areaSqYds: 1000.0,
-    dimensions: '43m × 23m',
+    dimensions: `120' × 75'`,
     facing: 'East (30ft Road)',
     ratePerSqYd: 205,
   },
@@ -772,7 +782,7 @@ const COMPACT_PLOT_SPECS: CompactPlotSpec[] = [
     zone: 'east-outer-col',
     status: 'reserved',
     areaSqYds: 1000.0,
-    dimensions: '43m × 23m',
+    dimensions: `120' × 75'`,
     facing: 'East (30ft Road)',
     ratePerSqYd: 205,
   },
@@ -782,7 +792,7 @@ const COMPACT_PLOT_SPECS: CompactPlotSpec[] = [
     zone: 'east-outer-col',
     status: 'available',
     areaSqYds: 1000.0,
-    dimensions: '43m × 23m',
+    dimensions: `120' × 75'`,
     facing: 'East (30ft Road)',
     ratePerSqYd: 205,
   },
@@ -792,7 +802,7 @@ const COMPACT_PLOT_SPECS: CompactPlotSpec[] = [
     zone: 'east-outer-col',
     status: 'reserved',
     areaSqYds: 1000.0,
-    dimensions: '43m × 23m',
+    dimensions: `120' × 75'`,
     facing: 'East (30ft Road)',
     ratePerSqYd: 205,
   },
@@ -802,7 +812,7 @@ const COMPACT_PLOT_SPECS: CompactPlotSpec[] = [
     zone: 'east-outer-col',
     status: 'available',
     areaSqYds: 1000.0,
-    dimensions: '43m × 23m',
+    dimensions: `120' × 75'`,
     facing: 'East (30ft Road)',
     ratePerSqYd: 205,
   },
@@ -812,7 +822,7 @@ const COMPACT_PLOT_SPECS: CompactPlotSpec[] = [
     zone: 'east-north-front',
     status: 'reserved',
     areaSqYds: 922.69,
-    dimensions: '30m × 36m',
+    dimensions: `125'-2" × 90'-10"`,
     facing: 'North-East Corner (60ft / 30ft Road)',
     ratePerSqYd: 215,
     extraTags: ['922.69 Sq. Yds', 'Corner Lot'],
@@ -826,7 +836,7 @@ const COMPACT_PLOT_SPECS: CompactPlotSpec[] = [
     zone: 'gate-grand',
     status: 'available',
     areaSqYds: 7018.09,
-    dimensions: '178m × 88m',
+    dimensions: `584' × 289'`,
     facing: '40ft & 60ft Roads',
     ratePerSqYd: 250,
     note: 'North-east entrance agriculture parcel facing the main approach.',
@@ -838,7 +848,7 @@ const COMPACT_PLOT_SPECS: CompactPlotSpec[] = [
     zone: 'gate-grand',
     status: 'available',
     areaSqYds: 5814.77,
-    dimensions: '138m × 61m',
+    dimensions: `453' × 200'`,
     facing: '40ft & 60ft Roads',
     ratePerSqYd: 245,
     note: 'South-west entrance agriculture parcel flanking the main gate.',
@@ -856,6 +866,7 @@ function buildPlotEntry(spec: CompactPlotSpec): PlotMetadata {
   const zone = ZONE_DEFAULTS[spec.zone];
   const price = 0;
   const areaSqm = Math.round(spec.areaSqYds * SQ_YD_TO_SQ_M);
+  const areaSqFt = Math.round(spec.areaSqYds * SQ_YD_TO_SQ_FT);
   const formattedSqYds = formatSqYdsNumber(spec.areaSqYds);
   const label = spec.customLabel ?? `Plot ${spec.plotNumber}`;
 
@@ -870,10 +881,10 @@ function buildPlotEntry(spec: CompactPlotSpec): PlotMetadata {
     areaSqYds: spec.areaSqYds,
     areaSqm,
     dimensions: spec.dimensions,
-    elevation: 'Pad +0.34m',
+    elevation: `Pad +1'-1"`,
     facing: spec.facing,
     tags: [],
-    description: `${formattedSqYds} Sq. Yds (${areaSqm.toLocaleString('en-US')} m²) · ${zone.descriptionPrefix}${spec.note ? ` ${spec.note}` : ''}`,
+    description: `${formattedSqYds} Sq. Yds (${areaSqFt.toLocaleString('en-US')} Sq. Ft) · ${zone.descriptionPrefix}${spec.note ? ` ${spec.note}` : ''}`,
     hotspots: zone.hotspots,
   };
 }
@@ -966,7 +977,7 @@ export function resolvePlotMetadata(
       currency: 'PKR',
       areaSqm: bounds.measuredAreaSqm,
       dimensions: bounds.measuredDimensions,
-      elevation: `${bounds.max[1] >= 0 ? '+' : ''}${bounds.max[1].toFixed(2)}m`,
+      elevation: formatFeetInchesFromMeters(bounds.max[1]),
       facing: '360° Open Aspect',
       tags: ['Auto-Detected Mesh', 'Measured Bounds', 'Ready to Configure'],
       description: `Automatically discovered parcel "${meshName}" from the 3D scene graph.`,
@@ -980,8 +991,16 @@ export function formatPlotArea(plot: DiscoveredPlot): string {
   if (plot.areaSqYds != null) {
     return `${formatSqYdsNumber(plot.areaSqYds)} Sq. Yds`;
   }
-  const sqm = plot.areaSqm ?? plot.bounds.measuredAreaSqm;
-  return `${sqm.toLocaleString('en-US')} m²`;
+  const sqFt = Math.round((plot.areaSqm ?? plot.bounds.measuredAreaSqm) * SQ_M_TO_SQ_FT);
+  return `${sqFt.toLocaleString('en-US')} Sq. Ft`;
+}
+
+export function formatPlotAreaSqFt(plot: DiscoveredPlot): string {
+  const sqFt =
+    plot.areaSqYds != null
+      ? Math.round(plot.areaSqYds * SQ_YD_TO_SQ_FT)
+      : Math.round((plot.areaSqm ?? plot.bounds.measuredAreaSqm) * SQ_M_TO_SQ_FT);
+  return `${sqFt.toLocaleString('en-US')} Sq. Ft`;
 }
 
 export function formatPrice(price: number, currency = 'PKR'): string {

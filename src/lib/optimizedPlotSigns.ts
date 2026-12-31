@@ -460,11 +460,12 @@ uniform vec2 uAtlasCellSize;`
 
   const writeInstanceMatrices = (i: number) => {
     const p = plots[i];
-    const s = scales[i] * markerScale;
-    const yaw = useDynamicYaw ? currentYaw : (p.yaw ?? Math.PI / 2);
     const px = p.position[0];
     const py = p.position[1];
     const pz = p.position[2];
+
+    const s = scales[i] * markerScale;
+    const yaw = useDynamicYaw ? currentYaw : (p.yaw ?? Math.PI / 2);
 
     dummy.position.set(px, py, pz);
     dummy.rotation.set(0, yaw, 0);

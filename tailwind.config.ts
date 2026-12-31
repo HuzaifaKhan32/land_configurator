@@ -8,6 +8,12 @@ const config: Config = {
   ],
   theme: {
     extend: {
+      fontFamily: {
+        sans: ['var(--font-sans)', 'system-ui', '-apple-system', 'sans-serif'],
+        display: ['var(--font-display)', 'Georgia', 'serif'],
+        serif: ['var(--font-display)', 'Georgia', 'serif'],
+        technical: ['var(--font-technical)', 'system-ui', '-apple-system', 'sans-serif'],
+      },
       colors: {
         surface: {
           50: '#faf8f4',

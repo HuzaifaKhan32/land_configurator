@@ -7,7 +7,6 @@ import {
   BEHIND_COMPOUND_DIVIDERS,
   BEHIND_COMPOUND_POLYGON,
   SARENA_CITY_BOUNDARY_POLYGON,
-  SARENA_CITY_INTERIOR_TRACKS,
   type Point2D,
 } from '@/data/nearbyProjects';
 
@@ -76,12 +75,11 @@ function pushPillarBox(
 function buildNeighborBoundaryAssets() {
   const stuccoParts: THREE.BufferGeometry[] = [];
   const capParts: THREE.BufferGeometry[] = [];
-  const trackParts: THREE.BufferGeometry[] = [];
 
-  // 1. Sarena City (Sarina City) simple architectural boundary wall wrapping East & South walls
+  // 1. Sarena City (Sarina City) prominent architectural boundary wall wrapping East & South walls
   const sarenaPoly = SARENA_CITY_BOUNDARY_POLYGON;
-  const sarenaWallH = 2.35;
-  const sarenaWallT = 0.85;
+  const sarenaWallH = 4.2;
+  const sarenaWallT = 1.75;
 
   for (let i = 0; i < sarenaPoly.length; i++) {
     const a = sarenaPoly[i];
@@ -97,19 +95,23 @@ function buildNeighborBoundaryAssets() {
       const p0: Point2D = [a[0] + dx * t0, a[1] + dz * t0];
       const p1: Point2D = [a[0] + dx * t1, a[1] + dz * t1];
 
+      pushSegmentBox(capParts, a, p0, sarenaWallT + 0.9, 0.55, 0.2);
       pushSegmentBox(stuccoParts, a, p0, sarenaWallT, sarenaWallH, sarenaWallH * 0.5 - 0.1);
-      pushSegmentBox(capParts, a, p0, sarenaWallT + 0.32, 0.28, sarenaWallH + 0.04);
-      pushSegmentBox(stuccoParts, p1, b, sarenaWallT, sarenaWallH, sarenaWallH * 0.5 - 0.1);
-      pushSegmentBox(capParts, p1, b, sarenaWallT + 0.32, 0.28, sarenaWallH + 0.04);
+      pushSegmentBox(capParts, a, p0, sarenaWallT + 0.65, 0.48, sarenaWallH + 0.14);
 
-      pushPillarBox(stuccoParts, capParts, p0, 2.0, 4.4);
-      pushPillarBox(stuccoParts, capParts, p1, 2.0, 4.4);
+      pushSegmentBox(capParts, p1, b, sarenaWallT + 0.9, 0.55, 0.2);
+      pushSegmentBox(stuccoParts, p1, b, sarenaWallT, sarenaWallH, sarenaWallH * 0.5 - 0.1);
+      pushSegmentBox(capParts, p1, b, sarenaWallT + 0.65, 0.48, sarenaWallH + 0.14);
+
+      pushPillarBox(stuccoParts, capParts, p0, 3.2, 6.8);
+      pushPillarBox(stuccoParts, capParts, p1, 3.2, 6.8);
     } else {
+      pushSegmentBox(capParts, a, b, sarenaWallT + 0.9, 0.55, 0.2);
       pushSegmentBox(stuccoParts, a, b, sarenaWallT, sarenaWallH, sarenaWallH * 0.5 - 0.1);
-      pushSegmentBox(capParts, a, b, sarenaWallT + 0.32, 0.28, sarenaWallH + 0.04);
+      pushSegmentBox(capParts, a, b, sarenaWallT + 0.65, 0.48, sarenaWallH + 0.14);
     }
 
-    pushPillarBox(stuccoParts, capParts, a, 1.45, 3.05);
+    pushPillarBox(stuccoParts, capParts, a, 2.4, 5.4);
     const segLen = Math.hypot(b[0] - a[0], b[1] - a[1]);
     const steps = Math.max(1, Math.round(segLen / 38));
     for (let s = 1; s < steps; s++) {
@@ -119,30 +121,26 @@ function buildNeighborBoundaryAssets() {
         stuccoParts,
         capParts,
         [a[0] + (b[0] - a[0]) * t, a[1] + (b[1] - a[1]) * t],
-        1.25,
-        2.85
+        2.1,
+        4.9
       );
     }
   }
 
-  // Subtle compacted-sand layout tracks inside Sarina City echoing the satellite street plan
-  for (const [a, b] of SARENA_CITY_INTERIOR_TRACKS) {
-    pushSegmentBox(trackParts, a, b, 4.2, 0.16, 0.02, 0.6);
-  }
-
-  // 2. Behind ("Other Area") closed compound boundary wall & interior paddock dividers
+  // 2. Behind ("Other Area") prominent rear/north compound boundary wall & interior paddock dividers
   const behindPoly = BEHIND_COMPOUND_POLYGON;
-  const behindWallH = 2.25;
-  const behindWallT = 0.8;
+  const behindWallH = 4.0;
+  const behindWallT = 1.7;
 
   for (let i = 0; i < behindPoly.length; i++) {
     const a = behindPoly[i];
     const b = behindPoly[(i + 1) % behindPoly.length];
 
+    pushSegmentBox(capParts, a, b, behindWallT + 0.85, 0.52, 0.2);
     pushSegmentBox(stuccoParts, a, b, behindWallT, behindWallH, behindWallH * 0.5 - 0.1);
-    pushSegmentBox(capParts, a, b, behindWallT + 0.3, 0.26, behindWallH + 0.03);
+    pushSegmentBox(capParts, a, b, behindWallT + 0.6, 0.46, behindWallH + 0.13);
 
-    pushPillarBox(stuccoParts, capParts, a, 1.4, 2.95);
+    pushPillarBox(stuccoParts, capParts, a, 2.35, 5.2);
     const segLen = Math.hypot(b[0] - a[0], b[1] - a[1]);
     const steps = Math.max(1, Math.round(segLen / 34));
     for (let s = 1; s < steps; s++) {
@@ -151,52 +149,43 @@ function buildNeighborBoundaryAssets() {
         stuccoParts,
         capParts,
         [a[0] + (b[0] - a[0]) * t, a[1] + (b[1] - a[1]) * t],
-        1.2,
-        2.75
+        2.0,
+        4.7
       );
     }
   }
 
-  // Low interior subdivision walls forming the 3-column rectangular walled plots/paddocks
-  const divWallH = 1.45;
-  const divWallT = 0.45;
+  // Interior subdivision walls forming the 3-column rectangular walled plots/paddocks
+  const divWallH = 2.4;
+  const divWallT = 0.95;
   for (const [a, b] of BEHIND_COMPOUND_DIVIDERS) {
-    pushSegmentBox(stuccoParts, a, b, divWallT, divWallH, divWallH * 0.5 - 0.1, 0.15);
-    pushSegmentBox(capParts, a, b, divWallT + 0.18, 0.18, divWallH + 0.01, 0.15);
+    pushSegmentBox(stuccoParts, a, b, divWallT, divWallH, divWallH * 0.5 - 0.1, 0.2);
+    pushSegmentBox(capParts, a, b, divWallT + 0.4, 0.3, divWallH + 0.05, 0.2);
   }
 
   return {
     geometries: {
       stucco: mergeList(stuccoParts),
       cap: mergeList(capParts),
-      tracks: mergeList(trackParts),
     },
     materials: {
       stucco: new THREE.MeshStandardMaterial({
-        color: '#EDE2CE',
-        roughness: 0.88,
+        color: '#F5EFE2',
+        roughness: 0.86,
         metalness: 0.01,
       }),
       cap: new THREE.MeshStandardMaterial({
-        color: '#9F7450',
-        roughness: 0.85,
+        color: '#6E492D',
+        roughness: 0.82,
         metalness: 0.02,
-      }),
-      tracks: new THREE.MeshStandardMaterial({
-        color: '#CFAF7E',
-        roughness: 0.96,
-        metalness: 0,
-        polygonOffset: true,
-        polygonOffsetFactor: -1,
-        polygonOffsetUnits: -1,
       }),
     },
   };
 }
 
 /**
- * Renders the simple architectural boundary walls for Sarina City (wrapping East & South)
- * and the closed Behind ("Other Area") compound with interior paddock walls in 3 draw calls.
+ * Renders the simple architectural boundary walls for Sarina City (boundary only, no interior roads)
+ * and the closed Behind ("Other Area") compound with interior paddock walls in 2 draw calls.
  */
 export const NeighborBoundaries = memo(function NeighborBoundaries({
   isMobile = false,
@@ -216,14 +205,6 @@ export const NeighborBoundaries = memo(function NeighborBoundaries({
 
   return (
     <group name="NeighborBoundaries">
-      {g.tracks && (
-        <mesh
-          geometry={g.tracks}
-          material={m.tracks}
-          receiveShadow={!isMobile}
-          raycast={noopRaycast}
-        />
-      )}
       {g.stucco && (
         <mesh
           geometry={g.stucco}

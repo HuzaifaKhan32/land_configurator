@@ -154,11 +154,24 @@ function extractPlotNumber(plot: DiscoveredPlot): number | null {
   return match ? Number(match[1]) : null;
 }
 
-function formatFeetInches(meters: number): string {
+export function formatFeetInches(meters: number): string {
   const totalInches = Math.round(meters / 0.0254);
   const feet = Math.floor(totalInches / 12);
   const inches = totalInches % 12;
   return inches === 0 ? `${feet}'` : `${feet}'-${inches}"`;
+}
+
+function compassSideLabel(outNormal: [number, number]): string {
+  const [nx, nz] = outNormal;
+  const angle = (Math.atan2(nz, nx) * 180) / Math.PI; // 0=+X(East), -90=-Z(North), 90=+Z(South), ±180=-X(West)
+  if (angle >= -22.5 && angle < 22.5) return 'East';
+  if (angle >= 22.5 && angle < 67.5) return 'SE';
+  if (angle >= 67.5 && angle < 112.5) return 'South';
+  if (angle >= 112.5 && angle < 157.5) return 'SW';
+  if (angle >= 157.5 || angle < -157.5) return 'West';
+  if (angle >= -157.5 && angle < -112.5) return 'NW';
+  if (angle >= -112.5 && angle < -67.5) return 'North';
+  return 'NE';
 }
 
 function parseLabelFeet(label: string): number {
@@ -315,4 +328,114 @@ export function getFocusedPlotEdgeDimensions(plot: DiscoveredPlot): PlotEdgeDime
     label: normalizeLabelKey(edge.label),
     lengthM: edge.lengthM,
   }));
+}
+
+/**
+ * Returns ALL outer edge dimensions for a plot in surveyed feet & inches
+ * (never collapsing equal opposite sides) with concise compass side labels.
+ */
+export function getPlotAllEdgeDimensions(
+  plot: DiscoveredPlot
+): Array<PlotEdgeDimension & { side: string }> {
+  const rawPts = plot.bounds.footprint;
+  if (!rawPts || rawPts.length < 3) return [];
+
+  const poly = signedAreaXZ(rawPts) < 0 ? [...rawPts].reverse() : rawPts;
+  interface RawEdge {
+    a: [number, number];
+    b: [number, number];
+    outNormal: [number, number];
+    lengthM: number;
+    label: string;
+  }
+
+  const edges: RawEdge[] = [];
+  for (let i = 0; i < poly.length; i++) {
+    const a = poly[i];
+    const b = poly[(i + 1) % poly.length];
+    const dx = b[0] - a[0];
+    const dz = b[1] - a[1];
+    const len = Math.hypot(dx, dz);
+    if (len < 2.5) continue;
+    edges.push({
+      a,
+      b,
+      outNormal: [dz / len, -dx / len],
+      lengthM: len,
+      label: '',
+    });
+  }
+
+  if (edges.length === 0) return [];
+
+  const plotNumber = extractPlotNumber(plot);
+  const officialSpecs = plotNumber !== null ? OFFICIAL_IRREGULAR_PLOT_EDGES[plotNumber] : undefined;
+
+  if (officialSpecs && officialSpecs.length === edges.length) {
+    const pairs: Array<{ ei: number; si: number; dot: number }> = [];
+    for (let ei = 0; ei < edges.length; ei++) {
+      const [enx, enz] = edges[ei].outNormal;
+      for (let si = 0; si < officialSpecs.length; si++) {
+        const [sdx, sdz] = officialSpecs[si].dir;
+        const sLen = Math.hypot(sdx, sdz) || 1;
+        pairs.push({ ei, si, dot: (enx * sdx + enz * sdz) / sLen });
+      }
+    }
+    pairs.sort((p1, p2) => p2.dot - p1.dot);
+
+    const usedEdges = new Set<number>();
+    const usedSpecs = new Set<number>();
+    for (const pair of pairs) {
+      if (usedEdges.has(pair.ei) || usedSpecs.has(pair.si)) continue;
+      usedEdges.add(pair.ei);
+      usedSpecs.add(pair.si);
+      edges[pair.ei].label = officialSpecs[pair.si].label;
+    }
+  } else if (
+    plotNumber !== null &&
+    STANDARD_1000_SQYD_PLOTS.has(plotNumber) &&
+    edges.length === 4
+  ) {
+    const order = [0, 1, 2, 3].sort((i, j) => edges[j].lengthM - edges[i].lengthM);
+    edges[order[0]].label = `120'`;
+    edges[order[1]].label = `120'`;
+    edges[order[2]].label = `75'`;
+    edges[order[3]].label = `75'`;
+  }
+
+  return edges.map((edge) => ({
+    a: edge.a,
+    b: edge.b,
+    outNormal: edge.outNormal,
+    label: normalizeLabelKey(edge.label || formatFeetInches(edge.lengthM)),
+    lengthM: edge.lengthM,
+    side: compassSideLabel(edge.outNormal),
+  }));
+}
+
+/**
+ * Formats the plot's headline dimensions strictly in feet & inches (never meters).
+ */
+export function formatPlotDimensionsFeet(plot: DiscoveredPlot): string {
+  const plotNumber = extractPlotNumber(plot);
+  if (plotNumber !== null && STANDARD_1000_SQYD_PLOTS.has(plotNumber)) {
+    return `120' × 75'`;
+  }
+
+  if (plot.dimensions && !/\dm\b/i.test(plot.dimensions) && !/\dm\s*×/i.test(plot.dimensions)) {
+    return plot.dimensions;
+  }
+
+  const all = getPlotAllEdgeDimensions(plot);
+  if (all.length >= 2) {
+    const uniqueSorted = Array.from(
+      new Map(all.map((e) => [e.label, e])).values()
+    ).sort((a, b) => b.lengthM - a.lengthM);
+    if (uniqueSorted.length >= 2) {
+      return `${uniqueSorted[0].label} × ${uniqueSorted[1].label}`;
+    }
+    return uniqueSorted[0].label;
+  }
+
+  return `${formatFeetInches(plot.bounds.size[0])} × ${formatFeetInches(plot.bounds.size[2])}`;
 }

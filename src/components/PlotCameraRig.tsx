@@ -1,13 +1,17 @@
 'use client';
 
-import { useEffect, useMemo, useRef, type ComponentRef } from 'react';
+import { useEffect, useLayoutEffect, useMemo, useRef, type ComponentRef } from 'react';
 import { OrbitControls } from '@react-three/drei';
 import { useFrame, useThree } from '@react-three/fiber';
 import * as THREE from 'three';
 import {
+  AERIAL_ARRIVAL_DURATION,
+  AERIAL_ARRIVAL_FADE_PROGRESS,
   collectPlotsFootprintPoints,
+  computeAerialArrivalStartRadius,
   computePerspectivePose,
   computePlotsBoundingBox,
+  sampleAerialArrivalPose,
 } from '@/lib/fitPlanToCamera';
 import {
   computeHotspotCamera,
@@ -29,8 +33,12 @@ interface PlotCameraRigProps {
   viewMode: ViewMode;
   interactionMode?: CameraInteractionMode;
   isAutoOrbiting?: boolean;
+  isArrivalActive?: boolean;
+  isSceneReady?: boolean;
   onAutoOrbitChange?: (active: boolean) => void;
   onTransitionStateChange?: (isTransitioning: boolean) => void;
+  onArrivalFadeStart?: () => void;
+  onArrivalComplete?: () => void;
 }
 
 interface ActiveTransition {
@@ -81,14 +89,33 @@ export function PlotCameraRig({
   viewMode,
   interactionMode = 'pan',
   isAutoOrbiting = false,
+  isArrivalActive = false,
+  isSceneReady = true,
   onAutoOrbitChange,
   onTransitionStateChange,
+  onArrivalFadeStart,
+  onArrivalComplete,
 }: PlotCameraRigProps) {
   const controlsRef = useRef<ComponentRef<typeof OrbitControls>>(null);
   const transitionRef = useRef<ActiveTransition | null>(null);
   const initializedRef = useRef(false);
   const userInteractedRef = useRef(false);
   const lastNonceRef = useRef(-1);
+
+  // Aerial arrival sequence tracking (zero React re-renders / zero GC allocations)
+  const isArrivalActiveRef = useRef(isArrivalActive);
+  isArrivalActiveRef.current = isArrivalActive;
+  const isSceneReadyRef = useRef(isSceneReady);
+  isSceneReadyRef.current = isSceneReady;
+  const onArrivalFadeStartRef = useRef(onArrivalFadeStart);
+  onArrivalFadeStartRef.current = onArrivalFadeStart;
+  const onArrivalCompleteRef = useRef(onArrivalComplete);
+  onArrivalCompleteRef.current = onArrivalComplete;
+  const arrivalElapsedRef = useRef(0);
+  const arrivalFadeSentRef = useRef(false);
+  const arrivalDoneRef = useRef(!isArrivalActive);
+  const arrivalPosRef = useRef(new THREE.Vector3());
+  const arrivalTargetRef = useRef(new THREE.Vector3());
 
   // Kinetic drag inertia tracking (zero React re-renders)
   const isDraggingRef = useRef(false);
@@ -135,10 +162,39 @@ export function PlotCameraRig({
         overviewPose.maxDistance,
         topOverviewPose.maxDistance,
         activeOverviewPose.maxDistance,
+        Math.round(overviewPose.distance * 1.65),
         780
       ),
-    [overviewPose.maxDistance, topOverviewPose.maxDistance, activeOverviewPose.maxDistance]
+    [
+      overviewPose.distance,
+      overviewPose.maxDistance,
+      topOverviewPose.maxDistance,
+      activeOverviewPose.maxDistance,
+    ]
   );
+
+  const arrivalMaxDistance = useMemo(
+    () =>
+      Math.max(
+        maxAllowedDistance,
+        Math.round(computeAerialArrivalStartRadius(overviewPose, planBox) * 1.15)
+      ),
+    [maxAllowedDistance, overviewPose, planBox]
+  );
+
+  // Sync external arrival cancellation (e.g., user clicked "Enter masterplan" or reduced-motion)
+  useEffect(() => {
+    if (!isArrivalActive && !arrivalDoneRef.current) {
+      arrivalDoneRef.current = true;
+    }
+  }, [isArrivalActive]);
+
+  // Wake renderer immediately when scene finishes loading during aerial arrival
+  useEffect(() => {
+    if (isSceneReady && isArrivalActive && !arrivalDoneRef.current) {
+      invalidate();
+    }
+  }, [isSceneReady, isArrivalActive, invalidate]);
 
   // Wake renderer whenever auto-orbit toggles on
   useEffect(() => {
@@ -149,20 +205,39 @@ export function PlotCameraRig({
     }
   }, [isAutoOrbiting, invalidate]);
 
-  // Re-center and fit camera cleanly on load, resize, and orientation change
-  useEffect(() => {
+  // Position camera cleanly before frame 1 paints (Phase A high oblique when arriving, or default pose)
+  useLayoutEffect(() => {
     if (!sceneBounds || !planBox) return;
     if (initializedRef.current && (userInteractedRef.current || cameraCommand.nonce > 0)) return;
     initializedRef.current = true;
 
-    camera.position.copy(activeOverviewPose.position);
-    if (controlsRef.current) {
-      controlsRef.current.target.copy(activeOverviewPose.target);
-      controlsRef.current.minDistance = activeOverviewPose.minDistance;
-      controlsRef.current.maxDistance = maxAllowedDistance;
-      controlsRef.current.update();
+    if (isArrivalActiveRef.current && !arrivalDoneRef.current) {
+      sampleAerialArrivalPose(
+        activeOverviewPose,
+        planBox,
+        0,
+        arrivalPosRef.current,
+        arrivalTargetRef.current
+      );
+      camera.position.copy(arrivalPosRef.current);
+      if (controlsRef.current) {
+        controlsRef.current.target.copy(arrivalTargetRef.current);
+        controlsRef.current.minDistance = activeOverviewPose.minDistance;
+        controlsRef.current.maxDistance = arrivalMaxDistance;
+        controlsRef.current.update();
+      } else {
+        camera.lookAt(arrivalTargetRef.current);
+      }
     } else {
-      camera.lookAt(activeOverviewPose.target);
+      camera.position.copy(activeOverviewPose.position);
+      if (controlsRef.current) {
+        controlsRef.current.target.copy(activeOverviewPose.target);
+        controlsRef.current.minDistance = activeOverviewPose.minDistance;
+        controlsRef.current.maxDistance = maxAllowedDistance;
+        controlsRef.current.update();
+      } else {
+        camera.lookAt(activeOverviewPose.target);
+      }
     }
     invalidate();
   }, [
@@ -170,6 +245,7 @@ export function PlotCameraRig({
     planBox,
     activeOverviewPose,
     maxAllowedDistance,
+    arrivalMaxDistance,
     camera,
     cameraCommand.nonce,
     invalidate,
@@ -181,6 +257,11 @@ export function PlotCameraRig({
     lastNonceRef.current = cameraCommand.nonce;
 
     if (cameraCommand.nonce === 0) return;
+
+    // Cancel aerial arrival immediately if a command fires (e.g. deep link or toolbar action)
+    if (!arrivalDoneRef.current) {
+      arrivalDoneRef.current = true;
+    }
 
     const currentTarget = controlsRef.current
       ? controlsRef.current.target.clone()
@@ -218,7 +299,9 @@ export function PlotCameraRig({
       const [tx, ty, tz] = cameraCommand.targetPoint;
       nextPose = {
         target: new THREE.Vector3(tx, ty + 1, tz),
-        position: new THREE.Vector3(tx + 175, ty + 148, tz),
+        position: cameraCommand.cameraPosition
+          ? new THREE.Vector3(...cameraCommand.cameraPosition)
+          : new THREE.Vector3(tx + 175, ty + 148, tz),
       };
     }
 
@@ -320,6 +403,60 @@ export function PlotCameraRig({
     if (!controls) return;
 
     const dt = Math.min(Math.max(delta, 0.001), 0.05);
+
+    // 0) Choreographed 3-phase aerial arrival directly on the live 3D masterplan
+    if (isArrivalActiveRef.current && !arrivalDoneRef.current) {
+      if (!isSceneReadyRef.current) {
+        arrivalElapsedRef.current = 0;
+        sampleAerialArrivalPose(
+          activeOverviewPose,
+          planBox,
+          0,
+          arrivalPosRef.current,
+          arrivalTargetRef.current
+        );
+        camera.position.copy(arrivalPosRef.current);
+        controls.target.copy(arrivalTargetRef.current);
+        controls.maxDistance = arrivalMaxDistance;
+        controls.update();
+        lastFrameCamPosRef.current.copy(camera.position);
+        lastFrameTargetRef.current.copy(controls.target);
+        return;
+      }
+
+      arrivalElapsedRef.current += dt;
+      const u = Math.min(1, arrivalElapsedRef.current / AERIAL_ARRIVAL_DURATION);
+      sampleAerialArrivalPose(
+        activeOverviewPose,
+        planBox,
+        u,
+        arrivalPosRef.current,
+        arrivalTargetRef.current
+      );
+      camera.position.copy(arrivalPosRef.current);
+      controls.target.copy(arrivalTargetRef.current);
+      controls.maxDistance = arrivalMaxDistance;
+      controls.update();
+
+      if (u >= AERIAL_ARRIVAL_FADE_PROGRESS && !arrivalFadeSentRef.current) {
+        arrivalFadeSentRef.current = true;
+        onArrivalFadeStartRef.current?.();
+      }
+
+      if (u >= 1) {
+        controls.target.copy(activeOverviewPose.target);
+        camera.position.copy(activeOverviewPose.position);
+        controls.maxDistance = maxAllowedDistance;
+        controls.update();
+        arrivalDoneRef.current = true;
+        onArrivalCompleteRef.current?.();
+      }
+
+      lastFrameCamPosRef.current.copy(camera.position);
+      lastFrameTargetRef.current.copy(controls.target);
+      invalidate();
+      return;
+    }
 
     // 1) Active cinematic jumping arc (or smooth) fly-to transition
     const tr = transitionRef.current;
@@ -479,9 +616,22 @@ export function PlotCameraRig({
     }
   });
 
-  // Always prevent context menu on right-drag 360° orbit + cancel auto-orbit on wheel/pointerdown
+  // Always prevent context menu on right-drag 360° orbit + cancel auto-orbit/arrival on user input
   useEffect(() => {
     const el = gl.domElement;
+
+    const interruptArrival = () => {
+      if (isArrivalActiveRef.current && isSceneReadyRef.current && !arrivalDoneRef.current) {
+        arrivalDoneRef.current = true;
+        userInteractedRef.current = true;
+        if (!arrivalFadeSentRef.current) {
+          arrivalFadeSentRef.current = true;
+          onArrivalFadeStartRef.current?.();
+        }
+        onArrivalCompleteRef.current?.();
+        invalidate();
+      }
+    };
 
     const onContextMenu = (e: MouseEvent) => {
       e.preventDefault();
@@ -490,27 +640,35 @@ export function PlotCameraRig({
     const onWheel = () => {
       panVelRef.current.set(0, 0);
       azVelRef.current = 0;
+      interruptArrival();
       if (isAutoOrbitingRef.current) {
         onAutoOrbitChangeRef.current?.(false);
       }
     };
 
     const onPointerDown = () => {
+      interruptArrival();
       if (isAutoOrbitingRef.current) {
         onAutoOrbitChangeRef.current?.(false);
       }
     };
 
+    const onTouchStart = () => {
+      interruptArrival();
+    };
+
     el.addEventListener('contextmenu', onContextMenu);
     el.addEventListener('wheel', onWheel, { passive: true });
     el.addEventListener('pointerdown', onPointerDown, { passive: true });
+    el.addEventListener('touchstart', onTouchStart, { passive: true });
 
     return () => {
       el.removeEventListener('contextmenu', onContextMenu);
       el.removeEventListener('wheel', onWheel);
       el.removeEventListener('pointerdown', onPointerDown);
+      el.removeEventListener('touchstart', onTouchStart);
     };
-  }, [gl.domElement]);
+  }, [gl.domElement, invalidate]);
 
   // Lightweight two-finger touch twist heading rotation in Pan mode on mobile devices
   useEffect(() => {
@@ -588,6 +746,7 @@ export function PlotCameraRig({
     <OrbitControls
       ref={controlsRef}
       makeDefault
+      enabled={!isArrivalActive || Boolean(isSceneReady)}
       enableRotate
       minAzimuthAngle={-Infinity}
       maxAzimuthAngle={Infinity}
@@ -599,7 +758,7 @@ export function PlotCameraRig({
       minPolarAngle={0.002}
       maxPolarAngle={1.32}
       minDistance={isFocused ? 22 : activeOverviewPose.minDistance}
-      maxDistance={maxAllowedDistance}
+      maxDistance={isArrivalActive ? arrivalMaxDistance : maxAllowedDistance}
       zoomSpeed={1.15}
       panSpeed={1.45}
       rotateSpeed={0.8}
@@ -628,6 +787,14 @@ export function PlotCameraRig({
             }
       }
       onStart={() => {
+        if (isArrivalActiveRef.current && isSceneReadyRef.current && !arrivalDoneRef.current) {
+          arrivalDoneRef.current = true;
+          if (!arrivalFadeSentRef.current) {
+            arrivalFadeSentRef.current = true;
+            onArrivalFadeStartRef.current?.();
+          }
+          onArrivalCompleteRef.current?.();
+        }
         if (transitionRef.current) {
           transitionRef.current = null;
           onTransitionStateChange?.(false);

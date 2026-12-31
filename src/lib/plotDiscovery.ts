@@ -5,6 +5,7 @@ import {
   findPlotMetadataByName,
   resolvePlotMetadata,
 } from '@/data/plots';
+import { formatFeetInches } from '@/lib/plotDimensions';
 import type {
   DiscoveredPlot,
   HotspotPin,
@@ -291,7 +292,7 @@ function boxToPlotBounds(box: THREE.Box3, meshes: THREE.Mesh[]): PlotBoundsInfo 
   const { footprint, centroid } = extractTopFootprintPolygon(meshes, box);
   const polygonArea = Math.abs(signedAreaXZ(footprint));
   const measuredAreaSqm = Math.max(1, Math.round(polygonArea > 1 ? polygonArea : width * depth));
-  const measuredDimensions = `${Math.round(width)}m × ${Math.round(depth)}m`;
+  const measuredDimensions = `${formatFeetInches(width)} × ${formatFeetInches(depth)}`;
 
   return {
     center: [center.x, center.y, center.z],

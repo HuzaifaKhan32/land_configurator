@@ -1,10 +1,28 @@
 import type { Metadata, Viewport } from 'next';
+import { Instrument_Serif, Manrope } from 'next/font/google';
 import './globals.css';
 
+const manrope = Manrope({
+  subsets: ['latin'],
+  weight: ['400', '500', '600', '700', '800'],
+  variable: '--font-manrope',
+  display: 'swap',
+  fallback: ['system-ui', '-apple-system', 'Segoe UI', 'sans-serif'],
+});
+
+const instrumentSerif = Instrument_Serif({
+  subsets: ['latin'],
+  weight: '400',
+  style: ['normal', 'italic'],
+  variable: '--font-instrument-serif',
+  display: 'swap',
+  fallback: ['Georgia', 'Times New Roman', 'serif'],
+});
+
 export const metadata: Metadata = {
-  title: 'Al Jannat Farmhouse Discovery | Interactive 3D Land & Plot Showcase',
+  title: 'Al Jannat Farmhouse Discovery | Gadap, Karachi — Interactive 3D Masterplan',
   description:
-    'Explore 48 farmhouse land parcels at Al Jannat Farmhouse Discovery in interactive 3D with availability filters, 90-degree top-down plot inspection, and site highlights.',
+    'Explore 48 farmhouse land parcels at Al Jannat Farmhouse Discovery in Gadap, Karachi in interactive 3D with availability filters, 90-degree top-down plot inspection, and site highlights.',
 };
 
 export const viewport: Viewport = {
@@ -13,7 +31,7 @@ export const viewport: Viewport = {
   maximumScale: 1,
   userScalable: false,
   viewportFit: 'cover',
-  themeColor: '#16120c',
+  themeColor: '#24251D',
 };
 
 export default function RootLayout({
@@ -22,11 +40,21 @@ export default function RootLayout({
   children: React.ReactNode;
 }>) {
   return (
-    <html lang="en" suppressHydrationWarning>
+    <html
+      lang="en"
+      className={`${manrope.variable} ${instrumentSerif.variable}`}
+      suppressHydrationWarning
+    >
       <head>
         <link
           rel="preload"
-          href="/images/logos/al-jannat-logo.webp"
+          href="/images/logos/al-jannat-logo-replaced.webp"
+          as="image"
+          fetchPriority="high"
+        />
+        <link
+          rel="preload"
+          href="/images/logos/Gate.webp"
           as="image"
           fetchPriority="high"
         />
@@ -54,7 +82,7 @@ export default function RootLayout({
       </head>
       <body
         suppressHydrationWarning
-        className="bg-[#ede6d8] font-sans text-[#262019] antialiased selection:bg-emerald-700/20"
+        className="bg-[#24251D] font-sans text-[#262019] antialiased selection:bg-emerald-700/20"
       >
         {children}
       </body>

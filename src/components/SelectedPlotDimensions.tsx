@@ -93,8 +93,8 @@ export const SelectedPlotDimensionsOverlay = memo(function SelectedPlotDimension
                 dominantBaseline="central"
                 fill="#FFFFFF"
                 fontSize="11"
-                fontWeight="800"
-                fontFamily="system-ui, -apple-system, sans-serif"
+                fontWeight="700"
+                fontFamily="var(--font-technical), system-ui, -apple-system, sans-serif"
                 style={{ fontVariantNumeric: 'tabular-nums' }}
               >
                 {edge.label}

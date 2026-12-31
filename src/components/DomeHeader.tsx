@@ -2,18 +2,26 @@
 
 import { memo, useEffect, useRef, useState } from 'react';
 import {
-  Box,
   Compass,
+  CreditCard,
+  Info,
   LayoutGrid,
   Map as MapIcon,
   Move,
   Orbit,
   Rotate3d,
   RotateCcw,
+  SlidersHorizontal,
+  Trees,
 } from 'lucide-react';
 import { PlotSearchBox } from '@/components/PlotSearchBox';
 import { PERSPECTIVE_VIEWS } from '@/lib/fitPlanToCamera';
-import type { CameraInteractionMode, DiscoveredPlot, ViewMode } from '@/types/plot';
+import type {
+  CameraInteractionMode,
+  DiscoveredPlot,
+  InfoPanelTab,
+  ViewMode,
+} from '@/types/plot';
 
 interface DomeHeaderProps {
   plots: DiscoveredPlot[];
@@ -22,10 +30,12 @@ interface DomeHeaderProps {
   viewMode: ViewMode;
   interactionMode?: CameraInteractionMode;
   isAutoOrbiting?: boolean;
+  activeInfoTab?: InfoPanelTab | null;
   isPlanOpen?: boolean;
   onSwitchViewMode: (mode: ViewMode) => void;
   onToggleInteractionMode?: () => void;
   onToggleAutoOrbit?: () => void;
+  onOpenInfoTab?: (tab: InfoPanelTab) => void;
   onSelectPlot: (meshName: string) => void;
   onResetToOverview: () => void;
   onViewPlan: () => void;
@@ -35,6 +45,19 @@ interface DomeHeaderProps {
 
 const TAB_BTN_BASE_CLASS =
   'group relative flex h-9 w-9 items-center justify-center rounded-xl text-[#111111] transition-all duration-200 focus:outline-none focus-visible:ring-2 focus-visible:ring-[#111111]/40 active:scale-95 sm:h-10 sm:w-10';
+
+const HEADER_INFO_BTN_BASE =
+  'inline-flex shrink-0 items-center gap-1 whitespace-nowrap rounded-full px-2 py-1 text-[10px] font-semibold tracking-[0.02em] text-[#111111] transition-all duration-200 focus:outline-none focus-visible:ring-2 focus-visible:ring-[#111111]/40 active:scale-95 sm:gap-1.5 sm:px-3 sm:py-1.5 sm:text-xs';
+const HEADER_INFO_BTN_ACTIVE =
+  'bg-gradient-to-br from-[#fffef2] via-[#fef9c3] to-[#fde68a] text-[#111111] ring-1 ring-white/90 shadow-[0_2px_10px_rgba(254,240,138,0.55),inset_0_1px_0_rgba(255,255,255,0.9)]';
+const HEADER_INFO_BTN_IDLE =
+  'bg-transparent text-[#111111]/90 hover:bg-[#fffef2]/40 hover:text-[#111111]';
+
+const HEADER_INFO_TABS: Array<{ id: InfoPanelTab; label: string; icon: typeof Info }> = [
+  { id: 'about', label: 'About', icon: Info },
+  { id: 'land', label: 'About Land', icon: Trees },
+  { id: 'payment', label: 'Payment Plan', icon: CreditCard },
+];
 const TAB_BTN_ACTIVE_CLASS =
   'bg-gradient-to-br from-[#fffef2] via-[#fef9c3] to-[#fde68a] text-[#111111] ring-1 ring-white/90 shadow-[0_2px_10px_rgba(254,240,138,0.55),inset_0_1px_0_rgba(255,255,255,0.9)]';
 const TAB_BTN_IDLE_CLASS =
@@ -58,10 +81,12 @@ export const DomeHeader = memo(function DomeHeader({
   viewMode,
   interactionMode = 'pan',
   isAutoOrbiting = false,
+  activeInfoTab = null,
   isPlanOpen = false,
   onSwitchViewMode,
   onToggleInteractionMode,
   onToggleAutoOrbit,
+  onOpenInfoTab,
   onSelectPlot,
   onResetToOverview,
   onViewPlan,
@@ -70,31 +95,36 @@ export const DomeHeader = memo(function DomeHeader({
 }: DomeHeaderProps) {
   const [isSearchExpanded, setIsSearchExpanded] = useState(false);
   const [isViewsOpen, setIsViewsOpen] = useState(false);
+  const [isToolsOpen, setIsToolsOpen] = useState(false);
   const navRef = useRef<HTMLElement>(null);
 
   useEffect(() => {
     if (hasSelectedPlot) {
       setIsSearchExpanded(false);
       setIsViewsOpen(false);
+      setIsToolsOpen(false);
     }
   }, [hasSelectedPlot]);
 
   useEffect(() => {
     if (isSearchExpanded) {
       setIsViewsOpen(false);
+      setIsToolsOpen(false);
     }
   }, [isSearchExpanded]);
 
   useEffect(() => {
-    if (!isViewsOpen) return;
+    if (!isViewsOpen && !isToolsOpen) return;
     const handleOutside = (e: PointerEvent) => {
       if (navRef.current && !navRef.current.contains(e.target as Node)) {
         setIsViewsOpen(false);
+        setIsToolsOpen(false);
       }
     };
     const handleKey = (e: KeyboardEvent) => {
       if (e.key === 'Escape') {
         setIsViewsOpen(false);
+        setIsToolsOpen(false);
       }
     };
     document.addEventListener('pointerdown', handleOutside);
@@ -103,14 +133,14 @@ export const DomeHeader = memo(function DomeHeader({
       document.removeEventListener('pointerdown', handleOutside);
       window.removeEventListener('keydown', handleKey);
     };
-  }, [isViewsOpen]);
+  }, [isViewsOpen, isToolsOpen]);
 
   const isHeaderVisible = isRevealed && !hasSelectedPlot;
-  const isAerialActive = viewMode === '3d' && !isPlanOpen && !isAutoOrbiting;
-  const isTopActive = viewMode === 'top' && !isPlanOpen && !isAutoOrbiting;
+  const isTopActive = viewMode === 'top' && !isPlanOpen && !isAutoOrbiting && !activeInfoTab;
   const isCustomViewActive =
-    viewMode !== '3d' && viewMode !== 'top' && !isPlanOpen && !isAutoOrbiting;
+    viewMode !== '3d' && !isPlanOpen && !isAutoOrbiting && !activeInfoTab;
   const isOrbitDrag = interactionMode === 'orbit';
+  const hasActiveTool = isAutoOrbiting || isOrbitDrag;
 
   // On desktop (md+), logo & left tab bar remain visible while search card is open.
   // On mobile (< md), they exit first and re-enter after the search bar collapses.
@@ -129,7 +159,6 @@ export const DomeHeader = memo(function DomeHeader({
   return (
     <>
       <header
-        aria-hidden={!isHeaderVisible || undefined}
         className="pointer-events-none fixed left-[calc(env(safe-area-inset-left)+0.75rem)] right-[calc(env(safe-area-inset-right)+0.75rem)] top-[calc(env(safe-area-inset-top)+0.625rem)] z-30 sm:left-4 sm:right-4 sm:top-[calc(env(safe-area-inset-top)+0.875rem)] lg:left-5 lg:right-5"
       >
         {/* Shared normalized clipPath for Omega dome frosted glass */}
@@ -142,14 +171,14 @@ export const DomeHeader = memo(function DomeHeader({
         </svg>
 
         <div className="relative flex min-h-[58px] w-full items-center justify-center sm:min-h-[68px] md:min-h-[76px]">
-          {/* Center Omega-Shaped Brand Logo Dome */}
+          {/* Center Brand Logo Dome — fades in cleanly with header once loading screen completes */}
           <div
-            className={`absolute left-1/2 -translate-x-1/2 ease-[cubic-bezier(0.22,1,0.36,1)] ${logoAnimClass} ${
+            className={`absolute left-1/2 -translate-x-1/2 transition-opacity duration-500 ${
               !isHeaderVisible
-                ? 'pointer-events-none -translate-y-3 scale-[0.97] opacity-0'
+                ? 'pointer-events-none opacity-0'
                 : isSearchExpanded
-                  ? 'pointer-events-auto translate-y-0 scale-100 opacity-100 max-md:pointer-events-none max-md:-translate-y-3 max-md:scale-95 max-md:opacity-0'
-                  : 'pointer-events-auto translate-y-0 scale-100 opacity-100'
+                  ? 'pointer-events-auto opacity-100 max-md:pointer-events-none max-md:opacity-0 max-md:duration-150'
+                  : 'pointer-events-auto opacity-100'
             }`}
           >
             <button
@@ -159,24 +188,34 @@ export const DomeHeader = memo(function DomeHeader({
               tabIndex={isHeaderVisible ? 0 : -1}
               aria-label="Al Jannat Farmhouse Discovery - Back to Overview"
               title="Back to Overview"
-              className="group relative flex h-[58px] items-center justify-center rounded-2xl border-[1.5px] border-white/90 bg-gradient-to-br from-[#f3dc9b]/[0.88] via-[#e2c06b]/[0.86] to-[#c99e46]/[0.88] px-4 shadow-[0_8px_24px_rgba(92,66,18,0.28),inset_0_1px_0_rgba(255,255,255,0.75)] backdrop-blur-sm transition-all duration-200 hover:from-[#f8e7b4]/[0.95] hover:via-[#ecd082]/[0.94] hover:to-[#d7b058]/[0.95] focus:outline-none focus-visible:ring-2 focus-visible:ring-[#fef08a]/80 sm:h-[68px] sm:px-5 sm:backdrop-blur-md md:h-[76px] md:px-6"
+              className={`group relative flex h-[58px] items-center justify-center overflow-hidden rounded-2xl border-[1.5px] border-white/90 bg-gradient-to-br from-[#f3dc9b]/[0.88] via-[#e2c06b]/[0.86] to-[#c99e46]/[0.88] px-4 shadow-[0_8px_24px_rgba(92,66,18,0.28),inset_0_1px_0_rgba(255,255,255,0.75)] backdrop-blur-sm transition-[background,box-shadow] duration-300 hover:from-[#f8e7b4]/[0.95] hover:via-[#ecd082]/[0.94] hover:to-[#d7b058]/[0.95] hover:shadow-[0_12px_28px_rgba(92,66,18,0.34),inset_0_1px_0_rgba(255,255,255,0.85)] focus:outline-none focus-visible:ring-2 focus-visible:ring-[#fef08a]/80 sm:h-[68px] sm:px-5 sm:backdrop-blur-md md:h-[76px] md:px-6 ${
+                isHeaderVisible ? 'pointer-events-auto cursor-pointer' : 'pointer-events-none'
+              }`}
             >
-              {/* Precisely Centered Medium Al Jannat Logo */}
+              {/* Subtle metallic gold sheen sweep (only active after handover) */}
+              {isHeaderVisible && (
+                <span
+                  aria-hidden="true"
+                  className="animate-gold-sheen pointer-events-none absolute inset-y-0 left-0 z-20 w-10 bg-gradient-to-r from-transparent via-white/45 to-transparent"
+                />
+              )}
+              {/* Precisely Centered Stationary Al Jannat Logo */}
               <span className="relative z-10 flex h-full w-full items-center justify-center">
                 <img
                   src="/images/logos/al-jannat-logo-replaced.webp"
                   alt="Al Jannat Farmhouse Discovery"
                   decoding="async"
-                  className="h-[84%] w-auto translate-y-[2%] object-contain drop-shadow-[0_1px_4px_rgba(36,24,6,0.45)] transition-transform duration-200 group-hover:scale-[1.04]"
+                  fetchPriority="high"
+                  className="h-[84%] w-auto translate-y-[2%] object-contain drop-shadow-[0_1px_4px_rgba(36,24,6,0.45)]"
                 />
               </span>
             </button>
           </div>
 
-          {/* Far-Right Expandable Search Control */}
+          {/* Far-Right Info Buttons (lg+) & Expandable Search Control */}
           <div
             aria-hidden={!isHeaderVisible || undefined}
-            className={`pointer-events-none absolute inset-x-0 top-1/2 flex -translate-y-1/2 justify-end ease-[cubic-bezier(0.22,1,0.36,1)] ${
+            className={`pointer-events-none absolute inset-x-0 top-1/2 flex -translate-y-1/2 items-center justify-end gap-2 ease-[cubic-bezier(0.22,1,0.36,1)] ${
               !isEntranceComplete
                 ? 'transition-[transform,opacity] duration-500 delay-[420ms]'
                 : 'transition-[transform,opacity] duration-300 delay-0'
@@ -186,6 +225,37 @@ export const DomeHeader = memo(function DomeHeader({
                 : 'translate-x-4 scale-95 opacity-0'
             }`}
           >
+            {/* Desktop (lg+) Right-Side Info Pill Group */}
+            <div
+              role="group"
+              aria-label="Estate information tabs"
+              className="pointer-events-auto hidden items-center gap-0.5 rounded-full border-[1.5px] border-white/90 bg-gradient-to-br from-[#f3dc9b]/[0.88] via-[#e2c06b]/[0.86] to-[#c99e46]/[0.88] p-1 shadow-[0_6px_18px_rgba(92,66,18,0.24),inset_0_1px_0_rgba(255,255,255,0.75)] backdrop-blur-md lg:inline-flex"
+            >
+              {HEADER_INFO_TABS.map((tab) => {
+                const Icon = tab.icon;
+                const isActive = activeInfoTab === tab.id;
+                return (
+                  <button
+                    key={tab.id}
+                    type="button"
+                    onClick={() => {
+                      setIsViewsOpen(false);
+                      onOpenInfoTab?.(tab.id);
+                    }}
+                    disabled={!isHeaderVisible}
+                    tabIndex={isHeaderVisible ? 0 : -1}
+                    aria-pressed={isActive}
+                    className={`${HEADER_INFO_BTN_BASE} ${
+                      isActive ? HEADER_INFO_BTN_ACTIVE : HEADER_INFO_BTN_IDLE
+                    }`}
+                  >
+                    <Icon className="h-3.5 w-3.5 shrink-0" />
+                    <span>{tab.label}</span>
+                  </button>
+                );
+              })}
+            </div>
+
             <PlotSearchBox
               plots={plots}
               selectedPlotName={selectedPlotName}
@@ -196,9 +266,49 @@ export const DomeHeader = memo(function DomeHeader({
             />
           </div>
         </div>
+
+        {/* Mobile & Tablet (< lg) Compact Right-Aligned Info Pill Row */}
+        <div
+          aria-hidden={!isHeaderVisible || isSearchExpanded || undefined}
+          className={`mt-2 flex justify-end transition-all duration-200 ease-[cubic-bezier(0.22,1,0.36,1)] lg:hidden ${
+            isHeaderVisible && !isSearchExpanded
+              ? 'pointer-events-auto translate-y-0 opacity-100'
+              : 'pointer-events-none -translate-y-1 opacity-0'
+          }`}
+        >
+          <div
+            role="group"
+            aria-label="Estate information tabs"
+            className="inline-flex max-w-full items-center gap-0.5 overflow-x-auto rounded-full border-[1.5px] border-white/90 bg-gradient-to-br from-[#f3dc9b]/[0.88] via-[#e2c06b]/[0.86] to-[#c99e46]/[0.88] p-0.5 shadow-[0_6px_18px_rgba(92,66,18,0.24),inset_0_1px_0_rgba(255,255,255,0.75)] backdrop-blur-sm sm:p-1 sm:backdrop-blur-md"
+          >
+            {HEADER_INFO_TABS.map((tab) => {
+              const Icon = tab.icon;
+              const isActive = activeInfoTab === tab.id;
+              return (
+                <button
+                  key={tab.id}
+                  type="button"
+                  onClick={() => {
+                    setIsViewsOpen(false);
+                    onOpenInfoTab?.(tab.id);
+                  }}
+                  disabled={!isHeaderVisible || isSearchExpanded}
+                  tabIndex={isHeaderVisible && !isSearchExpanded ? 0 : -1}
+                  aria-pressed={isActive}
+                  className={`${HEADER_INFO_BTN_BASE} ${
+                    isActive ? HEADER_INFO_BTN_ACTIVE : HEADER_INFO_BTN_IDLE
+                  }`}
+                >
+                  <Icon className="h-3 w-3 shrink-0 sm:h-3.5 sm:w-3.5" />
+                  <span>{tab.label}</span>
+                </button>
+              );
+            })}
+          </div>
+        </div>
       </header>
 
-      {/* Left-Side Vertical Tab Bar */}
+      {/* Left-Side Calm 4-Button Architectural Dock */}
       <nav
         ref={navRef}
         aria-label="Primary navigation"
@@ -211,60 +321,17 @@ export const DomeHeader = memo(function DomeHeader({
               : 'pointer-events-auto translate-x-0 opacity-100'
         }`}
       >
-        {/* Aerial View */}
-        <button
-          type="button"
-          onClick={() => {
-            setIsViewsOpen(false);
-            onSwitchViewMode('3d');
-          }}
-          disabled={!isHeaderVisible}
-          tabIndex={isHeaderVisible ? 0 : -1}
-          aria-label="Aerial View"
-          aria-pressed={isAerialActive}
-          className={`${TAB_BTN_BASE_CLASS} ${
-            isAerialActive ? TAB_BTN_ACTIVE_CLASS : TAB_BTN_IDLE_CLASS
-          }`}
-        >
-          <Box className="h-4 w-4 shrink-0" />
-          {!isViewsOpen && (
-            <span aria-hidden="true" className={TOOLTIP_CLASS}>
-              Aerial View
-            </span>
-          )}
-        </button>
-
-        {/* 90° Top View */}
-        <button
-          type="button"
-          onClick={() => {
-            setIsViewsOpen(false);
-            onSwitchViewMode('top');
-          }}
-          disabled={!isHeaderVisible}
-          tabIndex={isHeaderVisible ? 0 : -1}
-          aria-label="90° Top View"
-          aria-pressed={isTopActive}
-          className={`${TAB_BTN_BASE_CLASS} ${
-            isTopActive ? TAB_BTN_ACTIVE_CLASS : TAB_BTN_IDLE_CLASS
-          }`}
-        >
-          <MapIcon className="h-4 w-4 shrink-0" />
-          {!isViewsOpen && (
-            <span aria-hidden="true" className={TOOLTIP_CLASS}>
-              90° Top View
-            </span>
-          )}
-        </button>
-
-        {/* Perspectives / Views Popover Toggle */}
+        {/* 1. Perspectives / Views Popover */}
         <div className="relative">
           <button
             type="button"
-            onClick={() => setIsViewsOpen((prev) => !prev)}
+            onClick={() => {
+              setIsToolsOpen(false);
+              setIsViewsOpen((prev) => !prev);
+            }}
             disabled={!isHeaderVisible}
             tabIndex={isHeaderVisible ? 0 : -1}
-            aria-label="Different Views"
+            aria-label="Perspectives"
             aria-expanded={isViewsOpen}
             aria-haspopup="menu"
             className={`${TAB_BTN_BASE_CLASS} ${
@@ -276,7 +343,7 @@ export const DomeHeader = memo(function DomeHeader({
                 isViewsOpen ? 'rotate-45' : ''
               }`}
             />
-            {!isViewsOpen && (
+            {!isViewsOpen && !isToolsOpen && (
               <span aria-hidden="true" className={TOOLTIP_CLASS}>
                 Perspectives
               </span>
@@ -288,13 +355,13 @@ export const DomeHeader = memo(function DomeHeader({
             role="menu"
             aria-label="Camera perspectives"
             aria-hidden={!isViewsOpen}
-            className={`absolute left-full top-1/2 ml-3 w-52 -translate-y-1/2 origin-left rounded-2xl border-[1.5px] border-white/90 bg-gradient-to-br from-[#faecc4]/[0.95] via-[#efd58c]/[0.93] to-[#d9b259]/[0.95] p-1.5 shadow-[0_14px_34px_rgba(92,66,18,0.28),inset_0_1px_0_rgba(255,252,240,0.85)] backdrop-blur-md transition-all duration-200 ease-[cubic-bezier(0.22,1,0.36,1)] sm:w-56 ${
+            className={`absolute left-full top-1/2 ml-3 w-52 max-w-[calc(100vw-5.5rem)] -translate-y-1/2 origin-left rounded-2xl border-[1.5px] border-white/90 bg-gradient-to-br from-[#faecc4]/[0.95] via-[#efd58c]/[0.93] to-[#d9b259]/[0.95] p-1.5 shadow-[0_14px_34px_rgba(92,66,18,0.28),inset_0_1px_0_rgba(255,252,240,0.85)] backdrop-blur-md transition-all duration-200 ease-[cubic-bezier(0.22,1,0.36,1)] sm:w-56 ${
               isViewsOpen
                 ? 'pointer-events-auto translate-x-0 scale-100 opacity-100'
                 : 'pointer-events-none -translate-x-2 scale-95 opacity-0'
             }`}
           >
-            <div className="px-2.5 pb-1 pt-0.5 text-[10px] font-bold uppercase tracking-[0.12em] text-[#4a3712]">
+            <div className="font-display px-2.5 pb-1 pt-0.5 text-[15px] font-normal tracking-[0.02em] text-[#3b2c0c]">
               Different Views
             </div>
             <div className="flex flex-col gap-0.5">
@@ -317,7 +384,9 @@ export const DomeHeader = memo(function DomeHeader({
                         : 'text-[#111111] hover:bg-[#fffef2]/50'
                     }`}
                   >
-                    <span className="text-xs font-bold leading-tight">{preset.label}</span>
+                    <span className="font-display text-[15px] font-normal leading-tight tracking-[0.015em]">
+                      {preset.label}
+                    </span>
                     <span className="text-[10px] font-medium leading-snug text-[#4a3712]">
                       {preset.description}
                     </span>
@@ -328,68 +397,12 @@ export const DomeHeader = memo(function DomeHeader({
           </div>
         </div>
 
-        {/* 360° Auto-Orbit Tour */}
+        {/* 2. View Plan */}
         <button
           type="button"
           onClick={() => {
             setIsViewsOpen(false);
-            onToggleAutoOrbit?.();
-          }}
-          disabled={!isHeaderVisible}
-          tabIndex={isHeaderVisible ? 0 : -1}
-          aria-label={isAutoOrbiting ? 'Stop 360° Orbit Tour' : 'Start 360° Orbit Tour'}
-          aria-pressed={isAutoOrbiting}
-          className={`${TAB_BTN_BASE_CLASS} ${
-            isAutoOrbiting ? TAB_BTN_ACTIVE_CLASS : TAB_BTN_IDLE_CLASS
-          }`}
-        >
-          <Orbit
-            className={`h-4 w-4 shrink-0 ${isAutoOrbiting ? 'animate-spin' : ''}`}
-            style={isAutoOrbiting ? { animationDuration: '8s' } : undefined}
-          />
-          {!isViewsOpen && (
-            <span aria-hidden="true" className={TOOLTIP_CLASS}>
-              {isAutoOrbiting ? 'Stop 360° Orbit' : '360° Orbit'}
-            </span>
-          )}
-        </button>
-
-        {/* Drag Mode Toggle (Smooth Pan ↔ 360° Orbit Drag) */}
-        <button
-          type="button"
-          onClick={() => {
-            setIsViewsOpen(false);
-            onToggleInteractionMode?.();
-          }}
-          disabled={!isHeaderVisible}
-          tabIndex={isHeaderVisible ? 0 : -1}
-          aria-label={
-            isOrbitDrag ? 'Switch drag to Smooth Pan' : 'Switch drag to 360° Orbit'
-          }
-          aria-pressed={isOrbitDrag}
-          className={`${TAB_BTN_BASE_CLASS} ${
-            isOrbitDrag ? TAB_BTN_ACTIVE_CLASS : TAB_BTN_IDLE_CLASS
-          }`}
-        >
-          {isOrbitDrag ? (
-            <Rotate3d className="h-4 w-4 shrink-0" />
-          ) : (
-            <Move className="h-4 w-4 shrink-0" />
-          )}
-          {!isViewsOpen && (
-            <span aria-hidden="true" className={TOOLTIP_CLASS}>
-              {isOrbitDrag ? 'Orbit Drag (Right = Pan)' : 'Pan Drag (Right = Orbit)'}
-            </span>
-          )}
-        </button>
-
-        <span aria-hidden="true" className="my-0.5 h-px w-5 bg-[#8a6518]/25" />
-
-        {/* View Plan */}
-        <button
-          type="button"
-          onClick={() => {
-            setIsViewsOpen(false);
+            setIsToolsOpen(false);
             onViewPlan();
           }}
           disabled={!isHeaderVisible}
@@ -401,18 +414,146 @@ export const DomeHeader = memo(function DomeHeader({
           }`}
         >
           <LayoutGrid className="h-4 w-4 shrink-0" />
-          {!isViewsOpen && (
+          {!isViewsOpen && !isToolsOpen && (
             <span aria-hidden="true" className={TOOLTIP_CLASS}>
               View Plan
             </span>
           )}
         </button>
 
-        {/* Reset View */}
+        {/* 3. Camera Controls Popover (Orbit, Drag Mode, Quick 90° Top) */}
+        <div className="relative">
+          <button
+            type="button"
+            onClick={() => {
+              setIsViewsOpen(false);
+              setIsToolsOpen((prev) => !prev);
+            }}
+            disabled={!isHeaderVisible}
+            tabIndex={isHeaderVisible ? 0 : -1}
+            aria-label="Camera Controls"
+            aria-expanded={isToolsOpen}
+            aria-haspopup="menu"
+            className={`${TAB_BTN_BASE_CLASS} ${
+              isToolsOpen || hasActiveTool ? TAB_BTN_ACTIVE_CLASS : TAB_BTN_IDLE_CLASS
+            }`}
+          >
+            <SlidersHorizontal className="h-4 w-4 shrink-0" />
+            {hasActiveTool && (
+              <span
+                aria-hidden="true"
+                className="absolute right-1.5 top-1.5 h-1.5 w-1.5 rounded-full bg-[#6E492D] ring-1 ring-white/90"
+              />
+            )}
+            {!isViewsOpen && !isToolsOpen && (
+              <span aria-hidden="true" className={TOOLTIP_CLASS}>
+                Camera Tools
+              </span>
+            )}
+          </button>
+
+          <div
+            role="menu"
+            aria-label="Camera controls"
+            aria-hidden={!isToolsOpen}
+            className={`absolute left-full top-1/2 ml-3 w-52 max-w-[calc(100vw-5.5rem)] -translate-y-1/2 origin-left rounded-2xl border-[1.5px] border-white/90 bg-gradient-to-br from-[#faecc4]/[0.95] via-[#efd58c]/[0.93] to-[#d9b259]/[0.95] p-1.5 shadow-[0_14px_34px_rgba(92,66,18,0.28),inset_0_1px_0_rgba(255,252,240,0.85)] backdrop-blur-md transition-all duration-200 ease-[cubic-bezier(0.22,1,0.36,1)] sm:w-56 ${
+              isToolsOpen
+                ? 'pointer-events-auto translate-x-0 scale-100 opacity-100'
+                : 'pointer-events-none -translate-x-2 scale-95 opacity-0'
+            }`}
+          >
+            <div className="font-display px-2.5 pb-1 pt-0.5 text-[15px] font-normal tracking-[0.02em] text-[#3b2c0c]">
+              Camera Controls
+            </div>
+            <div className="flex flex-col gap-0.5">
+              <button
+                type="button"
+                role="menuitem"
+                onClick={() => {
+                  onToggleAutoOrbit?.();
+                }}
+                disabled={!isToolsOpen}
+                tabIndex={isToolsOpen ? 0 : -1}
+                className={`flex w-full items-center justify-between gap-2 rounded-xl px-2.5 py-2 text-left transition-all duration-150 focus:outline-none focus-visible:ring-2 focus-visible:ring-[#111111]/40 ${
+                  isAutoOrbiting
+                    ? 'bg-gradient-to-r from-[#fffef2] via-[#fef9c3] to-[#fde68a] text-[#111111] ring-1 ring-white/90 shadow-sm'
+                    : 'text-[#111111] hover:bg-[#fffef2]/50'
+                }`}
+              >
+                <span className="flex items-center gap-2">
+                  <Orbit
+                    className={`h-4 w-4 shrink-0 ${isAutoOrbiting ? 'animate-spin' : ''}`}
+                    style={isAutoOrbiting ? { animationDuration: '8s' } : undefined}
+                  />
+                  <span className="text-xs font-semibold">360° Orbit Tour</span>
+                </span>
+                <span className="rounded-full bg-[#111111]/10 px-1.5 py-0.5 text-[9.5px] font-bold uppercase tracking-wider">
+                  {isAutoOrbiting ? 'On' : 'Off'}
+                </span>
+              </button>
+
+              <button
+                type="button"
+                role="menuitem"
+                onClick={() => {
+                  onToggleInteractionMode?.();
+                }}
+                disabled={!isToolsOpen}
+                tabIndex={isToolsOpen ? 0 : -1}
+                className={`flex w-full items-center justify-between gap-2 rounded-xl px-2.5 py-2 text-left transition-all duration-150 focus:outline-none focus-visible:ring-2 focus-visible:ring-[#111111]/40 ${
+                  isOrbitDrag
+                    ? 'bg-gradient-to-r from-[#fffef2] via-[#fef9c3] to-[#fde68a] text-[#111111] ring-1 ring-white/90 shadow-sm'
+                    : 'text-[#111111] hover:bg-[#fffef2]/50'
+                }`}
+              >
+                <span className="flex items-center gap-2">
+                  {isOrbitDrag ? (
+                    <Rotate3d className="h-4 w-4 shrink-0" />
+                  ) : (
+                    <Move className="h-4 w-4 shrink-0" />
+                  )}
+                  <span className="text-xs font-semibold">Drag Mode</span>
+                </span>
+                <span className="rounded-full bg-[#111111]/10 px-1.5 py-0.5 text-[9.5px] font-bold uppercase tracking-wider">
+                  {isOrbitDrag ? 'Orbit' : 'Pan'}
+                </span>
+              </button>
+
+              <button
+                type="button"
+                role="menuitem"
+                onClick={() => {
+                  onSwitchViewMode(isTopActive ? '3d' : 'top');
+                  setIsToolsOpen(false);
+                }}
+                disabled={!isToolsOpen}
+                tabIndex={isToolsOpen ? 0 : -1}
+                className={`flex w-full items-center justify-between gap-2 rounded-xl px-2.5 py-2 text-left transition-all duration-150 focus:outline-none focus-visible:ring-2 focus-visible:ring-[#111111]/40 ${
+                  isTopActive
+                    ? 'bg-gradient-to-r from-[#fffef2] via-[#fef9c3] to-[#fde68a] text-[#111111] ring-1 ring-white/90 shadow-sm'
+                    : 'text-[#111111] hover:bg-[#fffef2]/50'
+                }`}
+              >
+                <span className="flex items-center gap-2">
+                  <MapIcon className="h-4 w-4 shrink-0" />
+                  <span className="text-xs font-semibold">90° Top View</span>
+                </span>
+                <span className="rounded-full bg-[#111111]/10 px-1.5 py-0.5 text-[9.5px] font-bold uppercase tracking-wider">
+                  {isTopActive ? 'On' : 'View'}
+                </span>
+              </button>
+            </div>
+          </div>
+        </div>
+
+        <span aria-hidden="true" className="my-0.5 h-px w-5 bg-[#8a6518]/25" />
+
+        {/* 4. Reset View */}
         <button
           type="button"
           onClick={() => {
             setIsViewsOpen(false);
+            setIsToolsOpen(false);
             onResetToOverview();
           }}
           disabled={!isHeaderVisible}
@@ -421,7 +562,7 @@ export const DomeHeader = memo(function DomeHeader({
           className={`${TAB_BTN_BASE_CLASS} ${TAB_BTN_IDLE_CLASS}`}
         >
           <RotateCcw className="h-4 w-4 shrink-0 transition-transform duration-300 group-hover:-rotate-45" />
-          {!isViewsOpen && (
+          {!isViewsOpen && !isToolsOpen && (
             <span aria-hidden="true" className={TOOLTIP_CLASS}>
               Reset View
             </span>

@@ -253,7 +253,7 @@ export default function AdminStatusPage() {
               <Lock className="h-3 w-3 text-[#245539]" />
               Plot Status Admin
             </span>
-            <h1 className="mt-3 text-xl font-bold tracking-tight text-[#262019]">
+            <h1 className="type-section-heading mt-3 text-2xl text-[#262019]">
               Sign in to manage statuses
             </h1>
             <p className="mt-1 text-xs leading-relaxed text-[#6d6152]">
@@ -354,7 +354,7 @@ export default function AdminStatusPage() {
               className="h-11 w-auto object-contain sm:h-12"
             />
             <div>
-              <h1 className="text-base font-bold tracking-tight text-[#262019] sm:text-lg">
+              <h1 className="type-section-heading text-xl text-[#262019] sm:text-2xl">
                 Plot Status Manager
               </h1>
               <div className="mt-0.5 flex flex-wrap items-center gap-2 text-[11px] text-[#6d6152]">

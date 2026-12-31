@@ -7,6 +7,7 @@ import { PlotSignboards } from '@/components/PlotSignboards';
 import {
   AL_JANNAT_VILLAGE_CENTER,
   AL_JANNAT_VILLAGE_FARMHOUSES,
+  BEHIND_BOUNDARY_LABEL_POS,
   SARENA_CITY_CENTER,
 } from '@/data/nearbyProjects';
 import { buildLabelAtlas, type LabelQuadSpec } from '@/lib/labelAtlas';
@@ -147,7 +148,7 @@ function roadTextYaw(dx: number, dz: number): number {
 }
 
 export interface LandmarkPinSpec {
-  id: 'gate' | 'mosque' | 'admin' | 'village' | 'arham' | 'olive' | 'sarena';
+  id: 'gate' | 'mosque' | 'admin' | 'village' | 'arham' | 'olive' | 'sarena' | 'behind';
   label: string;
   base: [number, number, number];
   stemHeight: number;
@@ -210,6 +211,14 @@ export const LANDMARK_PINS: LandmarkPinSpec[] = [
     base: [SARENA_CITY_CENTER[0], 0.4, SARENA_CITY_CENTER[1]],
     stemHeight: 20.0,
     accent: '#9F7450',
+    isParent: true,
+  },
+  {
+    id: 'behind',
+    label: 'Rear Boundary',
+    base: [BEHIND_BOUNDARY_LABEL_POS[0], 0.4, BEHIND_BOUNDARY_LABEL_POS[2]],
+    stemHeight: 16.0,
+    accent: '#6E492D',
     isParent: true,
   },
 ];

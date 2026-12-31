@@ -2,19 +2,24 @@
 
 import dynamic from 'next/dynamic';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { AerialArrivalOverlay } from '@/components/AerialArrivalOverlay';
 import { DomeHeader } from '@/components/DomeHeader';
+import { EstateInfoPanel } from '@/components/EstateInfoPanel';
 import { EstatePlanModal } from '@/components/EstatePlanModal';
 import { IntroVideoOverlay } from '@/components/IntroVideoOverlay';
 import { PlotDetailDrawer } from '@/components/PlotDetailDrawer';
 import { StatusFilterBar } from '@/components/StatusFilterBar';
+import { CAMERA_FOCUS_TARGETS } from '@/data/estateInfo';
 import { findPlotByShareParam, getPlotShareSlug } from '@/data/plots';
 import { applyStatusOverrides, fetchLivePlotStatuses } from '@/lib/sheetStatuses';
 import type {
   CameraCommand,
   CameraInteractionMode,
   DiscoveredPlot,
+  InfoPanelTab,
   PlotStatus,
   SceneBoundsInfo,
+  SceneLoadStage,
   StatusFilter,
   ViewMode,
 } from '@/types/plot';
@@ -43,28 +48,92 @@ export function LandShowcaseApp() {
   const [viewMode, setViewMode] = useState<ViewMode>('3d');
   const [interactionMode, setInteractionMode] = useState<CameraInteractionMode>('pan');
   const [isAutoOrbiting, setIsAutoOrbiting] = useState(false);
+  const [activeInfoTab, setActiveInfoTab] = useState<InfoPanelTab | null>(null);
   const [isPlanOpen, setIsPlanOpen] = useState(false);
 
   const [isSceneReady, setIsSceneReady] = useState(false);
+  const [loadStage, setLoadStage] = useState<SceneLoadStage>('landscape');
+  const [loadProgress, setLoadProgress] = useState<number | null>(null);
+  const [loadError, setLoadError] = useState<string | null>(null);
   const [introPhase, setIntroPhase] = useState<IntroPhase>('loading');
   const [isVideoReady, setIsVideoReady] = useState(false);
   const [skipVideo, setSkipVideo] = useState(!ENABLE_INTRO_VIDEO);
-  const [loaderFading, setLoaderFading] = useState(false);
-  const [loaderDismissed, setLoaderDismissed] = useState(false);
+  const [isArrivalActive, setIsArrivalActive] = useState(true);
+  const [arrivalFading, setArrivalFading] = useState(false);
+  const [arrivalDismissed, setArrivalDismissed] = useState(false);
   const [uiEntranceComplete, setUiEntranceComplete] = useState(false);
+  const dismissTimerRef = useRef<number | null>(null);
 
   const [cameraCommand, setCameraCommand] = useState<CameraCommand>({
     type: 'overview',
     nonce: 0,
   });
 
-  // Skip the intro video for shared plot links or reduced-motion preferences
+  const scheduleArrivalDismiss = useCallback((delayMs: number) => {
+    if (dismissTimerRef.current !== null) return;
+    dismissTimerRef.current = window.setTimeout(() => {
+      dismissTimerRef.current = null;
+      setArrivalDismissed(true);
+    }, delayMs);
+  }, []);
+
+  useEffect(() => {
+    return () => {
+      if (dismissTimerRef.current !== null) {
+        window.clearTimeout(dismissTimerRef.current);
+        dismissTimerRef.current = null;
+      }
+    };
+  }, []);
+
+  const handleLoadStageChange = useCallback((nextStage: SceneLoadStage) => {
+    const order: Record<SceneLoadStage, number> = {
+      landscape: 0,
+      plots: 1,
+      orchards: 2,
+      arriving: 3,
+      ready: 4,
+      error: 99,
+    };
+    setLoadStage((prev) => {
+      if (nextStage === 'error') return 'error';
+      if (prev === 'error') return prev;
+      return order[nextStage] > order[prev] ? nextStage : prev;
+    });
+  }, []);
+
+  const handleSceneError = useCallback((error: Error) => {
+    setLoadStage('error');
+    setLoadError(error.message || 'Unable to load 3D masterplan.');
+  }, []);
+
+  const handleArrivalFadeStart = useCallback(() => {
+    setArrivalFading(true);
+    setIntroPhase('revealed');
+  }, []);
+
+  const handleArrivalComplete = useCallback(() => {
+    setIsArrivalActive(false);
+    setArrivalFading(true);
+    setIntroPhase('revealed');
+    setLoadStage((prev) => (prev === 'error' ? prev : 'ready'));
+    scheduleArrivalDismiss(750);
+  }, [scheduleArrivalDismiss]);
+
+  const handleRetryLoad = useCallback(() => {
+    if (typeof window !== 'undefined') {
+      window.location.reload();
+    }
+  }, []);
+
+  // Skip aerial arrival for shared plot links or reduced-motion preferences
   useEffect(() => {
     if (typeof window === 'undefined') return;
     const hasPlotParam = Boolean(new URLSearchParams(window.location.search).get('plot'));
     const prefersReducedMotion = window.matchMedia('(prefers-reduced-motion: reduce)').matches;
     if (hasPlotParam || prefersReducedMotion) {
       setSkipVideo(true);
+      setIsArrivalActive(false);
     }
   }, []);
 
@@ -79,19 +148,27 @@ export function LandShowcaseApp() {
   useEffect(() => {
     if (skipVideo || !isVideoReady || introPhase !== 'loading') return;
     setIntroPhase('playing');
-    setLoaderFading(true);
-    const dismissTimer = window.setTimeout(() => setLoaderDismissed(true), 350);
-    return () => window.clearTimeout(dismissTimer);
-  }, [skipVideo, isVideoReady, introPhase]);
+    setArrivalFading(true);
+    scheduleArrivalDismiss(350);
+  }, [skipVideo, isVideoReady, introPhase, scheduleArrivalDismiss]);
 
-  // Skip/fallback path: reveal 3D scene directly once WebGL paints frame 1
+  // Deep-link / reduced-motion path: reveal immediately once WebGL paints frame 1
   useEffect(() => {
-    if (!skipVideo || !isSceneReady || introPhase !== 'loading') return;
+    if (!skipVideo || !isSceneReady || isArrivalActive || arrivalFading) return;
     setIntroPhase('revealed');
-    setLoaderFading(true);
-    const dismissTimer = window.setTimeout(() => setLoaderDismissed(true), 320);
-    return () => window.clearTimeout(dismissTimer);
-  }, [skipVideo, isSceneReady, introPhase]);
+    setArrivalFading(true);
+    setLoadStage((prev) => (prev === 'error' ? prev : 'ready'));
+    scheduleArrivalDismiss(650);
+  }, [skipVideo, isSceneReady, isArrivalActive, arrivalFading, scheduleArrivalDismiss]);
+
+  // Safety fallback: never leave the arrival overlay active indefinitely after scene is ready
+  useEffect(() => {
+    if (!skipVideo || !isSceneReady || !isArrivalActive) return;
+    const fallbackTimer = window.setTimeout(() => {
+      handleArrivalComplete();
+    }, 8200);
+    return () => window.clearTimeout(fallbackTimer);
+  }, [skipVideo, isSceneReady, isArrivalActive, handleArrivalComplete]);
 
   // Unmount video overlay cleanly once crossfade completes
   useEffect(() => {
@@ -167,6 +244,7 @@ export function LandShowcaseApp() {
 
   const handleSelectPlot = useCallback((meshName: string) => {
     setIsAutoOrbiting(false);
+    setActiveInfoTab(null);
     setIsCameraTransitioning(true);
     setSelectedPlotName(meshName);
     setCameraCommand((prev) => ({
@@ -179,6 +257,7 @@ export function LandShowcaseApp() {
 
   const handleBackToOverview = useCallback(() => {
     setIsAutoOrbiting(false);
+    setActiveInfoTab(null);
     setViewMode('3d');
     setSelectedPlotName(null);
     setCameraCommand((prev) => ({
@@ -190,6 +269,7 @@ export function LandShowcaseApp() {
 
   const handleSwitchViewMode = useCallback((nextMode: ViewMode) => {
     setIsAutoOrbiting(false);
+    setActiveInfoTab(null);
     setViewMode(nextMode);
     setSelectedPlotName(null);
     setCameraCommand((prev) => ({
@@ -201,6 +281,7 @@ export function LandShowcaseApp() {
 
   const handleToggleAutoOrbit = useCallback(() => {
     setSelectedPlotName(null);
+    setActiveInfoTab(null);
     setIsAutoOrbiting((prev) => {
       const next = !prev;
       if (next) {
@@ -214,22 +295,82 @@ export function LandShowcaseApp() {
     setInteractionMode((prev) => (prev === 'pan' ? 'orbit' : 'pan'));
   }, []);
 
+  const handleFocusPlace = useCallback((placeId: string) => {
+    setIsAutoOrbiting(false);
+    setSelectedPlotName(null);
+    if (placeId === 'overview') {
+      setViewMode('3d');
+      setCameraCommand((prev) => ({
+        type: 'overview',
+        transitionStyle: 'jump',
+        nonce: prev.nonce + 1,
+      }));
+      return;
+    }
+    const target = CAMERA_FOCUS_TARGETS[placeId];
+    if (!target) return;
+    setCameraCommand((prev) => ({
+      type: 'location',
+      targetPoint: target.targetPoint,
+      cameraPosition: target.cameraPosition,
+      transitionStyle: 'jump',
+      nonce: prev.nonce + 1,
+    }));
+  }, []);
+
+  const handleOpenInfoTab = useCallback(
+    (tab: InfoPanelTab) => {
+      setIsAutoOrbiting(false);
+      setSelectedPlotName(null);
+      setActiveInfoTab(tab);
+      const target = CAMERA_FOCUS_TARGETS[tab];
+      if (target) {
+        setCameraCommand((prev) => ({
+          type: 'location',
+          targetPoint: target.targetPoint,
+          cameraPosition: target.cameraPosition,
+          transitionStyle: 'jump',
+          nonce: prev.nonce + 1,
+        }));
+      }
+    },
+    []
+  );
+
+  const handleToggleHeaderInfoTab = useCallback(
+    (tab: InfoPanelTab) => {
+      if (activeInfoTab === tab) {
+        setActiveInfoTab(null);
+        return;
+      }
+      handleOpenInfoTab(tab);
+    },
+    [activeInfoTab, handleOpenInfoTab]
+  );
+
+  const handleCloseInfoPanel = useCallback(() => {
+    setActiveInfoTab(null);
+  }, []);
+
   const handleOpenPlan = useCallback(() => setIsPlanOpen(true), []);
   const handleClosePlan = useCallback(() => setIsPlanOpen(false), []);
   const handleSwitchToTopView = useCallback(() => {
     handleSwitchViewMode('top');
   }, [handleSwitchViewMode]);
 
-  // Escape key returns to overview
+  // Escape key closes info panel or returns to overview
   useEffect(() => {
     const onKeyDown = (e: KeyboardEvent) => {
-      if (e.key === 'Escape' && selectedPlotName) {
+      if (e.key !== 'Escape') return;
+      if (activeInfoTab) {
+        setActiveInfoTab(null);
+      } else if (selectedPlotName) {
         handleBackToOverview();
       }
     };
     window.addEventListener('keydown', onKeyDown);
     return () => window.removeEventListener('keydown', onKeyDown);
-  }, [selectedPlotName, handleBackToOverview]);
+  }, [activeInfoTab, selectedPlotName, handleBackToOverview]);
 
   // Fetch live status-only overrides from published Google Sheets CSV on mount
   // and refresh when the visitor returns to the tab (>= 60s throttle).
@@ -286,7 +427,7 @@ export function LandShowcaseApp() {
   const showPlotDetails = Boolean(selectedPlot) && !isCameraTransitioning;
 
   return (
-    <main className="relative h-[100dvh] w-screen overflow-hidden bg-[#050505] select-none">
+    <main className="relative h-[100dvh] w-screen overflow-hidden bg-[#24251D] select-none">
       {/* Full-Viewport Interactive 3D Scene */}
       <LandCanvas
         selectedPlotName={selectedPlotName}
@@ -297,8 +438,16 @@ export function LandShowcaseApp() {
         interactionMode={interactionMode}
         isAutoOrbiting={isAutoOrbiting}
         isCameraTransitioning={isCameraTransitioning}
+        isArrivalActive={isArrivalActive}
+        isSceneReady={isSceneReady}
         onCameraTransitionChange={setIsCameraTransitioning}
         onAutoOrbitChange={setIsAutoOrbiting}
+        onFocusLandmark={handleFocusPlace}
+        onLoadStageChange={handleLoadStageChange}
+        onLoadProgress={setLoadProgress}
+        onSceneError={handleSceneError}
+        onArrivalFadeStart={handleArrivalFadeStart}
+        onArrivalComplete={handleArrivalComplete}
         onSceneDiscovered={handleSceneDiscovered}
         onSelectPlot={handleSelectPlot}
         onSceneReady={handleSceneReady}
@@ -316,33 +465,17 @@ export function LandShowcaseApp() {
         />
       )}
 
-      {/* Fast Animated Logo Startup Loader */}
-      {!loaderDismissed && (
-        <div
-          aria-live="polite"
-          aria-busy={skipVideo ? !isSceneReady : !isVideoReady}
-          aria-label="Loading Al Jannat Farmhouse Discovery"
-          className={`fixed inset-0 z-50 flex items-center justify-center bg-[#050505] transition-opacity duration-300 ease-out ${loaderFading ? 'pointer-events-none opacity-0' : 'opacity-100'
-            }`}
-        >
-          <div className="relative flex h-44 w-44 items-center justify-center sm:h-52 sm:w-52">
-            <span
-              aria-hidden="true"
-              className="animate-logo-ring absolute inset-0 border-2 border-[#d4af64]/45 bg-[#d4af64]/[0.06]"
-            />
-            <span
-              aria-hidden="true"
-              className="animate-logo-ring-delayed absolute inset-0 border border-[#e8cc86]/25"
-            />
-            <img
-              src="/images/logos/al-jannat-logo.webp"
-              alt="Al Jannat Farmhouse Discovery"
-              decoding="async"
-              fetchPriority="high"
-              className="animate-logo-float relative z-10 h-24 w-auto object-contain drop-shadow-[0_10px_22px_rgba(38,32,25,0.18)] sm:h-28"
-            />
-          </div>
-        </div>
+      {/* Editorial Aerial Arrival Signature & Honest Loading Indicator */}
+      {!arrivalDismissed && (
+        <AerialArrivalOverlay
+          stage={loadStage}
+          loadProgress={loadProgress}
+          isSceneReady={skipVideo ? isSceneReady : isVideoReady}
+          isFading={arrivalFading}
+          loadError={loadError}
+          onEnterNow={handleArrivalComplete}
+          onRetry={handleRetryLoad}
+        />
       )}
 
       {/* Floating Segmented Header */}
@@ -353,16 +486,28 @@ export function LandShowcaseApp() {
         viewMode={viewMode}
         interactionMode={interactionMode}
         isAutoOrbiting={isAutoOrbiting}
+        activeInfoTab={activeInfoTab}
         isPlanOpen={isPlanOpen}
         onSwitchViewMode={handleSwitchViewMode}
         onToggleInteractionMode={handleToggleInteractionMode}
         onToggleAutoOrbit={handleToggleAutoOrbit}
+        onOpenInfoTab={handleToggleHeaderInfoTab}
         onSelectPlot={handleSelectPlot}
         onResetToOverview={handleBackToOverview}
         onViewPlan={handleOpenPlan}
         isRevealed={uiRevealed}
         isEntranceComplete={uiEntranceComplete}
       />
+
+      {/* Non-Blocking Estate Info Panel (About / About Land / Payment Plan / Places) */}
+      {activeInfoTab && !selectedPlot && (
+        <EstateInfoPanel
+          activeTab={activeInfoTab}
+          onSelectTab={handleOpenInfoTab}
+          onFocusPlace={handleFocusPlace}
+          onClose={handleCloseInfoPanel}
+        />
+      )}
 
       {/* Masterplan Overview Modal */}
       <EstatePlanModal
@@ -418,7 +563,7 @@ export function LandShowcaseApp() {
         />
       </div>
 
-      {/* Slide-out Detail Panel (mounts strictly after camera animation ends with smooth opacity fade-in) */}
+      {/* Slide-out Detail Panel */}
       {showPlotDetails && selectedPlot && (
         <PlotDetailDrawer
           key={selectedPlot.meshName}

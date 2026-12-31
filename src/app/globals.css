@@ -3,6 +3,16 @@
 @tailwind utilities;
 
 @layer base {
+  :root {
+    --font-display: var(--font-instrument-serif), 'Georgia', 'Times New Roman', serif;
+    --font-sans: var(--font-manrope), system-ui, -apple-system, 'Segoe UI', sans-serif;
+    --font-technical: var(--font-manrope), system-ui, -apple-system, sans-serif;
+    --tracking-display: 0.04em;
+    --tracking-label: 0.11em;
+    --tracking-ui: 0.015em;
+    --leading-body: 1.62;
+  }
+
   html,
   body {
     height: 100%;
@@ -11,11 +21,47 @@
     padding: 0;
     background-color: #ede6d8;
     color: #262019;
+    font-family: var(--font-sans);
     overflow: hidden;
     overscroll-behavior: none;
     -webkit-tap-highlight-color: transparent;
     -webkit-font-smoothing: antialiased;
     -moz-osx-font-smoothing: grayscale;
+  }
+}
+
+@layer components {
+  .type-display {
+    font-family: var(--font-display);
+    font-weight: 400;
+    letter-spacing: var(--tracking-display);
+    line-height: 1.08;
+  }
+
+  .type-section-heading {
+    font-family: var(--font-display);
+    font-weight: 400;
+    letter-spacing: 0.015em;
+    line-height: 1.15;
+  }
+
+  .type-label {
+    font-family: var(--font-sans);
+    font-weight: 600;
+    text-transform: uppercase;
+    letter-spacing: var(--tracking-label);
+  }
+
+  .type-technical {
+    font-family: var(--font-technical);
+    font-variant-numeric: tabular-nums;
+    letter-spacing: 0.01em;
+  }
+
+  .type-body {
+    font-family: var(--font-sans);
+    line-height: var(--leading-body);
+    letter-spacing: 0.005em;
   }
 }
 
@@ -37,43 +83,6 @@
   background: rgba(120, 113, 108, 0.48);
 }
 
-@keyframes logoFloat {
-  0%,
-  100% {
-    transform: translate3d(0, 0, 0) scale(1);
-  }
-  50% {
-    transform: translate3d(0, -6px, 0) scale(1.035);
-  }
-}
-
-@keyframes logoRingPulse {
-  0% {
-    transform: scale(0.84);
-    opacity: 0.52;
-  }
-  75%,
-  100% {
-    transform: scale(1.48);
-    opacity: 0;
-  }
-}
-
-.animate-logo-float {
-  animation: logoFloat 2.1s ease-in-out infinite;
-  will-change: transform;
-}
-
-.animate-logo-ring {
-  animation: logoRingPulse 1.9s cubic-bezier(0.22, 0.61, 0.36, 1) infinite;
-  will-change: transform, opacity;
-}
-
-.animate-logo-ring-delayed {
-  animation: logoRingPulse 1.9s cubic-bezier(0.22, 0.61, 0.36, 1) 0.65s infinite;
-  will-change: transform, opacity;
-}
-
 @keyframes plotDetailFadeIn {
   from {
     opacity: 0;
@@ -85,4 +94,290 @@
 
 .animate-plot-detail-fade-in {
   animation: plotDetailFadeIn 480ms cubic-bezier(0.22, 1, 0.36, 1) forwards;
+}
+
+@keyframes goldSheenSweep {
+  0% {
+    transform: translate3d(-140%, 0, 0) skewX(-22deg);
+    opacity: 0;
+  }
+  15% {
+    opacity: 0.7;
+  }
+  45%,
+  100% {
+    transform: translate3d(240%, 0, 0) skewX(-22deg);
+    opacity: 0;
+  }
+}
+
+@keyframes arrivalFadeIn {
+  0% {
+    opacity: 0;
+    transform: translate3d(0, 6px, 0);
+  }
+  100% {
+    opacity: 1;
+    transform: translate3d(0, 0, 0);
+  }
+}
+
+@keyframes arrivalLineGlide {
+  0% {
+    transform: translate3d(-100%, 0, 0);
+  }
+  100% {
+    transform: translate3d(220%, 0, 0);
+  }
+}
+
+@keyframes titleClipReveal {
+  0% {
+    clip-path: inset(0 100% 0 0);
+  }
+  100% {
+    clip-path: inset(0 0 0 0);
+  }
+}
+
+@keyframes charRiseReveal {
+  0% {
+    opacity: 0;
+    transform: translate3d(0, 72%, 0);
+  }
+  100% {
+    opacity: 1;
+    transform: translate3d(0, 0, 0);
+  }
+}
+
+@keyframes subtitleSweep {
+  0% {
+    clip-path: inset(0 100% 0 0);
+    opacity: 0;
+    letter-spacing: 0.22em;
+  }
+  100% {
+    clip-path: inset(0 0 0 0);
+    opacity: 1;
+    letter-spacing: 0.13em;
+  }
+}
+
+@keyframes locationRise {
+  0% {
+    opacity: 0;
+    transform: translate3d(0, 100%, 0);
+  }
+  100% {
+    opacity: 1;
+    transform: translate3d(0, 0, 0);
+  }
+}
+
+@keyframes msgEnter {
+  0% {
+    opacity: 0;
+    transform: translate3d(0, 10px, 0);
+  }
+  100% {
+    opacity: 1;
+    transform: translate3d(0, 0, 0);
+  }
+}
+
+@keyframes msgExit {
+  0% {
+    opacity: 1;
+    transform: translate3d(0, 0, 0);
+  }
+  100% {
+    opacity: 0;
+    transform: translate3d(0, -8px, 0);
+  }
+}
+
+.animate-gold-sheen {
+  animation: goldSheenSweep 4.8s cubic-bezier(0.22, 1, 0.36, 1) 1.4s infinite;
+  will-change: transform, opacity;
+}
+
+.animate-arrival-fade {
+  animation: arrivalFadeIn 650ms cubic-bezier(0.22, 1, 0.36, 1) both;
+}
+
+.animate-arrival-line {
+  animation: arrivalLineGlide 2.2s ease-in-out infinite;
+  will-change: transform;
+}
+
+@keyframes backdropDrift {
+  0% {
+    transform: scale(1.04) translate3d(0, 0, 0);
+  }
+  100% {
+    transform: scale(1.1) translate3d(-1%, -0.8%, 0);
+  }
+}
+
+.animate-backdrop-drift {
+  animation: backdropDrift 18s ease-in-out infinite alternate;
+  will-change: transform;
+}
+
+.animate-title-clip {
+  animation: titleClipReveal 850ms cubic-bezier(0.16, 1, 0.3, 1) 140ms both;
+  will-change: clip-path;
+}
+
+.animate-char-rise {
+  animation: charRiseReveal 740ms cubic-bezier(0.16, 1, 0.3, 1) both;
+  will-change: transform, opacity;
+}
+
+.animate-subtitle-sweep {
+  animation: subtitleSweep 1050ms cubic-bezier(0.16, 1, 0.3, 1) 920ms both;
+  will-change: clip-path, opacity, letter-spacing;
+}
+
+.animate-location-rise {
+  animation: locationRise 700ms cubic-bezier(0.16, 1, 0.3, 1) 1620ms both;
+  will-change: transform, opacity;
+}
+
+@keyframes goldTextShimmer {
+  0% {
+    background-position: 130% 50%;
+  }
+  100% {
+    background-position: -130% 50%;
+  }
+}
+
+@keyframes letterLuminousWave {
+  0%,
+  100% {
+    opacity: 0.88;
+    transform: translate3d(0, 0, 0);
+  }
+  50% {
+    opacity: 1;
+    transform: translate3d(0, -1.5px, 0);
+  }
+}
+
+@keyframes discoveryCadence {
+  0%,
+  100% {
+    opacity: 0.76;
+    letter-spacing: 0.19em;
+  }
+  50% {
+    opacity: 1;
+    letter-spacing: 0.22em;
+  }
+}
+
+@keyframes farmhousesCadence {
+  0%,
+  100% {
+    opacity: 0.68;
+    transform: translate3d(0, 0.5px, 0);
+  }
+  50% {
+    opacity: 0.94;
+    transform: translate3d(0, -0.5px, 0);
+  }
+}
+
+@keyframes statusPulseShimmer {
+  0%,
+  100% {
+    background-position: 140% 50%;
+    opacity: 0.42;
+  }
+  50% {
+    background-position: -140% 50%;
+    opacity: 1;
+  }
+}
+
+@keyframes statusDotPulse {
+  0%,
+  100% {
+    opacity: 0.35;
+    transform: rotate(45deg) scale(0.85);
+  }
+  50% {
+    opacity: 1;
+    transform: rotate(45deg) scale(1.15);
+  }
+}
+
+.animate-gold-text-shimmer {
+  animation: goldTextShimmer 5.2s cubic-bezier(0.37, 0, 0.63, 1) infinite;
+  will-change: background-position;
+}
+
+.animate-letter-luminous {
+  animation:
+    goldTextShimmer 5.2s cubic-bezier(0.37, 0, 0.63, 1) infinite,
+    letterLuminousWave 4.8s ease-in-out infinite;
+  will-change: background-position, transform, opacity;
+}
+
+.animate-discovery-cadence {
+  animation: discoveryCadence 5.4s ease-in-out 1850ms infinite;
+  will-change: opacity, letter-spacing;
+}
+
+.animate-farmhouses-cadence {
+  animation: farmhousesCadence 5.4s ease-in-out 2200ms infinite;
+  will-change: opacity, transform;
+}
+
+.animate-status-sweep {
+  animation: statusPulseShimmer 2.6s cubic-bezier(0.45, 0, 0.55, 1) infinite;
+  will-change: background-position, opacity;
+}
+
+.animate-status-dot {
+  animation: statusDotPulse 2.6s ease-in-out infinite;
+  will-change: transform, opacity;
+}
+
+.animate-msg-enter {
+  animation: msgEnter 420ms cubic-bezier(0.16, 1, 0.3, 1) 120ms both;
+  will-change: transform, opacity;
+}
+
+.animate-msg-exit {
+  animation: msgExit 300ms cubic-bezier(0.4, 0, 1, 1) both;
+  will-change: transform, opacity;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .animate-backdrop-drift,
+  .animate-arrival-fade,
+  .animate-arrival-line,
+  .animate-title-clip,
+  .animate-char-rise,
+  .animate-subtitle-sweep,
+  .animate-location-rise,
+  .animate-gold-text-shimmer,
+  .animate-letter-luminous,
+  .animate-discovery-cadence,
+  .animate-farmhouses-cadence,
+  .animate-status-sweep,
+  .animate-status-dot,
+  .animate-msg-enter,
+  .animate-msg-exit,
+  .animate-gold-sheen {
+    animation: none !important;
+    opacity: 1 !important;
+    transform: none !important;
+    clip-path: none !important;
+    filter: none !important;
+    background-position: 50% 50% !important;
+  }
 }

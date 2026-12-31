@@ -63,7 +63,7 @@ export const EstatePlanModal = memo(function EstatePlanModal({
         {/* Modal Header */}
         <div className="relative flex items-center justify-between border-b border-[#8a6518]/15 px-5 py-3.5">
           <div>
-            <h2 className="text-sm font-bold uppercase tracking-[0.12em] text-[#111111]">
+            <h2 className="type-section-heading text-[1.55rem] text-[#111111]">
               Masterplan Overview
             </h2>
             <p className="mt-0.5 text-xs font-medium text-[#4a3712]">
@@ -106,26 +106,26 @@ export const EstatePlanModal = memo(function EstatePlanModal({
         {/* Segmented Live Plot Counts */}
         <div className="grid grid-cols-3 divide-x divide-[#8a6518]/15 border-b border-[#8a6518]/15 bg-[#fffef2]/[0.58]">
           <div className="px-3 py-3 text-center">
-            <div className="text-[10px] font-semibold uppercase tracking-[0.12em] text-[#4a3712]">
+            <div className="type-label text-[10px] text-[#4a3712]">
               Total Plots
             </div>
-            <div className="mt-1 text-lg font-bold tabular-nums text-[#111111]">
+            <div className="type-technical mt-1 text-lg font-bold text-[#111111]">
               {totalCount}
             </div>
           </div>
           <div className="px-3 py-3 text-center">
-            <div className="text-[10px] font-semibold uppercase tracking-[0.12em] text-[#4a3712]">
+            <div className="type-label text-[10px] text-[#4a3712]">
               Available
             </div>
-            <div className="mt-1 text-lg font-bold tabular-nums text-emerald-800">
+            <div className="type-technical mt-1 text-lg font-bold text-emerald-800">
               {availableCount}
             </div>
           </div>
           <div className="px-3 py-3 text-center">
-            <div className="text-[10px] font-semibold uppercase tracking-[0.12em] text-[#4a3712]">
+            <div className="type-label text-[10px] text-[#4a3712]">
               Reserved
             </div>
-            <div className="mt-1 text-lg font-bold tabular-nums text-orange-800">
+            <div className="type-technical mt-1 text-lg font-bold text-orange-800">
               {reservedCount}
             </div>
           </div>

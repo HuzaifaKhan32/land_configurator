@@ -676,7 +676,7 @@ function createPlantGroundMaskTexture(
         isPointInPolygon(wx, wz, ESTATE_POLYGON) ||
         isInsideVillagePolygon(wx, wz, 2) ||
         isInsideSarenaPolygon(wx, wz, 2) ||
-        isInsideBehindCompound(wx, wz, 2)
+        isInsideBehindCompound(wx, wz, 0.5)
       ) {
         blocked = true;
       }
@@ -834,15 +834,15 @@ function buildSceneClearanceField(
   }
 
   {
-    const gx0 = Math.max(0, Math.floor(((-190 - minX) / spanX) * gridN));
-    const gx1 = Math.min(gridN - 1, Math.floor(((-35 - minX) / spanX) * gridN));
-    const gz0 = Math.max(0, Math.floor(((-105 - minZ) / spanZ) * gridN));
-    const gz1 = Math.min(gridN - 1, Math.floor(((140 - minZ) / spanZ) * gridN));
+    const gx0 = Math.max(0, Math.floor(((-215 - minX) / spanX) * gridN));
+    const gx1 = Math.min(gridN - 1, Math.floor(((-30 - minX) / spanX) * gridN));
+    const gz0 = Math.max(0, Math.floor(((-110 - minZ) / spanZ) * gridN));
+    const gz1 = Math.min(gridN - 1, Math.floor(((138 - minZ) / spanZ) * gridN));
     for (let gz = gz0; gz <= gz1; gz++) {
       const wz = minZ + (gz + 0.5) * cellH;
       for (let gx = gx0; gx <= gx1; gx++) {
         const wx = minX + (gx + 0.5) * cellW;
-        if (isInsideBehindCompound(wx, wz, 4)) {
+        if (isInsideBehindCompound(wx, wz, 1.0)) {
           distGrid[gz * gridN + gx] = 0;
         }
       }
@@ -1154,6 +1154,16 @@ const SpatialInstancedChunks = memo(function SpatialInstancedChunks({
     }
   }, [chunks]);
 
+  useEffect(() => {
+    lastCamRef.current.set(Infinity, Infinity, Infinity);
+    if (!maxDistance) {
+      for (let c = 0; c < chunks.length; c++) {
+        const mesh = meshRefs.current[c];
+        if (mesh) mesh.visible = true;
+      }
+    }
+  }, [maxDistance, chunks]);
+
   useFrame(({ camera }) => {
     if (!maxDistance) return;
     if (camera.position.distanceToSquared(lastCamRef.current) <= 16) return;
@@ -1190,10 +1200,12 @@ const SpatialPalmChunks = memo(function SpatialPalmChunks({
   model,
   items,
   isMobile,
+  maxDistance,
 }: {
   model: PalmTreeModel;
   items: TreeInstanceItem[];
   isMobile: boolean;
+  maxDistance?: number;
 }) {
   const grid = isMobile ? 2 : 4;
   const chunks = useMemo(() => partitionIntoSpatialChunks(items, grid, grid), [items, grid]);
@@ -1201,6 +1213,8 @@ const SpatialPalmChunks = memo(function SpatialPalmChunks({
   const l1Refs = useRef<Array<THREE.InstancedMesh | null>>([]);
   const l2Refs = useRef<Array<THREE.InstancedMesh | null>>([]);
   const l3Refs = useRef<Array<THREE.InstancedMesh | null>>([]);
+  const groupRefs = useRef<Array<THREE.Group | null>>([]);
+  const lastCamRef = useRef(new THREE.Vector3(Infinity, Infinity, Infinity));
 
   useLayoutEffect(() => {
     const setup = (
@@ -1233,12 +1247,41 @@ const SpatialPalmChunks = memo(function SpatialPalmChunks({
     }
   }, [chunks]);
 
+  useEffect(() => {
+    lastCamRef.current.set(Infinity, Infinity, Infinity);
+    if (!maxDistance) {
+      for (let c = 0; c < chunks.length; c++) {
+        const grp = groupRefs.current[c];
+        if (grp) grp.visible = true;
+      }
+    }
+  }, [maxDistance, chunks]);
+
+  useFrame(({ camera }) => {
+    if (!maxDistance) return;
+    if (camera.position.distanceToSquared(lastCamRef.current) <= 16) return;
+    lastCamRef.current.copy(camera.position);
+
+    for (let c = 0; c < chunks.length; c++) {
+      const grp = groupRefs.current[c];
+      const bark = barkRefs.current[c];
+      if (!grp || !bark || !bark.boundingSphere) continue;
+      const distToCenter = camera.position.distanceTo(bark.boundingSphere.center);
+      grp.visible = distToCenter - bark.boundingSphere.radius <= maxDistance;
+    }
+  });
+
   return (
     <>
       {chunks.map((chunk, idx) => {
         const cast = !isMobile && chunk.inShadowFrustum;
         return (
-          <group key={chunk.key}>
+          <group
+            key={chunk.key}
+            ref={(el) => {
+              groupRefs.current[idx] = el;
+            }}
+          >
             <instancedMesh
               ref={(el) => {
                 barkRefs.current[idx] = el;
@@ -2445,10 +2488,8 @@ roughnessFactor = mix(roughnessFactor, 0.82, grassRoughBlend);`
         raycast={noopRaycast}
       />
 
-      {/* Merged Farmhouse Oasis Compounds (Al Jannat Village — 22 farmhouses) */}
+      {/* Distant off-estate compounds */}
       <NearbyFarmhouses isMobile={isMobile} />
-
-      {/* Exact Red-Lined Sarena City Boundary & Behind Boundary Wall */}
       <NeighborBoundaries isMobile={isMobile} />
 
       {/* Rural Houses beside outer collector/Sarena roads (hidden when sub-roads removed) */}
@@ -2474,7 +2515,11 @@ roughnessFactor = mix(roughnessFactor, 0.82, grassRoughBlend);`
       )}
 
       {/* 4x4 Frustum-Culled GLB Palm2 Palms (inner spine + all 7 walls + road shoulders) */}
-      <SpatialPalmChunks model={treeKit.palm2} items={placements.palms} isMobile={isMobile} />
+      <SpatialPalmChunks
+        model={treeKit.palm2}
+        items={placements.palms}
+        isMobile={isMobile}
+      />
 
       {/* 4x4 Frustum- & Distance-Culled Custom Procedural Foliage Chunks */}
       <SpatialInstancedChunks

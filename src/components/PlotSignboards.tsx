@@ -220,13 +220,13 @@ export const PlotSignboards = memo(function PlotSignboards({
   }, [signs, isTopDown, invalidate]);
 
   // Demand-driven animation tick: 0 FPS idle once scale & tilt settle
-  useFrame(({ camera }, delta) => {
+  useFrame(({ camera: activeCam }, delta) => {
     let keepAnimating = false;
     const dt = Math.min(Math.max(delta, 0), 0.05);
 
-    if (isMobile && camera.position.distanceToSquared(lastCamPosRef.current) >= 9) {
-      lastCamPosRef.current.copy(camera.position);
-      const dist = camera.position.distanceTo(estateCenterRef.current);
+    if (isMobile && activeCam.position.distanceToSquared(lastCamPosRef.current) >= 9) {
+      lastCamPosRef.current.copy(activeCam.position);
+      const dist = activeCam.position.distanceTo(estateCenterRef.current);
       const t = THREE.MathUtils.clamp((dist - 280) / 870, 0, 1);
       if (signs) {
         signs.setBoardScaleBoost(1 + t * 0.28);
@@ -245,8 +245,8 @@ export const PlotSignboards = memo(function PlotSignboards({
     }
 
     if (signs) {
-      const dx = camera.position.x - estateCenterRef.current.x;
-      const dz = camera.position.z - estateCenterRef.current.z;
+      const dx = activeCam.position.x - estateCenterRef.current.x;
+      const dz = activeCam.position.z - estateCenterRef.current.z;
       if (Math.hypot(dx, dz) > 0.15) {
         const camYaw = Math.atan2(dx, dz);
         const yawDelta = Math.atan2(

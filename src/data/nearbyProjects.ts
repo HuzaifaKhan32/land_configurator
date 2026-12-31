@@ -64,25 +64,15 @@ export const SARENA_CITY_BOUNDARY_POLYGON: Point2D[] = [
 
 export const SARENA_CITY_CENTER: Point2D = polygonCentroid(SARENA_CITY_BOUNDARY_POLYGON);
 
-// Subtle internal planned avenue tracks echoing the satellite street plan inside Sarina City
-export const SARENA_CITY_INTERIOR_TRACKS: Array<[Point2D, Point2D]> = [
-  [[147, 178], [392, 282]],
-  [[2.5, 209.5], [310, 418]],
-  [[98, 465], [458, 42]],
-  [[28, 318], [370, 350]],
-  [[242, -165], [492, 265]],
-  [[268, 615], [370, 350]],
-];
-
 // ---------------------------------------------------------------------------
-// Behind ("Other Area") Compound — Closed Rectangular Block in West Concave Notch
+// Behind ("Other Area") Compound — Flush with Core Borders, Reaching Main Gate Road
 // ---------------------------------------------------------------------------
 
 export const BEHIND_COMPOUND_POLYGON: Point2D[] = [
-  [-42.6, -77.8],   // Top-Right (near West wall north end)
-  [-75.5, 126.4],   // Bottom-Right (inside concave notch)
-  [-178.2, 109.8],  // Bottom-Left
-  [-145.3, -94.4],  // Top-Left (clear of Agri Land 2 & Main Gate highway)
+  [-35.3, -93.1],   // Top-Right (flush with [-33.8, -94.6] corner)
+  [-71.3, 129.8],   // Bottom-Right (flush with [-70.2, 131.3] concave notch)
+  [-205.7, 106.1],  // Bottom-Left (full width parallel to East wall along SW border)
+  [-172.2, -101.5], // Top-Left (flush to end of Agri Land 2 & reaching Main Gate road shoulder)
 ];
 
 // Backwards-compatible alias referencing the closed compound perimeter
@@ -130,7 +120,7 @@ export const BEHIND_COMPOUND_DIVIDERS: Array<[Point2D, Point2D]> = [
   [behindUV(0.68, 0.85), behindUV(1, 0.85)],
 ];
 
-export const BEHIND_BOUNDARY_LABEL_POS: [number, number, number] = [-110.4, 0.4, 16.0];
+export const BEHIND_BOUNDARY_LABEL_POS: [number, number, number] = [-121.1, 0.4, 10.3];
 
 // ---------------------------------------------------------------------------
 // Al Jannat Village — Exact Map Boundary & 22 Farmhouses

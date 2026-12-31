@@ -25,8 +25,13 @@ import {
   buildPlotShareUrl,
   buildWhatsAppUrl,
   formatPlotArea,
+  formatPlotAreaSqFt,
   formatPrice,
 } from '@/data/plots';
+import {
+  formatPlotDimensionsFeet,
+  getPlotAllEdgeDimensions,
+} from '@/lib/plotDimensions';
 import type { DiscoveredPlot, PlotStatus } from '@/types/plot';
 
 interface PlotDetailDrawerProps {
@@ -75,7 +80,9 @@ export const PlotDetailDrawer = memo(function PlotDetailDrawer({
   const activePlot = plot;
   const statusStyle = STATUS_STYLES[activePlot.status];
   const areaText = formatPlotArea(activePlot);
-  const dims = activePlot.dimensions ?? activePlot.bounds.measuredDimensions;
+  const areaSqFtText = formatPlotAreaSqFt(activePlot);
+  const dims = formatPlotDimensionsFeet(activePlot);
+  const allEdges = getPlotAllEdgeDimensions(activePlot);
   const currentIndex = plots.findIndex((p) => p.meshName === activePlot.meshName);
   const prevPlot = currentIndex > 0 ? plots[currentIndex - 1] : plots[plots.length - 1];
   const nextPlot = currentIndex < plots.length - 1 ? plots[currentIndex + 1] : plots[0];
@@ -149,7 +156,7 @@ export const PlotDetailDrawer = memo(function PlotDetailDrawer({
       <div className="flex items-start justify-between gap-3 border-b border-[#8a6518]/15 px-4 pb-2.5 pt-3 sm:px-5 md:pb-3.5 md:pt-4">
         <div className="min-w-0">
           <div className="flex items-center gap-2">
-            <h2 className="truncate text-base font-bold tracking-tight text-[#111111] md:text-lg">
+            <h2 className="font-display truncate text-[1.6rem] font-normal leading-none tracking-[0.02em] text-[#111111] md:text-[1.85rem]">
               {activePlot.code}
             </h2>
             <span
@@ -212,11 +219,11 @@ export const PlotDetailDrawer = memo(function PlotDetailDrawer({
       {/* Compact Mobile Summary Row (only visible when collapsed on mobile) */}
       {!isMobileExpanded && (
         <div className="flex items-center justify-between gap-3 px-4 py-2 text-xs md:hidden">
-          <div className="flex items-center gap-1.5 font-semibold text-[#111111] tabular-nums">
+          <div className="type-technical flex items-center gap-1.5 font-semibold text-[#111111]">
             <Maximize2 className="h-3.5 w-3.5 text-[#3b2c0c]" />
             <span>{areaText}</span>
           </div>
-          <span className="text-base font-bold tracking-tight text-[#111111] tabular-nums">
+          <span className="type-technical text-base font-bold tracking-tight text-[#111111]">
             {formatPrice(activePlot.price, activePlot.currency)}
           </span>
         </div>
@@ -234,10 +241,10 @@ export const PlotDetailDrawer = memo(function PlotDetailDrawer({
         {/* Price & Specs */}
         <div className="rounded-xl border border-[#8a6518]/15 bg-[#fffef2]/[0.64] p-3.5">
           <div className="flex items-baseline justify-between">
-            <span className="text-[11px] font-semibold uppercase tracking-wider text-[#4a3712]">
+            <span className="type-label text-[11px] text-[#4a3712]">
               Listed Price
             </span>
-            <span className="text-xl font-bold tracking-tight text-[#111111] tabular-nums">
+            <span className="type-technical text-xl font-bold tracking-tight text-[#111111]">
               {formatPrice(activePlot.price, activePlot.currency)}
             </span>
           </div>
@@ -248,7 +255,8 @@ export const PlotDetailDrawer = memo(function PlotDetailDrawer({
                 <Maximize2 className="h-3 w-3 text-[#111111]" />
                 <span>Size</span>
               </div>
-              <div className="mt-0.5 font-semibold text-[#111111] tabular-nums">{areaText}</div>
+              <div className="type-technical mt-0.5 font-semibold text-[#111111]">{areaText}</div>
+              <div className="type-technical text-[10px] font-medium text-[#4a3712]">{areaSqFtText}</div>
             </div>
 
             <div className="rounded-lg border border-[#8a6518]/15 bg-[#fffef2]/[0.66] px-2.5 py-2">
@@ -256,8 +264,29 @@ export const PlotDetailDrawer = memo(function PlotDetailDrawer({
                 <Ruler className="h-3 w-3 text-[#111111]" />
                 <span>Dimensions</span>
               </div>
-              <div className="mt-0.5 font-semibold text-[#111111]">{dims}</div>
+              <div className="type-technical mt-0.5 font-semibold text-[#111111]">{dims}</div>
+              <div className="text-[10px] font-medium text-[#4a3712]">Feet &amp; Inches</div>
             </div>
+
+            {allEdges.length > 0 && (
+              <div className="col-span-2 rounded-lg border border-[#8a6518]/15 bg-[#fffef2]/[0.66] px-2.5 py-2">
+                <div className="type-label mb-1.5 flex items-center justify-between text-[10.5px] text-[#4a3712]">
+                  <span>Boundary Dimensions (Ft &amp; In)</span>
+                  <span className="type-technical text-[#111111]">{allEdges.length} Sides</span>
+                </div>
+                <div className="grid grid-cols-2 gap-1.5">
+                  {allEdges.map((edge, idx) => (
+                    <div
+                      key={`${edge.side}-${idx}-${edge.label}`}
+                      className="flex items-center justify-between rounded-md border border-[#8a6518]/12 bg-[#fffef2]/80 px-2 py-1 text-[11px]"
+                    >
+                      <span className="font-medium text-[#4a3712]">{edge.side}</span>
+                      <span className="type-technical font-bold text-[#111111]">{edge.label}</span>
+                    </div>
+                  ))}
+                </div>
+              </div>
+            )}
 
             {activePlot.facing && (
               <div className="col-span-2 flex items-center justify-between rounded-lg border border-[#8a6518]/15 bg-[#fffef2]/[0.66] px-2.5 py-2">
@@ -273,10 +302,10 @@ export const PlotDetailDrawer = memo(function PlotDetailDrawer({
 
         {/* Concise Description */}
         <div>
-          <h3 className="text-[11px] font-semibold uppercase tracking-wider text-[#4a3712]">
+          <h3 className="type-label text-[11px] text-[#4a3712]">
             Description
           </h3>
-          <p className="mt-1 text-[13px] leading-relaxed text-[#241b09]">{activePlot.description}</p>
+          <p className="type-body mt-1 text-[13px] text-[#241b09]">{activePlot.description}</p>
         </div>
 
         {/* Concise Location + Google Maps Link */}
@@ -345,7 +374,7 @@ export const PlotDetailDrawer = memo(function PlotDetailDrawer({
               >
                 <ChevronLeft className="h-3.5 w-3.5" />
               </button>
-              <span className="min-w-[44px] text-center text-[11px] font-semibold text-[#111111] tabular-nums">
+              <span className="type-technical min-w-[44px] text-center text-[11px] font-semibold text-[#111111]">
                 {currentIndex + 1} / {plots.length}
               </span>
               <button

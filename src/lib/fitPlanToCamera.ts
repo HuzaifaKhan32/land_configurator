@@ -331,3 +331,114 @@ export function fitPlanToCamera(
 
   return pose;
 }
+
+export const AERIAL_ARRIVAL_DURATION = 6.2;
+export const AERIAL_ARRIVAL_FADE_PROGRESS = 0.86;
+
+const _tmpPlanSize = new THREE.Vector3();
+
+/**
+ * Computes the bounding-box-driven high-altitude starting radius for the
+ * aerial arrival sequence so the entire masterplan and surrounding Gadap
+ * terrain are unmistakably visible from an elevated angled drone perspective.
+ */
+export function computeAerialArrivalStartRadius(
+  finalPose: FittedPlanPose,
+  planBox: THREE.Box3 | null
+): number {
+  const endRadius = Math.max(
+    0.001,
+    Math.hypot(
+      finalPose.position.x - finalPose.target.x,
+      finalPose.position.y - finalPose.target.y,
+      finalPose.position.z - finalPose.target.z
+    )
+  );
+  const planRadius = planBox
+    ? planBox.getSize(_tmpPlanSize).length() * 0.5
+    : 240;
+  return Math.max(endRadius * 2.55, planRadius * 4.4);
+}
+
+/**
+ * Samples a calm, three-phase aerial arrival curve:
+ *   1) Opening settle (0–1.2s): high oblique drone establishing shot (~850–980m alt)
+ *   2) Descent (1.2–5.2s): sweeping forward descent revealing roads, plots & orchards
+ *   3) Arrival (5.2–6.2s): precision ease into exact default masterplan camera pose
+ * Uses caller-owned vectors for zero per-frame heap allocations.
+ */
+export function sampleAerialArrivalPose(
+  finalPose: FittedPlanPose,
+  planBox: THREE.Box3 | null,
+  rawProgress: number,
+  outPosition: THREE.Vector3,
+  outTarget: THREE.Vector3
+): void {
+  const u = THREE.MathUtils.clamp(rawProgress, 0, 1);
+
+  if (u >= 1) {
+    outTarget.copy(finalPose.target);
+    outPosition.copy(finalPose.position);
+    return;
+  }
+
+  // Piecewise smooth travel parameter: brief establishing drift before descent
+  let p: number;
+  if (u <= 0.19) {
+    const s = u / 0.19;
+    p = 0.04 * s * s;
+  } else {
+    const v = (u - 0.19) / 0.81;
+    const e = v * v * v * (v * (v * 6 - 15) + 10); // smootherstep
+    p = 0.04 + 0.96 * e;
+  }
+
+  const inv = 1 - p;
+  const b0 = inv * inv;
+  const b1 = 2 * inv * p;
+  const b2 = p * p;
+
+  const endTx = finalPose.target.x;
+  const endTy = finalPose.target.y;
+  const endTz = finalPose.target.z;
+
+  const ox = finalPose.position.x - endTx;
+  const oy = finalPose.position.y - endTy;
+  const oz = finalPose.position.z - endTz;
+  const endRadius = Math.max(0.001, Math.hypot(ox, oy, oz));
+  const endPolar = Math.acos(THREE.MathUtils.clamp(oy / endRadius, -1, 1));
+  const endAzimuth = Math.atan2(oz, ox);
+
+  // Target quadratic Bezier sweeping forward across the gate corridor & central avenue
+  const t0x = endTx - 36;
+  const t0y = endTy + 12;
+  const t0z = endTz - 62;
+  const t1x = endTx + 14;
+  const t1y = endTy + 4;
+  const t1z = endTz - 18;
+
+  outTarget.set(
+    b0 * t0x + b1 * t1x + b2 * endTx,
+    b0 * t0y + b1 * t1y + b2 * endTy,
+    b0 * t0z + b1 * t1z + b2 * endTz
+  );
+
+  // Camera spherical Bezier: high angled drone view (~66° elev, ~-39° az) -> exact finalPose
+  const azOffset = b0 * -0.68 + b1 * -0.24;
+  const startPolar = 0.42;
+  const midPolar = THREE.MathUtils.lerp(startPolar, endPolar, 0.55);
+  const polar = b0 * startPolar + b1 * midPolar + b2 * endPolar;
+
+  const startRadius = computeAerialArrivalStartRadius(finalPose, planBox);
+  const midRadius = THREE.MathUtils.lerp(startRadius, endRadius, 0.52);
+  const r = b0 * startRadius + b1 * midRadius + b2 * endRadius;
+
+  const az = endAzimuth + azOffset;
+  const sinP = Math.sin(polar);
+
+  outPosition.set(
+    outTarget.x + r * sinP * Math.cos(az),
+    outTarget.y + r * Math.cos(polar),
+    outTarget.z + r * sinP * Math.sin(az)
+  );
+}
