@@ -53,6 +53,7 @@ export const PlotSignboards = memo(function PlotSignboards({
   const estateCenterRef = useRef(new THREE.Vector3(-16.6, 0, 19.1));
   const lastCamPosRef = useRef(new THREE.Vector3(Infinity, Infinity, Infinity));
   const lastCamYawRef = useRef(Math.PI / 2);
+  const agriYawRef = useRef(Math.PI / 2);
   const lastAgriBoostRef = useRef(1);
   const agriGroupRefs = useRef<Array<THREE.Group | null>>([]);
   const agriBoardRefs = useRef<Array<THREE.Mesh | null>>([]);
@@ -174,6 +175,9 @@ export const PlotSignboards = memo(function PlotSignboards({
 
   // Initialize Agri 2-leg animation state array
   useEffect(() => {
+    if (agriPlacements[0]) {
+      agriYawRef.current = agriPlacements[0].yaw;
+    }
     agriAnimRef.current = agriPlacements.map((p) => {
       const s = selectedPlotName === p.plotMeshName ? 0 : 1;
       return { scale: s, start: s, target: s, progress: 1 };
@@ -244,23 +248,49 @@ export const PlotSignboards = memo(function PlotSignboards({
       }
     }
 
-    if (signs) {
-      const dx = activeCam.position.x - estateCenterRef.current.x;
-      const dz = activeCam.position.z - estateCenterRef.current.z;
-      if (Math.hypot(dx, dz) > 0.15) {
-        const camYaw = Math.atan2(dx, dz);
-        const yawDelta = Math.atan2(
-          Math.sin(camYaw - lastCamYawRef.current),
-          Math.cos(camYaw - lastCamYawRef.current)
-        );
-        if (Math.abs(yawDelta) > 0.015) {
-          lastCamYawRef.current = camYaw;
+    const dx = activeCam.position.x - estateCenterRef.current.x;
+    const dz = activeCam.position.z - estateCenterRef.current.z;
+    if (Math.hypot(dx, dz) > 0.15) {
+      const camYaw = Math.atan2(dx, dz);
+      const yawDelta = Math.atan2(
+        Math.sin(camYaw - lastCamYawRef.current),
+        Math.cos(camYaw - lastCamYawRef.current)
+      );
+      if (Math.abs(yawDelta) > 0.015) {
+        lastCamYawRef.current = camYaw;
+        if (signs) {
           signs.setYaw(camYaw);
         }
       }
-      if (signs.update(dt)) {
-        keepAnimating = true;
+    }
+
+    if (signs && signs.update(dt)) {
+      keepAnimating = true;
+    }
+
+    // Smoothly rotate both Agriculture Land two-leg boards to follow the camera yaw
+    const agriYawDiff = Math.atan2(
+      Math.sin(lastCamYawRef.current - agriYawRef.current),
+      Math.cos(lastCamYawRef.current - agriYawRef.current)
+    );
+    if (Math.abs(agriYawDiff) > 0.002) {
+      const yawAlpha = 1 - Math.exp(-10 * dt);
+      agriYawRef.current += agriYawDiff * yawAlpha;
+      if (
+        Math.abs(
+          Math.atan2(
+            Math.sin(lastCamYawRef.current - agriYawRef.current),
+            Math.cos(lastCamYawRef.current - agriYawRef.current)
+          )
+        ) <= 0.003
+      ) {
+        agriYawRef.current = lastCamYawRef.current;
       }
+      for (let i = 0; i < agriPlacements.length; i++) {
+        const g = agriGroupRefs.current[i];
+        if (g) g.rotation.y = agriYawRef.current;
+      }
+      keepAnimating = true;
     }
 
     const targetTilt = isTopDown ? SIGN_TILT_TOP : SIGN_TILT_AERIAL;

@@ -4,7 +4,6 @@ import { memo, useEffect, useMemo } from 'react';
 import * as THREE from 'three';
 import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
 import {
-  BEHIND_COMPOUND_DIVIDERS,
   BEHIND_COMPOUND_POLYGON,
   SARENA_CITY_BOUNDARY_POLYGON,
   type Point2D,
@@ -72,7 +71,7 @@ function pushPillarBox(
   stuccoParts.push(crown);
 }
 
-function buildNeighborBoundaryAssets() {
+function buildNeighborBoundaryAssets(isMobile: boolean) {
   const stuccoParts: THREE.BufferGeometry[] = [];
   const capParts: THREE.BufferGeometry[] = [];
 
@@ -155,44 +154,40 @@ function buildNeighborBoundaryAssets() {
     }
   }
 
-  // Interior subdivision walls forming the 3-column rectangular walled plots/paddocks
-  const divWallH = 2.4;
-  const divWallT = 0.95;
-  for (const [a, b] of BEHIND_COMPOUND_DIVIDERS) {
-    pushSegmentBox(stuccoParts, a, b, divWallT, divWallH, divWallH * 0.5 - 0.1, 0.2);
-    pushSegmentBox(capParts, a, b, divWallT + 0.4, 0.3, divWallH + 0.05, 0.2);
-  }
-
   return {
     geometries: {
       stucco: mergeList(stuccoParts),
       cap: mergeList(capParts),
     },
     materials: {
-      stucco: new THREE.MeshStandardMaterial({
-        color: '#F5EFE2',
-        roughness: 0.86,
-        metalness: 0.01,
-      }),
-      cap: new THREE.MeshStandardMaterial({
-        color: '#6E492D',
-        roughness: 0.82,
-        metalness: 0.02,
-      }),
+      stucco: isMobile
+        ? new THREE.MeshLambertMaterial({ color: '#F5EFE2' })
+        : new THREE.MeshStandardMaterial({
+            color: '#F5EFE2',
+            roughness: 0.86,
+            metalness: 0.01,
+          }),
+      cap: isMobile
+        ? new THREE.MeshLambertMaterial({ color: '#6E492D' })
+        : new THREE.MeshStandardMaterial({
+            color: '#6E492D',
+            roughness: 0.82,
+            metalness: 0.02,
+          }),
     },
   };
 }
 
 /**
  * Renders the simple architectural boundary walls for Sarina City (boundary only, no interior roads)
- * and the closed Behind ("Other Area") compound with interior paddock walls in 2 draw calls.
+ * and the closed Rear / North ("Other Area") perimeter boundary wall in 2 draw calls.
  */
 export const NeighborBoundaries = memo(function NeighborBoundaries({
   isMobile = false,
 }: {
   isMobile?: boolean;
 }) {
-  const assets = useMemo(() => buildNeighborBoundaryAssets(), []);
+  const assets = useMemo(() => buildNeighborBoundaryAssets(isMobile), [isMobile]);
 
   useEffect(() => {
     return () => {

@@ -39,7 +39,7 @@ function mergeList(parts: THREE.BufferGeometry[]): THREE.BufferGeometry | null {
   return merged;
 }
 
-function buildMergedFarmhouses() {
+function buildMergedFarmhouses(isMobile: boolean) {
   const buckets = {
     lawn: [] as THREE.BufferGeometry[],
     lawnLight: [] as THREE.BufferGeometry[],
@@ -315,38 +315,56 @@ function buildMergedFarmhouses() {
       oliveTrunk: mergeList(buckets.oliveTrunk),
       oliveCrown: mergeList(buckets.oliveCrown),
     },
-    materials: {
-      lawn: new THREE.MeshStandardMaterial({ color: '#5d8d3b', roughness: 0.94, metalness: 0 }),
-      lawnLight: new THREE.MeshStandardMaterial({ color: '#6c9b46', roughness: 0.94, metalness: 0 }),
-      stone: new THREE.MeshStandardMaterial({ color: '#dfd3bd', roughness: 0.88, metalness: 0.02 }),
-      poolDeck: new THREE.MeshStandardMaterial({ color: '#EAE0CC', roughness: 0.82, metalness: 0.02 }),
-      water: new THREE.MeshStandardMaterial({
-        color: '#29C4C8',
-        roughness: 0.15,
-        metalness: 0.1,
-        envMapIntensity: 0.8,
-      }),
-      stucco: new THREE.MeshStandardMaterial({ color: '#EFE4D0', roughness: 0.86, metalness: 0.02 }),
-      terracotta: new THREE.MeshStandardMaterial({ color: '#A87B56', roughness: 0.84, metalness: 0.02 }),
-      glass: new THREE.MeshStandardMaterial({
-        color: '#294652',
-        roughness: 0.18,
-        metalness: 0.45,
-        envMapIntensity: 0.9,
-      }),
-      timber: new THREE.MeshStandardMaterial({ color: '#8B6443', roughness: 0.86, metalness: 0.02 }),
-      fabric: new THREE.MeshStandardMaterial({ color: '#F4EBDC', roughness: 0.9, metalness: 0 }),
-      lounger: new THREE.MeshStandardMaterial({ color: '#F6F2E9', roughness: 0.72, metalness: 0.04 }),
-      palmTrunk: new THREE.MeshStandardMaterial({ color: '#85684A', roughness: 0.94, metalness: 0.01 }),
-      palmCrown: new THREE.MeshStandardMaterial({
-        color: '#4F7B32',
-        roughness: 0.82,
-        metalness: 0.02,
-        side: THREE.DoubleSide,
-      }),
-      oliveTrunk: new THREE.MeshStandardMaterial({ color: '#69513B', roughness: 0.94, metalness: 0.01 }),
-      oliveCrown: new THREE.MeshStandardMaterial({ color: '#5E7C41', roughness: 0.88, metalness: 0.01 }),
-    },
+    materials: isMobile
+      ? {
+          lawn: new THREE.MeshLambertMaterial({ color: '#5d8d3b' }),
+          lawnLight: new THREE.MeshLambertMaterial({ color: '#6c9b46' }),
+          stone: new THREE.MeshLambertMaterial({ color: '#dfd3bd' }),
+          poolDeck: new THREE.MeshLambertMaterial({ color: '#EAE0CC' }),
+          water: new THREE.MeshLambertMaterial({ color: '#29C4C8' }),
+          stucco: new THREE.MeshLambertMaterial({ color: '#EFE4D0' }),
+          terracotta: new THREE.MeshLambertMaterial({ color: '#A87B56' }),
+          glass: new THREE.MeshLambertMaterial({ color: '#294652' }),
+          timber: new THREE.MeshLambertMaterial({ color: '#8B6443' }),
+          fabric: new THREE.MeshLambertMaterial({ color: '#F4EBDC' }),
+          lounger: new THREE.MeshLambertMaterial({ color: '#F6F2E9' }),
+          palmTrunk: new THREE.MeshLambertMaterial({ color: '#85684A' }),
+          palmCrown: new THREE.MeshLambertMaterial({ color: '#4F7B32', side: THREE.DoubleSide }),
+          oliveTrunk: new THREE.MeshLambertMaterial({ color: '#69513B' }),
+          oliveCrown: new THREE.MeshLambertMaterial({ color: '#5E7C41' }),
+        }
+      : {
+          lawn: new THREE.MeshStandardMaterial({ color: '#5d8d3b', roughness: 0.94, metalness: 0 }),
+          lawnLight: new THREE.MeshStandardMaterial({ color: '#6c9b46', roughness: 0.94, metalness: 0 }),
+          stone: new THREE.MeshStandardMaterial({ color: '#dfd3bd', roughness: 0.88, metalness: 0.02 }),
+          poolDeck: new THREE.MeshStandardMaterial({ color: '#EAE0CC', roughness: 0.82, metalness: 0.02 }),
+          water: new THREE.MeshStandardMaterial({
+            color: '#29C4C8',
+            roughness: 0.15,
+            metalness: 0.1,
+            envMapIntensity: 0.8,
+          }),
+          stucco: new THREE.MeshStandardMaterial({ color: '#EFE4D0', roughness: 0.86, metalness: 0.02 }),
+          terracotta: new THREE.MeshStandardMaterial({ color: '#A87B56', roughness: 0.84, metalness: 0.02 }),
+          glass: new THREE.MeshStandardMaterial({
+            color: '#294652',
+            roughness: 0.18,
+            metalness: 0.45,
+            envMapIntensity: 0.9,
+          }),
+          timber: new THREE.MeshStandardMaterial({ color: '#8B6443', roughness: 0.86, metalness: 0.02 }),
+          fabric: new THREE.MeshStandardMaterial({ color: '#F4EBDC', roughness: 0.9, metalness: 0 }),
+          lounger: new THREE.MeshStandardMaterial({ color: '#F6F2E9', roughness: 0.72, metalness: 0.04 }),
+          palmTrunk: new THREE.MeshStandardMaterial({ color: '#85684A', roughness: 0.94, metalness: 0.01 }),
+          palmCrown: new THREE.MeshStandardMaterial({
+            color: '#4F7B32',
+            roughness: 0.82,
+            metalness: 0.02,
+            side: THREE.DoubleSide,
+          }),
+          oliveTrunk: new THREE.MeshStandardMaterial({ color: '#69513B', roughness: 0.94, metalness: 0.01 }),
+          oliveCrown: new THREE.MeshStandardMaterial({ color: '#5E7C41', roughness: 0.88, metalness: 0.01 }),
+        },
   };
 }
 
@@ -360,7 +378,7 @@ export const NearbyFarmhouses = memo(function NearbyFarmhouses({
 }: {
   isMobile?: boolean;
 }) {
-  const assets = useMemo(() => buildMergedFarmhouses(), []);
+  const assets = useMemo(() => buildMergedFarmhouses(isMobile), [isMobile]);
 
   useEffect(() => {
     return () => {
@@ -376,14 +394,14 @@ export const NearbyFarmhouses = memo(function NearbyFarmhouses({
       {g.lawn && <mesh geometry={g.lawn} material={m.lawn} receiveShadow={!isMobile} raycast={noopRaycast} />}
       {g.lawnLight && <mesh geometry={g.lawnLight} material={m.lawnLight} receiveShadow={!isMobile} raycast={noopRaycast} />}
       {g.stone && <mesh geometry={g.stone} material={m.stone} receiveShadow={!isMobile} raycast={noopRaycast} />}
-      {g.poolDeck && <mesh geometry={g.poolDeck} material={m.poolDeck} receiveShadow={!isMobile} raycast={noopRaycast} />}
+      {!isMobile && g.poolDeck && <mesh geometry={g.poolDeck} material={m.poolDeck} receiveShadow raycast={noopRaycast} />}
       {g.water && <mesh geometry={g.water} material={m.water} receiveShadow={!isMobile} raycast={noopRaycast} />}
       {g.stucco && <mesh geometry={g.stucco} material={m.stucco} castShadow={!isMobile} receiveShadow={!isMobile} raycast={noopRaycast} />}
       {g.terracotta && <mesh geometry={g.terracotta} material={m.terracotta} castShadow={!isMobile} receiveShadow={!isMobile} raycast={noopRaycast} />}
       {g.glass && <mesh geometry={g.glass} material={m.glass} raycast={noopRaycast} />}
       {g.timber && <mesh geometry={g.timber} material={m.timber} castShadow={!isMobile} raycast={noopRaycast} />}
-      {g.fabric && <mesh geometry={g.fabric} material={m.fabric} castShadow={!isMobile} receiveShadow={!isMobile} raycast={noopRaycast} />}
-      {g.lounger && <mesh geometry={g.lounger} material={m.lounger} raycast={noopRaycast} />}
+      {!isMobile && g.fabric && <mesh geometry={g.fabric} material={m.fabric} castShadow receiveShadow raycast={noopRaycast} />}
+      {!isMobile && g.lounger && <mesh geometry={g.lounger} material={m.lounger} raycast={noopRaycast} />}
       {g.palmTrunk && <mesh geometry={g.palmTrunk} material={m.palmTrunk} castShadow={!isMobile} receiveShadow={!isMobile} raycast={noopRaycast} />}
       {g.palmCrown && <mesh geometry={g.palmCrown} material={m.palmCrown} castShadow={!isMobile} receiveShadow={!isMobile} raycast={noopRaycast} />}
       {g.oliveTrunk && <mesh geometry={g.oliveTrunk} material={m.oliveTrunk} castShadow={!isMobile} receiveShadow={!isMobile} raycast={noopRaycast} />}

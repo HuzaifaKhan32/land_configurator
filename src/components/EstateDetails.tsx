@@ -6,8 +6,6 @@ import * as THREE from 'three';
 import { PlotSignboards } from '@/components/PlotSignboards';
 import {
   AL_JANNAT_VILLAGE_CENTER,
-  AL_JANNAT_VILLAGE_FARMHOUSES,
-  BEHIND_BOUNDARY_LABEL_POS,
   SARENA_CITY_CENTER,
 } from '@/data/nearbyProjects';
 import { buildLabelAtlas, type LabelQuadSpec } from '@/lib/labelAtlas';
@@ -148,7 +146,7 @@ function roadTextYaw(dx: number, dz: number): number {
 }
 
 export interface LandmarkPinSpec {
-  id: 'gate' | 'mosque' | 'admin' | 'village' | 'arham' | 'olive' | 'sarena' | 'behind';
+  id: 'gate' | 'mosque' | 'admin' | 'village' | 'sarena';
   label: string;
   base: [number, number, number];
   stemHeight: number;
@@ -157,9 +155,6 @@ export interface LandmarkPinSpec {
 }
 
 export const PLOT_PIN_HEIGHT = 6.2;
-
-const ARHAM_FH = AL_JANNAT_VILLAGE_FARMHOUSES.find((f) => f.id === 'fh-01')!;
-const OLIVE_FH = AL_JANNAT_VILLAGE_FARMHOUSES.find((f) => f.id === 'fh-07')!;
 
 export const LANDMARK_PINS: LandmarkPinSpec[] = [
   {
@@ -192,33 +187,11 @@ export const LANDMARK_PINS: LandmarkPinSpec[] = [
     isParent: true,
   },
   {
-    id: 'arham',
-    label: ARHAM_FH.name,
-    base: [ARHAM_FH.worldPos[0], 0.4, ARHAM_FH.worldPos[1]],
-    stemHeight: 11.5,
-    accent: '#15803d',
-  },
-  {
-    id: 'olive',
-    label: OLIVE_FH.name,
-    base: [OLIVE_FH.worldPos[0], 0.4, OLIVE_FH.worldPos[1]],
-    stemHeight: 11.5,
-    accent: '#4d7c0f',
-  },
-  {
     id: 'sarena',
     label: 'Sarina City',
     base: [SARENA_CITY_CENTER[0], 0.4, SARENA_CITY_CENTER[1]],
     stemHeight: 20.0,
     accent: '#9F7450',
-    isParent: true,
-  },
-  {
-    id: 'behind',
-    label: 'Rear Boundary',
-    base: [BEHIND_BOUNDARY_LABEL_POS[0], 0.4, BEHIND_BOUNDARY_LABEL_POS[2]],
-    stemHeight: 16.0,
-    accent: '#6E492D',
     isParent: true,
   },
 ];

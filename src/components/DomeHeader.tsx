@@ -2,6 +2,7 @@
 
 import { memo, useEffect, useRef, useState } from 'react';
 import {
+  ChevronDown,
   Compass,
   CreditCard,
   Info,
@@ -53,10 +54,15 @@ const HEADER_INFO_BTN_ACTIVE =
 const HEADER_INFO_BTN_IDLE =
   'bg-transparent text-[#111111]/90 hover:bg-[#fffef2]/40 hover:text-[#111111]';
 
-const HEADER_INFO_TABS: Array<{ id: InfoPanelTab; label: string; icon: typeof Info }> = [
-  { id: 'about', label: 'About', icon: Info },
-  { id: 'land', label: 'About Land', icon: Trees },
-  { id: 'payment', label: 'Payment Plan', icon: CreditCard },
+const HEADER_INFO_TABS: Array<{
+  id: InfoPanelTab;
+  label: string;
+  menuLabel: string;
+  icon: typeof Info;
+}> = [
+  { id: 'about', label: 'About', menuLabel: 'About Project', icon: Info },
+  { id: 'land', label: 'About Land', menuLabel: 'About Land', icon: Trees },
+  { id: 'payment', label: 'Payment Plan', menuLabel: 'Payment Plan', icon: CreditCard },
 ];
 const TAB_BTN_ACTIVE_CLASS =
   'bg-gradient-to-br from-[#fffef2] via-[#fef9c3] to-[#fde68a] text-[#111111] ring-1 ring-white/90 shadow-[0_2px_10px_rgba(254,240,138,0.55),inset_0_1px_0_rgba(255,255,255,0.9)]';
@@ -96,13 +102,16 @@ export const DomeHeader = memo(function DomeHeader({
   const [isSearchExpanded, setIsSearchExpanded] = useState(false);
   const [isViewsOpen, setIsViewsOpen] = useState(false);
   const [isToolsOpen, setIsToolsOpen] = useState(false);
+  const [isAboutMenuOpen, setIsAboutMenuOpen] = useState(false);
   const navRef = useRef<HTMLElement>(null);
+  const aboutMenuRef = useRef<HTMLDivElement>(null);
 
   useEffect(() => {
     if (hasSelectedPlot) {
       setIsSearchExpanded(false);
       setIsViewsOpen(false);
       setIsToolsOpen(false);
+      setIsAboutMenuOpen(false);
     }
   }, [hasSelectedPlot]);
 
@@ -110,21 +119,27 @@ export const DomeHeader = memo(function DomeHeader({
     if (isSearchExpanded) {
       setIsViewsOpen(false);
       setIsToolsOpen(false);
+      setIsAboutMenuOpen(false);
     }
   }, [isSearchExpanded]);
 
   useEffect(() => {
-    if (!isViewsOpen && !isToolsOpen) return;
+    if (!isViewsOpen && !isToolsOpen && !isAboutMenuOpen) return;
     const handleOutside = (e: PointerEvent) => {
-      if (navRef.current && !navRef.current.contains(e.target as Node)) {
+      const target = e.target as Node;
+      if (navRef.current && !navRef.current.contains(target)) {
         setIsViewsOpen(false);
         setIsToolsOpen(false);
+      }
+      if (aboutMenuRef.current && !aboutMenuRef.current.contains(target)) {
+        setIsAboutMenuOpen(false);
       }
     };
     const handleKey = (e: KeyboardEvent) => {
       if (e.key === 'Escape') {
         setIsViewsOpen(false);
         setIsToolsOpen(false);
+        setIsAboutMenuOpen(false);
       }
     };
     document.addEventListener('pointerdown', handleOutside);
@@ -133,7 +148,7 @@ export const DomeHeader = memo(function DomeHeader({
       document.removeEventListener('pointerdown', handleOutside);
       window.removeEventListener('keydown', handleKey);
     };
-  }, [isViewsOpen, isToolsOpen]);
+  }, [isViewsOpen, isToolsOpen, isAboutMenuOpen]);
 
   const isHeaderVisible = isRevealed && !hasSelectedPlot;
   const isTopActive = viewMode === 'top' && !isPlanOpen && !isAutoOrbiting && !activeInfoTab;
@@ -171,6 +186,80 @@ export const DomeHeader = memo(function DomeHeader({
         </svg>
 
         <div className="relative flex min-h-[58px] w-full items-center justify-center sm:min-h-[68px] md:min-h-[76px]">
+          {/* Mobile & Tablet (< lg) Compact Single "About ▾" Dropdown on Left */}
+          <div
+            ref={aboutMenuRef}
+            className={`absolute left-0 top-1/2 z-30 -translate-y-1/2 lg:hidden ease-[cubic-bezier(0.22,1,0.36,1)] ${logoAnimClass} ${
+              !isHeaderVisible || isSearchExpanded
+                ? 'pointer-events-none -translate-x-3 opacity-0'
+                : 'pointer-events-auto translate-x-0 opacity-100'
+            }`}
+          >
+            <button
+              type="button"
+              onClick={() => {
+                setIsViewsOpen(false);
+                setIsToolsOpen(false);
+                setIsAboutMenuOpen((prev) => !prev);
+              }}
+              disabled={!isHeaderVisible || isSearchExpanded}
+              tabIndex={isHeaderVisible && !isSearchExpanded ? 0 : -1}
+              aria-expanded={isAboutMenuOpen}
+              aria-haspopup="menu"
+              aria-label="Open estate information menu"
+              className={`inline-flex h-9 items-center gap-1 rounded-full border-[1.5px] border-white/90 px-2.5 text-[11px] font-semibold tracking-[0.02em] text-[#111111] shadow-[0_6px_18px_rgba(92,66,18,0.24),inset_0_1px_0_rgba(255,255,255,0.75)] transition-all duration-200 focus:outline-none focus-visible:ring-2 focus-visible:ring-[#111111]/40 active:scale-95 sm:h-10 sm:gap-1.5 sm:px-3 sm:text-xs max-sm:backdrop-blur-none sm:backdrop-blur-md ${
+                isAboutMenuOpen || Boolean(activeInfoTab)
+                  ? 'bg-gradient-to-br from-[#fffef2] via-[#fef9c3] to-[#fde68a]'
+                  : 'bg-gradient-to-br from-[#f3dc9b]/[0.92] via-[#e2c06b]/[0.90] to-[#c99e46]/[0.92]'
+              }`}
+            >
+              <Info className="h-3.5 w-3.5 shrink-0" />
+              <span>About</span>
+              <ChevronDown
+                className={`h-3.5 w-3.5 shrink-0 transition-transform duration-200 ${
+                  isAboutMenuOpen ? 'rotate-180' : ''
+                }`}
+              />
+            </button>
+
+            <div
+              role="menu"
+              aria-label="Estate information"
+              aria-hidden={!isAboutMenuOpen}
+              className={`absolute left-0 top-full mt-2 w-48 max-w-[calc(100vw-1.5rem)] origin-top-left rounded-2xl border-[1.5px] border-white/90 bg-gradient-to-br from-[#faecc4]/[0.96] via-[#efd58c]/[0.94] to-[#d9b259]/[0.96] p-1.5 shadow-[0_14px_34px_rgba(92,66,18,0.28),inset_0_1px_0_rgba(255,252,240,0.85)] max-sm:backdrop-blur-none sm:backdrop-blur-md transition-all duration-200 ease-[cubic-bezier(0.22,1,0.36,1)] ${
+                isAboutMenuOpen
+                  ? 'pointer-events-auto translate-y-0 scale-100 opacity-100'
+                  : 'pointer-events-none -translate-y-1.5 scale-95 opacity-0'
+              }`}
+            >
+              {HEADER_INFO_TABS.map((tab) => {
+                const Icon = tab.icon;
+                const isActive = activeInfoTab === tab.id;
+                return (
+                  <button
+                    key={tab.id}
+                    type="button"
+                    role="menuitem"
+                    onClick={() => {
+                      setIsAboutMenuOpen(false);
+                      onOpenInfoTab?.(tab.id);
+                    }}
+                    disabled={!isAboutMenuOpen}
+                    tabIndex={isAboutMenuOpen ? 0 : -1}
+                    className={`flex w-full items-center gap-2.5 rounded-xl px-3 py-2 text-left text-xs font-semibold text-[#111111] transition-all duration-150 focus:outline-none focus-visible:ring-2 focus-visible:ring-[#111111]/40 ${
+                      isActive
+                        ? 'bg-gradient-to-r from-[#fffef2] via-[#fef9c3] to-[#fde68a] ring-1 ring-white/90 shadow-sm'
+                        : 'hover:bg-[#fffef2]/55'
+                    }`}
+                  >
+                    <Icon className="h-4 w-4 shrink-0 text-[#4a3712]" />
+                    <span>{tab.menuLabel}</span>
+                  </button>
+                );
+              })}
+            </div>
+          </div>
+
           {/* Center Brand Logo Dome — fades in cleanly with header once loading screen completes */}
           <div
             className={`absolute left-1/2 -translate-x-1/2 transition-opacity duration-500 ${
@@ -188,7 +277,7 @@ export const DomeHeader = memo(function DomeHeader({
               tabIndex={isHeaderVisible ? 0 : -1}
               aria-label="Al Jannat Farmhouse Discovery - Back to Overview"
               title="Back to Overview"
-              className={`group relative flex h-[58px] items-center justify-center overflow-hidden rounded-2xl border-[1.5px] border-white/90 bg-gradient-to-br from-[#f3dc9b]/[0.88] via-[#e2c06b]/[0.86] to-[#c99e46]/[0.88] px-4 shadow-[0_8px_24px_rgba(92,66,18,0.28),inset_0_1px_0_rgba(255,255,255,0.75)] backdrop-blur-sm transition-[background,box-shadow] duration-300 hover:from-[#f8e7b4]/[0.95] hover:via-[#ecd082]/[0.94] hover:to-[#d7b058]/[0.95] hover:shadow-[0_12px_28px_rgba(92,66,18,0.34),inset_0_1px_0_rgba(255,255,255,0.85)] focus:outline-none focus-visible:ring-2 focus-visible:ring-[#fef08a]/80 sm:h-[68px] sm:px-5 sm:backdrop-blur-md md:h-[76px] md:px-6 ${
+              className={`group relative flex h-[58px] items-center justify-center overflow-hidden rounded-2xl border-[1.5px] border-white/90 bg-gradient-to-br from-[#f3dc9b]/[0.90] via-[#e2c06b]/[0.88] to-[#c99e46]/[0.90] px-4 shadow-[0_8px_24px_rgba(92,66,18,0.28),inset_0_1px_0_rgba(255,255,255,0.75)] max-sm:backdrop-blur-none transition-[background,box-shadow] duration-300 hover:from-[#f8e7b4]/[0.95] hover:via-[#ecd082]/[0.94] hover:to-[#d7b058]/[0.95] hover:shadow-[0_12px_28px_rgba(92,66,18,0.34),inset_0_1px_0_rgba(255,255,255,0.85)] focus:outline-none focus-visible:ring-2 focus-visible:ring-[#fef08a]/80 sm:h-[68px] sm:px-5 sm:backdrop-blur-md md:h-[76px] md:px-6 ${
                 isHeaderVisible ? 'pointer-events-auto cursor-pointer' : 'pointer-events-none'
               }`}
             >
@@ -266,46 +355,6 @@ export const DomeHeader = memo(function DomeHeader({
             />
           </div>
         </div>
-
-        {/* Mobile & Tablet (< lg) Compact Right-Aligned Info Pill Row */}
-        <div
-          aria-hidden={!isHeaderVisible || isSearchExpanded || undefined}
-          className={`mt-2 flex justify-end transition-all duration-200 ease-[cubic-bezier(0.22,1,0.36,1)] lg:hidden ${
-            isHeaderVisible && !isSearchExpanded
-              ? 'pointer-events-auto translate-y-0 opacity-100'
-              : 'pointer-events-none -translate-y-1 opacity-0'
-          }`}
-        >
-          <div
-            role="group"
-            aria-label="Estate information tabs"
-            className="inline-flex max-w-full items-center gap-0.5 overflow-x-auto rounded-full border-[1.5px] border-white/90 bg-gradient-to-br from-[#f3dc9b]/[0.88] via-[#e2c06b]/[0.86] to-[#c99e46]/[0.88] p-0.5 shadow-[0_6px_18px_rgba(92,66,18,0.24),inset_0_1px_0_rgba(255,255,255,0.75)] backdrop-blur-sm sm:p-1 sm:backdrop-blur-md"
-          >
-            {HEADER_INFO_TABS.map((tab) => {
-              const Icon = tab.icon;
-              const isActive = activeInfoTab === tab.id;
-              return (
-                <button
-                  key={tab.id}
-                  type="button"
-                  onClick={() => {
-                    setIsViewsOpen(false);
-                    onOpenInfoTab?.(tab.id);
-                  }}
-                  disabled={!isHeaderVisible || isSearchExpanded}
-                  tabIndex={isHeaderVisible && !isSearchExpanded ? 0 : -1}
-                  aria-pressed={isActive}
-                  className={`${HEADER_INFO_BTN_BASE} ${
-                    isActive ? HEADER_INFO_BTN_ACTIVE : HEADER_INFO_BTN_IDLE
-                  }`}
-                >
-                  <Icon className="h-3 w-3 shrink-0 sm:h-3.5 sm:w-3.5" />
-                  <span>{tab.label}</span>
-                </button>
-              );
-            })}
-          </div>
-        </div>
       </header>
 
       {/* Left-Side Calm 4-Button Architectural Dock */}
@@ -313,7 +362,7 @@ export const DomeHeader = memo(function DomeHeader({
         ref={navRef}
         aria-label="Primary navigation"
         aria-hidden={!isHeaderVisible || undefined}
-        className={`fixed left-[calc(env(safe-area-inset-left)+0.75rem)] top-1/2 z-30 flex -translate-y-1/2 flex-col items-center gap-1 rounded-2xl border-[1.5px] border-white/90 bg-gradient-to-br from-[#f3dc9b]/[0.88] via-[#e2c06b]/[0.86] to-[#c99e46]/[0.88] p-1 shadow-[0_8px_24px_rgba(92,66,18,0.28),inset_0_1px_0_rgba(255,255,255,0.75)] backdrop-blur-sm ease-[cubic-bezier(0.22,1,0.36,1)] sm:left-4 sm:backdrop-blur-md lg:left-5 ${navAnimClass} ${
+        className={`fixed left-[calc(env(safe-area-inset-left)+0.75rem)] top-1/2 z-30 flex -translate-y-1/2 flex-col items-center gap-1 rounded-2xl border-[1.5px] border-white/90 bg-gradient-to-br from-[#f3dc9b]/[0.90] via-[#e2c06b]/[0.88] to-[#c99e46]/[0.90] p-1 shadow-[0_8px_24px_rgba(92,66,18,0.28),inset_0_1px_0_rgba(255,255,255,0.75)] max-sm:backdrop-blur-none ease-[cubic-bezier(0.22,1,0.36,1)] sm:left-4 sm:backdrop-blur-md lg:left-5 ${navAnimClass} ${
           !isHeaderVisible
             ? 'pointer-events-none -translate-x-6 opacity-0'
             : isSearchExpanded

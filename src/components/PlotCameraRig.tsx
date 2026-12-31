@@ -6,6 +6,7 @@ import { useFrame, useThree } from '@react-three/fiber';
 import * as THREE from 'three';
 import {
   AERIAL_ARRIVAL_DURATION,
+  AERIAL_ARRIVAL_DURATION_MOBILE,
   AERIAL_ARRIVAL_FADE_PROGRESS,
   collectPlotsFootprintPoints,
   computeAerialArrivalStartRadius,
@@ -35,6 +36,7 @@ interface PlotCameraRigProps {
   isAutoOrbiting?: boolean;
   isArrivalActive?: boolean;
   isSceneReady?: boolean;
+  isMobile?: boolean;
   onAutoOrbitChange?: (active: boolean) => void;
   onTransitionStateChange?: (isTransitioning: boolean) => void;
   onArrivalFadeStart?: () => void;
@@ -91,6 +93,7 @@ export function PlotCameraRig({
   isAutoOrbiting = false,
   isArrivalActive = false,
   isSceneReady = true,
+  isMobile = false,
   onAutoOrbitChange,
   onTransitionStateChange,
   onArrivalFadeStart,
@@ -177,9 +180,9 @@ export function PlotCameraRig({
     () =>
       Math.max(
         maxAllowedDistance,
-        Math.round(computeAerialArrivalStartRadius(overviewPose, planBox) * 1.15)
+        Math.round(computeAerialArrivalStartRadius(overviewPose, planBox, isMobile) * 1.15)
       ),
-    [maxAllowedDistance, overviewPose, planBox]
+    [maxAllowedDistance, overviewPose, planBox, isMobile]
   );
 
   // Sync external arrival cancellation (e.g., user clicked "Enter masterplan" or reduced-motion)
@@ -217,7 +220,8 @@ export function PlotCameraRig({
         planBox,
         0,
         arrivalPosRef.current,
-        arrivalTargetRef.current
+        arrivalTargetRef.current,
+        isMobile
       );
       camera.position.copy(arrivalPosRef.current);
       if (controlsRef.current) {
@@ -413,7 +417,8 @@ export function PlotCameraRig({
           planBox,
           0,
           arrivalPosRef.current,
-          arrivalTargetRef.current
+          arrivalTargetRef.current,
+          isMobile
         );
         camera.position.copy(arrivalPosRef.current);
         controls.target.copy(arrivalTargetRef.current);
@@ -425,13 +430,15 @@ export function PlotCameraRig({
       }
 
       arrivalElapsedRef.current += dt;
-      const u = Math.min(1, arrivalElapsedRef.current / AERIAL_ARRIVAL_DURATION);
+      const arrivalDuration = isMobile ? AERIAL_ARRIVAL_DURATION_MOBILE : AERIAL_ARRIVAL_DURATION;
+      const u = Math.min(1, arrivalElapsedRef.current / arrivalDuration);
       sampleAerialArrivalPose(
         activeOverviewPose,
         planBox,
         u,
         arrivalPosRef.current,
-        arrivalTargetRef.current
+        arrivalTargetRef.current,
+        isMobile
       );
       camera.position.copy(arrivalPosRef.current);
       controls.target.copy(arrivalTargetRef.current);

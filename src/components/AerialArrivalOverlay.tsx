@@ -14,12 +14,6 @@ interface AerialArrivalOverlayProps {
   onRetry: () => void;
 }
 
-const AL_JANNAT_CHARS = Array.from('AL JANNAT');
-const DISCOVERY_CHARS = Array.from('DISCOVERY');
-
-const GRAIN_DATA_URI =
-  "url(\"data:image/svg+xml,%3Csvg viewBox='0 0 180 180' xmlns='http://www.w3.org/2000/svg'%3E%3Cfilter id='n'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='0.82' numOctaves='3' stitchTiles='stitch'/%3E%3C/filter%3E%3Crect width='100%25' height='100%25' filter='url(%23n)'/%3E%3C/svg%3E\")";
-
 export const AerialArrivalOverlay = memo(function AerialArrivalOverlay({
   isSceneReady,
   isFading,
@@ -47,14 +41,14 @@ export const AerialArrivalOverlay = memo(function AerialArrivalOverlay({
       aria-live="polite"
       aria-busy={!isSceneReady && !loadError}
       aria-label="Al Jannat Discovery Farm Houses — Preparing 3D Scene"
-      className={`fixed inset-0 z-40 h-[100dvh] w-screen touch-none overflow-hidden transition-opacity duration-[700ms] ease-out ${
+      className={`fixed inset-0 z-40 h-[100dvh] w-screen touch-none overflow-hidden transition-opacity duration-[650ms] ease-out ${
         isFading ? 'opacity-0' : 'opacity-100'
       } ${blocksInteraction && !isFading ? 'pointer-events-auto' : 'pointer-events-none'}`}
     >
-      {/* Full-Viewport Borderless Gate Picture Backdrop */}
+      {/* Clear Gate backdrop (reduced blur so the gate, doors & palms stay recognizable) */}
       <div
         aria-hidden="true"
-        className={`pointer-events-none absolute inset-0 overflow-hidden bg-[#181611] transition-opacity duration-[850ms] ease-out ${
+        className={`pointer-events-none absolute inset-0 overflow-hidden bg-[#12110d] transition-opacity duration-[750ms] ease-out ${
           showBackdrop ? 'opacity-100' : 'opacity-0'
         }`}
       >
@@ -63,142 +57,77 @@ export const AerialArrivalOverlay = memo(function AerialArrivalOverlay({
           alt=""
           decoding="async"
           fetchPriority="high"
-          className="animate-backdrop-drift h-full w-full object-cover object-center"
+          className="h-full w-full scale-[1.02] object-cover object-center blur-[1px]"
         />
-
-        {/* Warm architectural glaze keeping the gate & palms visible while framing gold typography */}
+        <div className="absolute inset-0 bg-[#12110d]/46" />
         <div
           style={{
             background:
-              'linear-gradient(180deg, rgba(16,18,13,0.72) 0%, rgba(18,17,12,0.58) 45%, rgba(14,13,9,0.82) 100%)',
+              'radial-gradient(ellipse 62% 56% at 50% 48%, rgba(14,13,9,0.56) 0%, rgba(14,13,9,0.22) 60%, rgba(14,13,9,0.68) 100%)',
           }}
           className="absolute inset-0"
-        />
-
-        {/* Soft center vignette for luminous gold legibility with zero hard edges */}
-        <div
-          style={{
-            background:
-              'radial-gradient(ellipse 72% 62% at 50% 48%, rgba(15,15,11,0.56) 0%, rgba(15,15,11,0.22) 64%, rgba(15,15,11,0.62) 100%)',
-          }}
-          className="absolute inset-0"
-        />
-
-        {/* Subtle organic film grain */}
-        <div
-          style={{
-            backgroundImage: GRAIN_DATA_URI,
-            backgroundSize: '180px 180px',
-          }}
-          className="absolute inset-0 opacity-[0.035]"
         />
       </div>
 
-      {/* Centered Borderless Brand Stack — clamped for zero mobile overflow or scroll */}
+      {/* Centered Borderless Brand Lockup — continuously animated while loading */}
       <div
-        className={`relative z-10 flex h-full w-full max-w-full flex-col items-center justify-center overflow-hidden px-4 py-5 text-center transition-opacity duration-[700ms] ease-out sm:px-6 ${
+        className={`relative z-10 flex h-full w-full max-w-full flex-col items-center justify-center overflow-hidden px-5 py-6 text-center transition-opacity duration-[600ms] ease-out ${
           isSceneReady && !loadError ? 'opacity-0' : 'opacity-100'
         }`}
       >
-        {/* Logo-Proportioned Continuous Gold Brand Typography Lockup */}
         <div className="flex max-w-full flex-col items-center">
-          {/* AL JANNAT — Top brand line */}
-          <p
-            aria-label="AL JANNAT"
-            className="animate-title-clip font-display text-[clamp(1.65rem,5.2vw,2.75rem)] font-normal leading-[1.06] tracking-[0.12em] drop-shadow-[0_3px_14px_rgba(10,10,7,0.68)]"
-          >
-            {AL_JANNAT_CHARS.map((char, idx) => (
-              <span
-                key={`aj-${idx}-${char}`}
-                aria-hidden="true"
-                className="inline-block overflow-hidden align-bottom"
-              >
-                <span
-                  style={{ animationDelay: `${120 + idx * 44}ms` }}
-                  className="animate-char-rise inline-block"
-                >
-                  <span
-                    style={{
-                      animationDelay: `${idx * 160}ms, ${880 + idx * 130}ms`,
-                    }}
-                    className="animate-letter-luminous inline-block bg-gradient-to-r from-[#B99A5C] via-[#FAF0C8] to-[#B99A5C] bg-[length:240%_100%] bg-clip-text text-transparent"
-                  >
-                    {char === ' ' ? '\u00A0' : char}
-                  </span>
-                </span>
+          <div className="animate-loader-rise-1">
+            <p className="animate-brand-breath font-display text-[clamp(1.45rem,4.5vw,2.3rem)] font-normal uppercase leading-none tracking-[0.18em] drop-shadow-[0_3px_14px_rgba(8,8,5,0.75)]">
+              <span className="animate-gold-text-shimmer inline-block bg-gradient-to-r from-[#C6A254] via-[#FFF4C8] to-[#C6A254] bg-[length:220%_100%] bg-clip-text text-transparent">
+                Al Jannat
               </span>
-            ))}
-          </p>
+            </p>
+          </div>
 
-          {/* DISCOVERY — Largest centerpiece matching logo & gate wall proportions */}
-          <h1
-            aria-label="DISCOVERY"
-            style={{ animationDelay: '460ms' }}
-            className="animate-title-clip mt-0.5 font-display text-[clamp(2.65rem,9.5vw,5.4rem)] font-normal leading-[0.98] tracking-[0.06em] drop-shadow-[0_5px_22px_rgba(10,10,7,0.72)]"
-          >
-            {DISCOVERY_CHARS.map((char, idx) => (
-              <span
-                key={`disc-${idx}-${char}`}
-                aria-hidden="true"
-                className="inline-block overflow-hidden align-bottom"
-              >
-                <span
-                  style={{ animationDelay: `${520 + idx * 42}ms` }}
-                  className="animate-char-rise inline-block"
-                >
-                  <span
-                    style={{
-                      animationDelay: `${260 + idx * 150}ms, ${1150 + idx * 120}ms`,
-                    }}
-                    className="animate-letter-luminous inline-block bg-gradient-to-r from-[#B8924C] via-[#FFF2C4] to-[#B8924C] bg-[length:240%_100%] bg-clip-text text-transparent"
-                  >
-                    {char}
-                  </span>
-                </span>
-              </span>
-            ))}
-          </h1>
-
-          {/* FARM HOUSES — Increased secondary line in matching editorial serif */}
-          <div className="mt-1.5 overflow-hidden">
-            <p
-              style={{ animationDelay: '1180ms' }}
-              className="animate-location-rise font-display text-[clamp(1rem,3.2vw,1.55rem)] font-normal uppercase tracking-[0.22em] text-[#EFE4CC] [text-shadow:0_2px_14px_rgba(10,10,7,0.68)]"
+          <div className="animate-loader-rise-2">
+            <h1
+              style={{ animationDelay: '350ms' }}
+              className="animate-brand-breath mt-1 font-display text-[clamp(2.85rem,10.5vw,5.4rem)] font-normal uppercase leading-[0.94] tracking-[0.06em] drop-shadow-[0_5px_20px_rgba(8,8,5,0.78)]"
             >
-              <span className="animate-farmhouses-cadence inline-block">
+              <span className="animate-gold-text-shimmer inline-block bg-gradient-to-r from-[#C29B4E] via-[#FFF4C6] to-[#C29B4E] bg-[length:220%_100%] bg-clip-text text-transparent">
+                Discovery
+              </span>
+            </h1>
+          </div>
+
+          <div className="animate-loader-rise-3">
+            <p
+              style={{ animationDelay: '700ms' }}
+              className="animate-brand-breath mt-2 font-display text-[clamp(0.95rem,3vw,1.45rem)] font-normal uppercase tracking-[0.26em] drop-shadow-[0_2px_12px_rgba(8,8,5,0.72)]"
+            >
+              <span className="animate-gold-text-shimmer inline-block bg-gradient-to-r from-[#E2D4B6] via-[#FFF8E4] to-[#E2D4B6] bg-[length:220%_100%] bg-clip-text text-transparent">
                 Farm Houses
               </span>
             </p>
           </div>
 
-          {/* Location */}
-          <div className="mt-2 overflow-hidden">
-            <p className="animate-location-rise text-[11px] font-medium uppercase tracking-[0.16em] text-[#E8DEC6]/75 [text-shadow:0_2px_10px_rgba(10,10,7,0.65)] sm:text-xs">
-              {SITE_LOCATION_SHORT}
-            </p>
-          </div>
+          <p className="animate-loader-rise-3 mt-2 text-[10.5px] font-medium uppercase tracking-[0.2em] text-[#EFE3C8]/90 [text-shadow:0_2px_10px_rgba(8,8,5,0.75)] sm:text-xs">
+            {SITE_LOCATION_SHORT}
+          </p>
         </div>
 
-        {/* Minimal Gold Hairline Divider */}
         <span
           aria-hidden="true"
-          className="my-4 h-px w-14 bg-gradient-to-r from-transparent via-[#C7A661]/70 to-transparent sm:my-5 sm:w-20"
+          className="my-4 h-px w-16 bg-gradient-to-r from-transparent via-[#DFBE72]/80 to-transparent sm:my-5"
         />
 
-        {/* Centered Original Al Jannat Logo (unmodified artwork & proportions) */}
         <img
           src="/images/logos/al-jannat-logo-replaced.webp"
           alt="Al Jannat Farmhouse Discovery"
           decoding="async"
           fetchPriority="high"
-          className="h-[clamp(4.25rem,11.5vh,7.25rem)] w-auto shrink-0 object-contain drop-shadow-[0_10px_28px_rgba(10,10,6,0.72)]"
+          className="animate-logo-float-soft h-[clamp(4.2rem,11vh,6.75rem)] w-auto shrink-0 object-contain drop-shadow-[0_10px_26px_rgba(8,8,5,0.78)]"
         />
 
-        {/* No Loading Bar — Smooth Luminous "Preparing 3D Scene" Status */}
         <div className="mt-5 max-w-full sm:mt-6">
           {loadError ? (
             <div className="pointer-events-auto flex flex-col items-center gap-2.5 text-center">
-              <p className="text-xs leading-relaxed text-[#E8DEC6]/90">
+              <p className="text-xs leading-relaxed text-[#E8DEC6]/95">
                 The 3D masterplan could not be loaded on this connection.
               </p>
               <button
@@ -211,23 +140,27 @@ export const AerialArrivalOverlay = memo(function AerialArrivalOverlay({
             </div>
           ) : (
             <div className="flex flex-col items-center gap-2">
-              <div className="inline-flex items-center justify-center gap-2.5">
-                <span
-                  aria-hidden="true"
-                  className="animate-status-dot h-1.5 w-1.5 bg-[#E8C97E] shadow-[0_0_8px_rgba(232,201,126,0.75)]"
-                />
-                <span className="animate-status-sweep inline-block bg-gradient-to-r from-[#C8B280] via-[#FFF3C8] to-[#C8B280] bg-[length:240%_100%] bg-clip-text font-display text-[15px] font-normal uppercase tracking-[0.2em] text-transparent sm:text-[17px]">
+              <div className="inline-flex items-center justify-center gap-2">
+                <span className="animate-status-breath font-display text-[14px] font-normal uppercase tracking-[0.22em] text-[#FFF1CB] [text-shadow:0_2px_12px_rgba(8,8,5,0.85)] sm:text-[16px]">
                   Preparing 3D Scene
                 </span>
-                <span
-                  aria-hidden="true"
-                  style={{ animationDelay: '1.3s' }}
-                  className="animate-status-dot h-1.5 w-1.5 bg-[#E8C97E] shadow-[0_0_8px_rgba(232,201,126,0.75)]"
-                />
+                <span className="inline-flex items-center gap-1" aria-hidden="true">
+                  <span
+                    style={{ animationDelay: '0ms' }}
+                    className="animate-dot-wave h-1.5 w-1.5 rounded-full bg-[#F2D58C]"
+                  />
+                  <span
+                    style={{ animationDelay: '220ms' }}
+                    className="animate-dot-wave h-1.5 w-1.5 rounded-full bg-[#F2D58C]"
+                  />
+                  <span
+                    style={{ animationDelay: '440ms' }}
+                    className="animate-dot-wave h-1.5 w-1.5 rounded-full bg-[#F2D58C]"
+                  />
+                </span>
               </div>
-
               {isSlowNetwork && (
-                <p className="text-[10.5px] font-normal text-[#E8DEC6]/65">
+                <p className="text-[10.5px] font-normal text-[#EFE3C8]/80 [text-shadow:0_1px_8px_rgba(8,8,5,0.8)]">
                   Taking a little longer on this connection
                 </p>
               )}

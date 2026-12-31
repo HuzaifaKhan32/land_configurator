@@ -148,7 +148,7 @@ export const PlotDetailDrawer = memo(function PlotDetailDrawer({
       </div>
 
       <div
-        className={`flex flex-col overflow-hidden rounded-2xl border border-[#f6e3b0]/80 bg-gradient-to-br from-[#faecc4]/[0.92] via-[#efd58c]/[0.90] to-[#d9b259]/[0.92] text-[#111111] shadow-[0_18px_46px_rgba(92,66,18,0.28),inset_0_1px_0_rgba(255,252,240,0.8)] backdrop-blur-sm transition-all duration-300 ease-out sm:backdrop-blur-md md:h-full md:max-h-none ${
+        className={`flex flex-col overflow-hidden rounded-2xl border border-[#f6e3b0]/80 bg-gradient-to-br from-[#faecc4]/[0.94] via-[#efd58c]/[0.92] to-[#d9b259]/[0.94] text-[#111111] shadow-[0_18px_46px_rgba(92,66,18,0.28),inset_0_1px_0_rgba(255,252,240,0.8)] max-sm:backdrop-blur-none transition-all duration-300 ease-out sm:backdrop-blur-md md:h-full md:max-h-none ${
           isMobileExpanded ? 'max-h-[78dvh]' : 'max-h-[36dvh]'
         }`}
       >

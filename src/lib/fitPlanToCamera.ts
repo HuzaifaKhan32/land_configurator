@@ -332,7 +332,8 @@ export function fitPlanToCamera(
   return pose;
 }
 
-export const AERIAL_ARRIVAL_DURATION = 6.2;
+export const AERIAL_ARRIVAL_DURATION = 5.4;
+export const AERIAL_ARRIVAL_DURATION_MOBILE = 3.2;
 export const AERIAL_ARRIVAL_FADE_PROGRESS = 0.86;
 
 const _tmpPlanSize = new THREE.Vector3();
@@ -344,7 +345,8 @@ const _tmpPlanSize = new THREE.Vector3();
  */
 export function computeAerialArrivalStartRadius(
   finalPose: FittedPlanPose,
-  planBox: THREE.Box3 | null
+  planBox: THREE.Box3 | null,
+  isMobile = false
 ): number {
   const endRadius = Math.max(
     0.001,
@@ -357,14 +359,16 @@ export function computeAerialArrivalStartRadius(
   const planRadius = planBox
     ? planBox.getSize(_tmpPlanSize).length() * 0.5
     : 240;
-  return Math.max(endRadius * 2.55, planRadius * 4.4);
+  return isMobile
+    ? Math.max(endRadius * 1.75, planRadius * 2.9)
+    : Math.max(endRadius * 2.55, planRadius * 4.4);
 }
 
 /**
  * Samples a calm, three-phase aerial arrival curve:
- *   1) Opening settle (0–1.2s): high oblique drone establishing shot (~850–980m alt)
- *   2) Descent (1.2–5.2s): sweeping forward descent revealing roads, plots & orchards
- *   3) Arrival (5.2–6.2s): precision ease into exact default masterplan camera pose
+ *   1) Opening settle: high oblique drone establishing shot
+ *   2) Descent: sweeping forward descent revealing roads, plots & orchards
+ *   3) Arrival: precision ease into exact default masterplan camera pose
  * Uses caller-owned vectors for zero per-frame heap allocations.
  */
 export function sampleAerialArrivalPose(
@@ -372,7 +376,8 @@ export function sampleAerialArrivalPose(
   planBox: THREE.Box3 | null,
   rawProgress: number,
   outPosition: THREE.Vector3,
-  outTarget: THREE.Vector3
+  outTarget: THREE.Vector3,
+  isMobile = false
 ): void {
   const u = THREE.MathUtils.clamp(rawProgress, 0, 1);
 
@@ -423,13 +428,13 @@ export function sampleAerialArrivalPose(
     b0 * t0z + b1 * t1z + b2 * endTz
   );
 
-  // Camera spherical Bezier: high angled drone view (~66° elev, ~-39° az) -> exact finalPose
-  const azOffset = b0 * -0.68 + b1 * -0.24;
-  const startPolar = 0.42;
+  // Camera spherical Bezier: high angled drone view -> exact finalPose
+  const azOffset = b0 * (isMobile ? -0.45 : -0.68) + b1 * (isMobile ? -0.16 : -0.24);
+  const startPolar = isMobile ? 0.5 : 0.42;
   const midPolar = THREE.MathUtils.lerp(startPolar, endPolar, 0.55);
   const polar = b0 * startPolar + b1 * midPolar + b2 * endPolar;
 
-  const startRadius = computeAerialArrivalStartRadius(finalPose, planBox);
+  const startRadius = computeAerialArrivalStartRadius(finalPose, planBox, isMobile);
   const midRadius = THREE.MathUtils.lerp(startRadius, endRadius, 0.52);
   const r = b0 * startRadius + b1 * midRadius + b2 * endRadius;
 

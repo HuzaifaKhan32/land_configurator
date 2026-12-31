@@ -57,7 +57,7 @@ export const StatusFilterBar = memo(function StatusFilterBar({
     <div
       role="tablist"
       aria-label="Filter plots by availability status"
-      className={`inline-flex max-w-[calc(100vw-20px)] flex-nowrap items-center gap-0.5 overflow-hidden rounded-full border-[1.5px] border-white/90 bg-gradient-to-br from-[#f3dc9b]/[0.88] via-[#e2c06b]/[0.86] to-[#c99e46]/[0.88] p-0.5 shadow-[0_8px_24px_rgba(92,66,18,0.28),inset_0_1px_0_rgba(255,255,255,0.75)] backdrop-blur-sm sm:gap-1 sm:p-1 sm:backdrop-blur-md ${
+      className={`inline-flex max-w-[calc(100vw-20px)] flex-nowrap items-center gap-0.5 overflow-hidden rounded-full border-[1.5px] border-white/90 bg-gradient-to-br from-[#f3dc9b]/[0.90] via-[#e2c06b]/[0.88] to-[#c99e46]/[0.90] p-0.5 shadow-[0_8px_24px_rgba(92,66,18,0.28),inset_0_1px_0_rgba(255,255,255,0.75)] max-sm:backdrop-blur-none sm:gap-1 sm:p-1 sm:backdrop-blur-md ${
         disabled ? 'pointer-events-none' : 'pointer-events-auto'
       }`}
     >

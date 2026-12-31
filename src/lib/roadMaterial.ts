@@ -6,8 +6,57 @@ const AGRICULTURE_TEXTURE_URL = '/models/agriculture-farm.webp';
 
 let sharedRoadBaseTexture: THREE.Texture | null = null;
 const pendingRoadClones = new Set<THREE.Texture>();
+const pendingRoadListeners = new Set<() => void>();
 let sharedPlotGreeneryTexture: THREE.Texture | null = null;
 let sharedAgricultureFarmTexture: THREE.Texture | null = null;
+const textureLoadPromises = new Map<string, Promise<void>>();
+
+function loadSharedTextureWithPromise(
+  url: string,
+  anisotropy: number,
+  onLoad?: () => void
+): THREE.Texture {
+  const texture = new THREE.Texture();
+  texture.wrapS = THREE.RepeatWrapping;
+  texture.wrapT = THREE.RepeatWrapping;
+  texture.anisotropy = anisotropy;
+  texture.colorSpace = THREE.SRGBColorSpace;
+  texture.minFilter = THREE.LinearMipmapLinearFilter;
+  texture.magFilter = THREE.LinearFilter;
+  texture.generateMipmaps = true;
+
+  const promise = new Promise<void>((resolve) => {
+    const loader = new THREE.TextureLoader();
+    loader.load(
+      url,
+      (loaded) => {
+        texture.image = loaded.image;
+        texture.needsUpdate = true;
+        onLoad?.();
+        if (url === ROAD_TEXTURE_URL) {
+          for (const clone of pendingRoadClones) {
+            clone.image = loaded.image;
+            clone.needsUpdate = true;
+          }
+          pendingRoadClones.clear();
+          for (const fn of pendingRoadListeners) fn();
+          pendingRoadListeners.clear();
+        }
+        resolve();
+      },
+      undefined,
+      () => {
+        if (url === ROAD_TEXTURE_URL) {
+          pendingRoadListeners.clear();
+        }
+        resolve();
+      }
+    );
+  });
+
+  textureLoadPromises.set(url, promise);
+  return texture;
+}
 
 function getSharedLandTexture(
   url: string,
@@ -22,22 +71,13 @@ function getSharedLandTexture(
     }
     if (current.image) {
       onLoad?.();
+    } else if (onLoad) {
+      void textureLoadPromises.get(url)?.then(() => onLoad());
     }
     return current;
   }
 
-  const texture = new THREE.TextureLoader().load(url, (loaded) => {
-    loaded.needsUpdate = true;
-    onLoad?.();
-  });
-  texture.wrapS = THREE.RepeatWrapping;
-  texture.wrapT = THREE.RepeatWrapping;
-  texture.anisotropy = anisotropy;
-  texture.colorSpace = THREE.SRGBColorSpace;
-  texture.minFilter = THREE.LinearMipmapLinearFilter;
-  texture.magFilter = THREE.LinearFilter;
-  texture.generateMipmaps = true;
-  return texture;
+  return loadSharedTextureWithPromise(url, anisotropy, onLoad);
 }
 
 /**
@@ -66,28 +106,37 @@ export function getAgricultureFarmTexture(anisotropy = 4, onLoad?: () => void): 
   return sharedAgricultureFarmTexture;
 }
 
-function getSharedRoadBaseTexture(): THREE.Texture {
+function getSharedRoadBaseTexture(anisotropy = 4, onLoad?: () => void): THREE.Texture {
   if (sharedRoadBaseTexture) {
+    if (sharedRoadBaseTexture.image) {
+      onLoad?.();
+    } else if (onLoad) {
+      pendingRoadListeners.add(onLoad);
+    }
     return sharedRoadBaseTexture;
   }
 
-  const texture = new THREE.TextureLoader().load(ROAD_TEXTURE_URL, (loaded) => {
-    loaded.needsUpdate = true;
-    for (const clone of pendingRoadClones) {
-      clone.image = loaded.image;
-      clone.needsUpdate = true;
-    }
-    pendingRoadClones.clear();
-  });
-  texture.wrapS = THREE.RepeatWrapping;
-  texture.wrapT = THREE.RepeatWrapping;
-  texture.anisotropy = 8;
-  texture.colorSpace = THREE.SRGBColorSpace;
-  texture.minFilter = THREE.LinearMipmapLinearFilter;
-  texture.magFilter = THREE.LinearFilter;
-  texture.generateMipmaps = true;
-  sharedRoadBaseTexture = texture;
-  return texture;
+  if (onLoad) {
+    pendingRoadListeners.add(onLoad);
+  }
+  sharedRoadBaseTexture = loadSharedTextureWithPromise(ROAD_TEXTURE_URL, anisotropy);
+  return sharedRoadBaseTexture;
+}
+
+/**
+ * Preloads all 3 shared ground & road textures once and resolves when every
+ * texture has finished decoding (or errored, never rejecting) so the loading
+ * screen stays up until textures are actually ready on the GPU.
+ */
+export function preloadSceneTextures(anisotropy = 4): Promise<void> {
+  getPlotGreeneryTexture(anisotropy);
+  getAgricultureFarmTexture(anisotropy);
+  getSharedRoadBaseTexture(anisotropy);
+  return Promise.all([
+    textureLoadPromises.get(PLOT_GREENERY_TEXTURE_URL) ?? Promise.resolve(),
+    textureLoadPromises.get(AGRICULTURE_TEXTURE_URL) ?? Promise.resolve(),
+    textureLoadPromises.get(ROAD_TEXTURE_URL) ?? Promise.resolve(),
+  ]).then(() => undefined);
 }
 
 /**

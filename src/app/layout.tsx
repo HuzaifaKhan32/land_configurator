@@ -67,6 +67,21 @@ export default function RootLayout({
         */}
         <link
           rel="preload"
+          href="/models/plot-greenery.webp"
+          as="image"
+        />
+        <link
+          rel="preload"
+          href="/models/agriculture-farm.webp"
+          as="image"
+        />
+        <link
+          rel="preload"
+          href="/models/road.webp"
+          as="image"
+        />
+        <link
+          rel="preload"
           href="/models/land_4.glb"
           as="fetch"
           crossOrigin="anonymous"

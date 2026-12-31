@@ -48,6 +48,7 @@ export function LandShowcaseApp() {
   const [viewMode, setViewMode] = useState<ViewMode>('3d');
   const [interactionMode, setInteractionMode] = useState<CameraInteractionMode>('pan');
   const [isAutoOrbiting, setIsAutoOrbiting] = useState(false);
+  const [isVillageFocused, setIsVillageFocused] = useState(false);
   const [activeInfoTab, setActiveInfoTab] = useState<InfoPanelTab | null>(null);
   const [isPlanOpen, setIsPlanOpen] = useState(false);
 
@@ -244,6 +245,7 @@ export function LandShowcaseApp() {
 
   const handleSelectPlot = useCallback((meshName: string) => {
     setIsAutoOrbiting(false);
+    setIsVillageFocused(false);
     setActiveInfoTab(null);
     setIsCameraTransitioning(true);
     setSelectedPlotName(meshName);
@@ -257,6 +259,7 @@ export function LandShowcaseApp() {
 
   const handleBackToOverview = useCallback(() => {
     setIsAutoOrbiting(false);
+    setIsVillageFocused(false);
     setActiveInfoTab(null);
     setViewMode('3d');
     setSelectedPlotName(null);
@@ -269,6 +272,7 @@ export function LandShowcaseApp() {
 
   const handleSwitchViewMode = useCallback((nextMode: ViewMode) => {
     setIsAutoOrbiting(false);
+    setIsVillageFocused(false);
     setActiveInfoTab(null);
     setViewMode(nextMode);
     setSelectedPlotName(null);
@@ -281,6 +285,7 @@ export function LandShowcaseApp() {
 
   const handleToggleAutoOrbit = useCallback(() => {
     setSelectedPlotName(null);
+    setIsVillageFocused(false);
     setActiveInfoTab(null);
     setIsAutoOrbiting((prev) => {
       const next = !prev;
@@ -298,6 +303,8 @@ export function LandShowcaseApp() {
   const handleFocusPlace = useCallback((placeId: string) => {
     setIsAutoOrbiting(false);
     setSelectedPlotName(null);
+    const focusingVillage = placeId === 'village';
+    setIsVillageFocused(focusingVillage);
     if (placeId === 'overview') {
       setViewMode('3d');
       setCameraCommand((prev) => ({
@@ -309,6 +316,9 @@ export function LandShowcaseApp() {
     }
     const target = CAMERA_FOCUS_TARGETS[placeId];
     if (!target) return;
+    if (focusingVillage) {
+      setIsCameraTransitioning(true);
+    }
     setCameraCommand((prev) => ({
       type: 'location',
       targetPoint: target.targetPoint,
@@ -321,6 +331,7 @@ export function LandShowcaseApp() {
   const handleOpenInfoTab = useCallback(
     (tab: InfoPanelTab) => {
       setIsAutoOrbiting(false);
+      setIsVillageFocused(false);
       setSelectedPlotName(null);
       setActiveInfoTab(tab);
       const target = CAMERA_FOCUS_TARGETS[tab];
@@ -366,11 +377,13 @@ export function LandShowcaseApp() {
         setActiveInfoTab(null);
       } else if (selectedPlotName) {
         handleBackToOverview();
+      } else if (isVillageFocused) {
+        setIsVillageFocused(false);
       }
     };
     window.addEventListener('keydown', onKeyDown);
     return () => window.removeEventListener('keydown', onKeyDown);
-  }, [activeInfoTab, selectedPlotName, handleBackToOverview]);
+  }, [activeInfoTab, selectedPlotName, isVillageFocused, handleBackToOverview]);
 
   // Fetch live status-only overrides from published Google Sheets CSV on mount
   // and refresh when the visitor returns to the tab (>= 60s throttle).
@@ -438,6 +451,7 @@ export function LandShowcaseApp() {
         interactionMode={interactionMode}
         isAutoOrbiting={isAutoOrbiting}
         isCameraTransitioning={isCameraTransitioning}
+        isVillageFocused={isVillageFocused}
         isArrivalActive={isArrivalActive}
         isSceneReady={isSceneReady}
         onCameraTransitionChange={setIsCameraTransitioning}

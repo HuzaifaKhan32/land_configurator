@@ -43,6 +43,7 @@ import {
   createMarkedAsphaltRoadMaterial,
   getAgricultureFarmTexture,
   getPlotGreeneryTexture,
+  preloadSceneTextures,
 } from '@/lib/roadMaterial';
 import { applyStatusOverrides } from '@/lib/sheetStatuses';
 import type {
@@ -65,6 +66,7 @@ interface LandCanvasProps {
   interactionMode?: CameraInteractionMode;
   isAutoOrbiting?: boolean;
   isCameraTransitioning?: boolean;
+  isVillageFocused?: boolean;
   isArrivalActive?: boolean;
   isSceneReady?: boolean;
   onCameraTransitionChange?: (isTransitioning: boolean) => void;
@@ -680,12 +682,10 @@ function LandmarkPinsOverlaySync({
   return null;
 }
 
-const NON_FEATURED_VILLAGE_FARMHOUSES = AL_JANNAT_VILLAGE_FARMHOUSES.filter((fh) => !fh.isFeatured);
-
 /**
- * Zero-re-render 2D screen-space projection for the 20 non-featured Al Jannat Village
- * farmhouse name badges (Arham & Olive have full landmark pins). Visible only when
- * zoomed/panned near the village (<= 310m from village center) and no plot is focused.
+ * Zero-re-render 2D screen-space projection for ALL 22 Al Jannat Village
+ * farmhouse name badges (including Arham & Olive). Hidden during normal overview;
+ * shown strictly after clicking Al Jannat Village to focus on it.
  */
 function VillageFarmhouseLabelsSync({
   enabled,
@@ -743,8 +743,8 @@ function VillageFarmhouseLabelsSync({
       camera.position.y
     );
 
-    if (distToVillage > 310) {
-      for (let i = 0; i < NON_FEATURED_VILLAGE_FARMHOUSES.length; i++) {
+    if (distToVillage > 480) {
+      for (let i = 0; i < AL_JANNAT_VILLAGE_FARMHOUSES.length; i++) {
         const el = labelRefs.current[i];
         if (el && lastStateRef.current[i] !== '0') {
           lastStateRef.current[i] = '0';
@@ -754,11 +754,11 @@ function VillageFarmhouseLabelsSync({
       return;
     }
 
-    for (let i = 0; i < NON_FEATURED_VILLAGE_FARMHOUSES.length; i++) {
+    for (let i = 0; i < AL_JANNAT_VILLAGE_FARMHOUSES.length; i++) {
       const el = labelRefs.current[i];
       if (!el) continue;
 
-      const fh = NON_FEATURED_VILLAGE_FARMHOUSES[i];
+      const fh = AL_JANNAT_VILLAGE_FARMHOUSES[i];
       const wx = fh.worldPos[0];
       const wy = 4.2;
       const wz = fh.worldPos[1];
@@ -892,6 +892,7 @@ interface LandSceneContentProps {
   blurOverlayRef: React.RefObject<HTMLDivElement | null>;
   dimensionEdgeRefs: React.RefObject<Array<SVGGElement | null>>;
   isCameraTransitioning: boolean;
+  isVillageFocused: boolean;
   isArrivalActive: boolean;
   isSceneReady: boolean;
   onTransitionStateChange: (isTransitioning: boolean) => void;
@@ -930,6 +931,7 @@ function LandSceneContent({
   blurOverlayRef,
   dimensionEdgeRefs,
   isCameraTransitioning,
+  isVillageFocused,
   isArrivalActive,
   isSceneReady,
   onTransitionStateChange,
@@ -959,7 +961,7 @@ function LandSceneContent({
   onSceneReady,
 }: LandSceneContentProps) {
   const gltf = useGLTF(MODEL_URL, '/draco/', true);
-  const { invalidate, gl } = useThree();
+  const { invalidate, gl, scene, camera } = useThree();
   const pointerDownPosRef = useRef<{ x: number; y: number } | null>(null);
 
   const discovery: SceneDiscoveryResult = useMemo(() => {
@@ -1407,23 +1409,41 @@ function LandSceneContent({
   const readyNotifiedRef = useRef(false);
 
   useEffect(() => {
+    let cancelled = false;
+    let raf1 = 0;
     let raf2 = 0;
-    const raf1 = requestAnimationFrame(() => {
-      gl.shadowMap.needsUpdate = true;
-      invalidate();
-      raf2 = requestAnimationFrame(() => {
-        if (!readyNotifiedRef.current) {
+
+    const maxAniso = isMobileViewport ? 2 : 4;
+    const timeoutPromise = new Promise<void>((resolve) => {
+      window.setTimeout(resolve, 6000);
+    });
+
+    void Promise.race([preloadSceneTextures(maxAniso), timeoutPromise]).then(() => {
+      if (cancelled) return;
+      try {
+        gl.compile(scene, camera);
+      } catch {
+        // Safe fallback if a driver skips early pre-compilation
+      }
+      raf1 = requestAnimationFrame(() => {
+        if (cancelled) return;
+        gl.shadowMap.needsUpdate = true;
+        invalidate();
+        raf2 = requestAnimationFrame(() => {
+          if (cancelled || readyNotifiedRef.current) return;
           readyNotifiedRef.current = true;
           onLoadStageChange?.('arriving');
           onSceneReady?.();
-        }
+        });
       });
     });
+
     return () => {
-      cancelAnimationFrame(raf1);
+      cancelled = true;
+      if (raf1) cancelAnimationFrame(raf1);
       if (raf2) cancelAnimationFrame(raf2);
     };
-  }, [discovery, gl, invalidate, onSceneReady, onLoadStageChange]);
+  }, [discovery, gl, scene, camera, invalidate, isMobileViewport, onSceneReady, onLoadStageChange]);
 
   const showSelectedPlotDetails = Boolean(selectedPlot) && !isCameraTransitioning;
 
@@ -1526,6 +1546,7 @@ function LandSceneContent({
         isAutoOrbiting={isAutoOrbiting}
         isArrivalActive={isArrivalActive}
         isSceneReady={isSceneReady}
+        isMobile={isMobileViewport}
         onAutoOrbitChange={onAutoOrbitChange}
         onTransitionStateChange={onTransitionStateChange}
         onArrivalFadeStart={onArrivalFadeStart}
@@ -1559,7 +1580,7 @@ function LandSceneContent({
         pinRefs={landmarkPinRefs}
       />
       <VillageFarmhouseLabelsSync
-        enabled={!selectedPlotName && !isArrivalActive}
+        enabled={isVillageFocused && !isCameraTransitioning && !selectedPlotName && !isArrivalActive}
         labelRefs={villageLabelRefs}
       />
       <FocusedPlotTaskCardSync
@@ -1583,6 +1604,11 @@ export const LandCanvas = memo(function LandCanvas(props: LandCanvasProps) {
       Math.min(window.innerWidth, window.innerHeight) < 640
       : false
   );
+
+  // Kick off all 3 shared ground & road texture downloads immediately on mount
+  useEffect(() => {
+    void preloadSceneTextures(isCompactDevice ? 2 : 4);
+  }, [isCompactDevice]);
   const blurOverlayRef = useRef<HTMLDivElement>(null);
   const dimensionEdgeRefs = useRef<Array<SVGGElement | null>>([]);
   const landmarkPinRefs = useRef<Array<HTMLDivElement | null>>([]);
@@ -1646,18 +1672,23 @@ export const LandCanvas = memo(function LandCanvas(props: LandCanvasProps) {
 
       <SceneErrorBoundary onError={props.onSceneError}>
         <Canvas
-          dpr={isCompactDevice ? [1, 1.35] : [1, 2]}
+          dpr={isCompactDevice ? [1, 1.1] : [1, 2]}
           frameloop="demand"
           shadows={!isCompactDevice}
           gl={{
             alpha: false,
             stencil: false,
-            antialias: true,
+            antialias: !isCompactDevice,
             powerPreference: 'high-performance',
             toneMapping: THREE.ACESFilmicToneMapping,
             toneMappingExposure: 1.05,
           }}
-          camera={{ fov: 48, near: 20, far: 4200, position: [520, 740, -340] }}
+          camera={{
+            fov: 48,
+            near: 20,
+            far: isCompactDevice ? 2800 : 4200,
+            position: isCompactDevice ? [410, 520, -210] : [520, 740, -340],
+          }}
           onCreated={({ gl }) => {
             gl.outputColorSpace = THREE.SRGBColorSpace;
             gl.shadowMap.type = THREE.PCFSoftShadowMap;
@@ -1686,6 +1717,7 @@ export const LandCanvas = memo(function LandCanvas(props: LandCanvasProps) {
               blurOverlayRef={blurOverlayRef}
               dimensionEdgeRefs={dimensionEdgeRefs}
               isCameraTransitioning={effectiveTransitioning}
+              isVillageFocused={Boolean(props.isVillageFocused)}
               isArrivalActive={Boolean(props.isArrivalActive)}
               isSceneReady={Boolean(props.isSceneReady)}
               onTransitionStateChange={handleTransitionStateChange}
@@ -1756,22 +1788,10 @@ export const LandCanvas = memo(function LandCanvas(props: LandCanvasProps) {
                   <svg viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth="1.6" className={`shrink-0 text-[#111111] ${isParent ? 'h-3 w-3' : 'h-2.5 w-2.5 sm:h-3 sm:w-3'}`}>
                     <path d="M2 7.5 8 3l6 4.5M4 6.5V13h8V6.5M6.5 13v-3.5h3V13" />
                   </svg>
-                ) : pin.id === 'sarena' ? (
+                ) : (
                   <svg viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth="1.6" className="h-3 w-3 shrink-0 text-[#7c5534]">
                     <path d="M8 14s4.5-3.8 4.5-7.2a4.5 4.5 0 1 0-9 0C3.5 10.2 8 14 8 14Z" strokeLinejoin="round" />
                     <circle cx="8" cy="6.8" r="1.4" fill="currentColor" stroke="none" />
-                  </svg>
-                ) : pin.id === 'behind' ? (
-                  <svg viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth="1.6" className="h-3 w-3 shrink-0 text-[#6E492D]">
-                    <path d="M2 4.5h12v7H2zM6 4.5v7M10 4.5v7M2 8h12" strokeLinejoin="round" />
-                  </svg>
-                ) : pin.id === 'arham' ? (
-                  <svg viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth="1.6" className="h-2.5 w-2.5 shrink-0 text-emerald-700 sm:h-3 sm:w-3">
-                    <path d="M8 13.5V9M4.5 9.5h7L8 2.5 4.5 9.5Z" strokeLinejoin="round" />
-                  </svg>
-                ) : (
-                  <svg viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth="1.6" className="h-2.5 w-2.5 shrink-0 text-emerald-700 sm:h-3 sm:w-3">
-                    <path d="M8 13.5V7.5M8 7.5c0-2.6 2-4.5 4.8-4.5 0 2.7-1.9 4.5-4.8 4.5Zm0 1.5c0-2.2-1.8-3.8-4.2-3.8 0 2.2 1.6 3.8 4.2 3.8Z" />
                   </svg>
                 )}
                 <span>{pin.label}</span>
@@ -1781,18 +1801,24 @@ export const LandCanvas = memo(function LandCanvas(props: LandCanvasProps) {
         })}
       </div>
 
-      {/* Zoom-Aware 2D Name Badges for Remaining 20 Al Jannat Village Farmhouses */}
+      {/* Village-Focus 2D Name Badges for All 22 Al Jannat Village Farmhouses */}
       <div aria-hidden="true" className="pointer-events-none absolute inset-0 z-[14] overflow-hidden">
-        {NON_FEATURED_VILLAGE_FARMHOUSES.map((fh, idx) => (
+        {AL_JANNAT_VILLAGE_FARMHOUSES.map((fh, idx) => (
           <div
             key={fh.id}
             ref={(el) => {
               villageLabelRefs.current[idx] = el;
             }}
             style={{ opacity: 0 }}
-            className="pointer-events-none fixed left-0 top-0 select-none transition-opacity duration-200 will-change-transform"
+            className="pointer-events-none fixed left-0 top-0 select-none transition-opacity duration-300 will-change-transform"
           >
-            <div className="whitespace-nowrap rounded-full border border-white/85 bg-[#fffef2]/[0.90] px-1.5 py-[1.5px] text-[7.5px] font-semibold tracking-[0.03em] text-[#2c2210] shadow-[0_2px_6px_rgba(38,28,12,0.18)] backdrop-blur-sm sm:px-2 sm:text-[8.5px]">
+            <div
+              className={
+                fh.isFeatured
+                  ? 'whitespace-nowrap rounded-full border border-emerald-700/35 bg-[#f2fbed]/[0.95] px-2 py-[2px] text-[8.5px] font-bold tracking-[0.03em] text-emerald-950 shadow-[0_3px_10px_rgba(16,42,24,0.22)] sm:px-2.5 sm:text-[9.5px]'
+                  : 'whitespace-nowrap rounded-full border border-white/85 bg-[#fffef2]/[0.92] px-1.5 py-[1.5px] text-[7.5px] font-semibold tracking-[0.03em] text-[#2c2210] shadow-[0_2px_6px_rgba(38,28,12,0.18)] sm:px-2 sm:text-[8.5px]'
+              }
+            >
               {fh.name}
             </div>
           </div>

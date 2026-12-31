@@ -67,7 +67,7 @@ export const EstateInfoPanel = memo(function EstateInfoPanel({
       className="animate-plot-detail-fade-in pointer-events-auto fixed bottom-[calc(env(safe-area-inset-bottom)+0.75rem)] left-3 right-3 z-30 opacity-0 md:bottom-4 md:left-auto md:right-4 md:top-[132px] md:w-[336px] lg:bottom-5 lg:right-5 lg:top-[104px] lg:w-[368px]"
     >
       <div
-        className={`flex flex-col overflow-hidden rounded-2xl border border-[#f6e3b0]/80 bg-gradient-to-br from-[#faecc4]/[0.94] via-[#efd58c]/[0.92] to-[#d9b259]/[0.94] text-[#111111] shadow-[0_18px_46px_rgba(92,66,18,0.28),inset_0_1px_0_rgba(255,252,240,0.85)] backdrop-blur-md transition-all duration-300 ease-out md:h-full md:max-h-none ${
+        className={`flex flex-col overflow-hidden rounded-2xl border border-[#f6e3b0]/80 bg-gradient-to-br from-[#faecc4]/[0.95] via-[#efd58c]/[0.94] to-[#d9b259]/[0.95] text-[#111111] shadow-[0_18px_46px_rgba(92,66,18,0.28),inset_0_1px_0_rgba(255,252,240,0.85)] max-sm:backdrop-blur-none sm:backdrop-blur-md transition-all duration-300 ease-out md:h-full md:max-h-none ${
           isMobileExpanded ? 'max-h-[76dvh]' : 'max-h-[112px]'
         }`}
       >
