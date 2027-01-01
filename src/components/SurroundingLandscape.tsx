@@ -43,6 +43,9 @@ import {
   type RoadSegment2D,
 } from '@/lib/desertRoads';
 import {
+  createCustomAcaciaTreeGeometry,
+  createCustomLushBushGeometry,
+  createCustomShadeTreeGeometry,
   createDesertRockGeometry,
   createRuralDesertHouseGeometries,
   createWildAccidentalPlantGeometry,
@@ -1209,8 +1212,9 @@ export const SurroundingLandscape = memo(function SurroundingLandscape({
       Math.min(window.innerWidth, window.innerHeight) < 640);
   const treeKit = useTreeKit();
 
-  // Apply gentle wind sway & backlit translucency to GLB Palm2 leaf tiers (once)
+  // Apply gentle wind sway & backlit translucency to GLB Palm2 leaf tiers (desktop only)
   useEffect(() => {
+    if (isMobile) return;
     const mats = [
       treeKit.palm2.leaf1.material,
       treeKit.palm2.leaf2.material,
@@ -1246,9 +1250,9 @@ export const SurroundingLandscape = memo(function SurroundingLandscape({
 
   // Unified realistic dark asphalt roads with shader-baked anti-aliased markings
   const roadMaterials = useMemo(() => {
-    const outerAsphalt = createMarkedAsphaltRoadMaterial('outer');
-    const societyAsphalt = createMarkedAsphaltRoadMaterial('society');
-    const gateApron = createAsphaltRoadMaterial(1, 1);
+    const outerAsphalt = createMarkedAsphaltRoadMaterial('outer', isMobile);
+    const societyAsphalt = createMarkedAsphaltRoadMaterial('society', isMobile);
+    const gateApron = createAsphaltRoadMaterial(1, 1, isMobile);
 
     return {
       outerAsphaltMaterial: outerAsphalt.material,
@@ -1258,15 +1262,57 @@ export const SurroundingLandscape = memo(function SurroundingLandscape({
       gateApronMaterial: gateApron.material,
       disposeGateApron: () => gateApron.dispose(),
     };
-  }, []);
+  }, [isMobile]);
 
-  // Step 3, 4, 6: Alpha-cut needle/acacia trees, alpha-cut bushes, instanced grass tufts & SSS wildflowers
+  // Step 3, 4, 6: Opaque low-poly vertex-colored foliage on mobile (zero alphaTest overdraw),
+  // alpha-cut needle/acacia trees, alpha-cut bushes, instanced grass tufts & SSS wildflowers on desktop.
   const customFoliageAssets = useMemo(() => {
-    const maxAniso = isMobile ? 4 : Math.min(gl.capabilities.getMaxAnisotropy(), 8);
-    const pineTex = createPineNeedleCardTexture(maxAniso, isMobile);
-    const acaciaTex = createAcaciaLeafCardTexture(maxAniso, isMobile);
-    const bushTex = createBushLeafCardTexture(maxAniso, isMobile);
-    const grassTex = createGrassTuftTexture(maxAniso, isMobile);
+    if (isMobile) {
+      const mobileShadeGeo = createCustomShadeTreeGeometry();
+      const mobileAcaciaGeo = createCustomAcaciaTreeGeometry();
+      const bushGeo = createCustomLushBushGeometry();
+      const wildGeo = createWildAccidentalPlantGeometry();
+      const mobileFoliageMat = new THREE.MeshLambertMaterial({
+        vertexColors: true,
+        flatShading: true,
+      });
+      const wildMat = new THREE.MeshLambertMaterial({
+        vertexColors: true,
+        side: THREE.DoubleSide,
+      });
+
+      return {
+        pineTex: null as THREE.CanvasTexture | null,
+        acaciaTex: null as THREE.CanvasTexture | null,
+        bushTex: null as THREE.CanvasTexture | null,
+        grassTex: null as THREE.CanvasTexture | null,
+        mobileShadeGeo: mobileShadeGeo as THREE.BufferGeometry | null,
+        mobileAcaciaGeo: mobileAcaciaGeo as THREE.BufferGeometry | null,
+        mobileFoliageMat: mobileFoliageMat as THREE.MeshLambertMaterial | null,
+        shadeTrunkGeo: null as THREE.BufferGeometry | null,
+        shadeLeafGeo: null as THREE.BufferGeometry | null,
+        acaciaTrunkGeo: null as THREE.BufferGeometry | null,
+        acaciaLeafGeo: null as THREE.BufferGeometry | null,
+        bushGeo,
+        grassGeo: null as THREE.BufferGeometry | null,
+        flowerGeo: null as THREE.BufferGeometry | null,
+        wildGeo,
+        shadeTrunkMat: null as THREE.MeshStandardMaterial | THREE.MeshLambertMaterial | null,
+        shadeLeafMat: null as THREE.MeshStandardMaterial | THREE.MeshLambertMaterial | null,
+        acaciaTrunkMat: null as THREE.MeshStandardMaterial | THREE.MeshLambertMaterial | null,
+        acaciaLeafMat: null as THREE.MeshStandardMaterial | THREE.MeshLambertMaterial | null,
+        bushMat: null as THREE.MeshStandardMaterial | THREE.MeshLambertMaterial | null,
+        grassMat: null as THREE.MeshStandardMaterial | THREE.MeshLambertMaterial | null,
+        flowerMat: null as THREE.MeshStandardMaterial | THREE.MeshLambertMaterial | null,
+        wildMat,
+      };
+    }
+
+    const maxAniso = Math.min(gl.capabilities.getMaxAnisotropy(), 8);
+    const pineTex = createPineNeedleCardTexture(maxAniso, false);
+    const acaciaTex = createAcaciaLeafCardTexture(maxAniso, false);
+    const bushTex = createBushLeafCardTexture(maxAniso, false);
+    const grassTex = createGrassTuftTexture(maxAniso, false);
 
     const needleTree = createAlphaNeedleTreeGeometries();
     const acaciaTree = createAlphaAcaciaTreeGeometries();
@@ -1276,14 +1322,12 @@ export const SurroundingLandscape = memo(function SurroundingLandscape({
     const wildGeo = createWildAccidentalPlantGeometry();
 
     const makeBarkMat = (color: string) =>
-      isMobile
-        ? new THREE.MeshLambertMaterial({ color })
-        : new THREE.MeshStandardMaterial({
-            color,
-            roughness: 0.94,
-            metalness: 0.0,
-            envMapIntensity: 0.16,
-          });
+      new THREE.MeshStandardMaterial({
+        color,
+        roughness: 0.94,
+        metalness: 0.0,
+        envMapIntensity: 0.16,
+      });
 
     const shadeTrunkMat = makeBarkMat('#5c4632');
     const acaciaTrunkMat = makeBarkMat('#54402e');
@@ -1295,29 +1339,22 @@ export const SurroundingLandscape = memo(function SurroundingLandscape({
       sssStrength: number,
       sssTintHex: string
     ) => {
-      const m: THREE.MeshStandardMaterial | THREE.MeshLambertMaterial = isMobile
-        ? new THREE.MeshLambertMaterial({
-            map,
-            alphaTest: 0.42,
-            transparent: false,
-            side: THREE.DoubleSide,
-          })
-        : new THREE.MeshStandardMaterial({
-            map,
-            alphaTest: 0.42,
-            transparent: false,
-            side: THREE.DoubleSide,
-            roughness: 0.84,
-            metalness: 0.0,
-            envMapIntensity: 0.22,
-          });
+      const m = new THREE.MeshStandardMaterial({
+        map,
+        alphaTest: 0.42,
+        transparent: false,
+        side: THREE.DoubleSide,
+        roughness: 0.84,
+        metalness: 0.0,
+        envMapIntensity: 0.22,
+      });
       applyFoliageSssAndWind(m, animUniforms, {
         windStrength,
         sssStrength,
         sssPower: 4.0,
         sssDistortion: 0.35,
         sssTint: new THREE.Color(sssTintHex),
-        isMobile,
+        isMobile: false,
         cacheKeySuffix: key,
       });
       return m;
@@ -1329,18 +1366,13 @@ export const SurroundingLandscape = memo(function SurroundingLandscape({
     const grassMat = makeAlphaLeafMat(grassTex, 'grass-tufts', 0.28, 0.65, '#d4e26a');
 
     // Step 6: Subsurface-scattering wildflower material (strong warm golden backlight glow)
-    const flowerMat: THREE.MeshStandardMaterial | THREE.MeshLambertMaterial = isMobile
-      ? new THREE.MeshLambertMaterial({
-          vertexColors: true,
-          side: THREE.DoubleSide,
-        })
-      : new THREE.MeshStandardMaterial({
-          vertexColors: true,
-          side: THREE.DoubleSide,
-          roughness: 0.68,
-          metalness: 0.0,
-          envMapIntensity: 0.24,
-        });
+    const flowerMat = new THREE.MeshStandardMaterial({
+      vertexColors: true,
+      side: THREE.DoubleSide,
+      roughness: 0.68,
+      metalness: 0.0,
+      envMapIntensity: 0.24,
+    });
     applyFoliageSssAndWind(flowerMat, animUniforms, {
       windStrength: 0.24,
       sssStrength: 1.55,
@@ -1348,40 +1380,41 @@ export const SurroundingLandscape = memo(function SurroundingLandscape({
       sssDistortion: 0.42,
       sssTint: new THREE.Color('#ffd074'),
       isFlower: true,
-      isMobile,
+      isMobile: false,
       cacheKeySuffix: 'wildflowers-sss',
     });
 
-    const wildMat = isMobile
-      ? new THREE.MeshLambertMaterial({ vertexColors: true, side: THREE.DoubleSide })
-      : new THREE.MeshStandardMaterial({
-          vertexColors: true,
-          roughness: 0.9,
-          metalness: 0.0,
-          side: THREE.DoubleSide,
-          envMapIntensity: 0.18,
-        });
+    const wildMat = new THREE.MeshStandardMaterial({
+      vertexColors: true,
+      roughness: 0.9,
+      metalness: 0.0,
+      side: THREE.DoubleSide,
+      envMapIntensity: 0.18,
+    });
 
     return {
-      pineTex,
-      acaciaTex,
-      bushTex,
-      grassTex,
-      shadeTrunkGeo: needleTree.trunkGeo,
-      shadeLeafGeo: needleTree.foliageGeo,
-      acaciaTrunkGeo: acaciaTree.trunkGeo,
-      acaciaLeafGeo: acaciaTree.foliageGeo,
+      pineTex: pineTex as THREE.CanvasTexture | null,
+      acaciaTex: acaciaTex as THREE.CanvasTexture | null,
+      bushTex: bushTex as THREE.CanvasTexture | null,
+      grassTex: grassTex as THREE.CanvasTexture | null,
+      mobileShadeGeo: null as THREE.BufferGeometry | null,
+      mobileAcaciaGeo: null as THREE.BufferGeometry | null,
+      mobileFoliageMat: null as THREE.MeshLambertMaterial | null,
+      shadeTrunkGeo: needleTree.trunkGeo as THREE.BufferGeometry | null,
+      shadeLeafGeo: needleTree.foliageGeo as THREE.BufferGeometry | null,
+      acaciaTrunkGeo: acaciaTree.trunkGeo as THREE.BufferGeometry | null,
+      acaciaLeafGeo: acaciaTree.foliageGeo as THREE.BufferGeometry | null,
       bushGeo,
-      grassGeo,
-      flowerGeo,
+      grassGeo: grassGeo as THREE.BufferGeometry | null,
+      flowerGeo: flowerGeo as THREE.BufferGeometry | null,
       wildGeo,
-      shadeTrunkMat,
-      shadeLeafMat,
-      acaciaTrunkMat,
-      acaciaLeafMat,
-      bushMat,
-      grassMat,
-      flowerMat,
+      shadeTrunkMat: shadeTrunkMat as THREE.MeshStandardMaterial | THREE.MeshLambertMaterial | null,
+      shadeLeafMat: shadeLeafMat as THREE.MeshStandardMaterial | THREE.MeshLambertMaterial | null,
+      acaciaTrunkMat: acaciaTrunkMat as THREE.MeshStandardMaterial | THREE.MeshLambertMaterial | null,
+      acaciaLeafMat: acaciaLeafMat as THREE.MeshStandardMaterial | THREE.MeshLambertMaterial | null,
+      bushMat: bushMat as THREE.MeshStandardMaterial | THREE.MeshLambertMaterial | null,
+      grassMat: grassMat as THREE.MeshStandardMaterial | THREE.MeshLambertMaterial | null,
+      flowerMat: flowerMat as THREE.MeshStandardMaterial | THREE.MeshLambertMaterial | null,
       wildMat,
     };
   }, [isMobile, gl, animUniforms]);
@@ -1743,7 +1776,7 @@ export const SurroundingLandscape = memo(function SurroundingLandscape({
     }
 
     // 2. Outer Palms along Main Gate 40' highway shoulders (both sides — decoupled budget)
-    const maxHighwayPalms = isMobile ? 90 : 260;
+    const maxHighwayPalms = isMobile ? 64 : 260;
     let highwayPalmsAdded = 0;
 
     // Main Gate 40' highway (Cube.427 span + NW + NE continuations) lined with palms + medium bushes
@@ -2191,13 +2224,13 @@ export const SurroundingLandscape = memo(function SurroundingLandscape({
       xMax: 1050,
       zMin: -680,
       zMax: 680,
-      treeGoal: isMobile ? 30 : 112,
+      treeGoal: isMobile ? 20 : 112,
       shadeRatio: 0.58,
       groveCount: isMobile ? 5 : 11,
       groveRadius: 42,
       minTreeSpacing: 9.0,
-      bushGoal: isMobile ? 36 : 138,
-      wildGoal: isMobile ? 30 : 118,
+      bushGoal: isMobile ? 22 : 138,
+      wildGoal: isMobile ? 18 : 118,
       bushSpread: 13.0,
       wildFromTreesRatio: 0.5,
     });
@@ -2206,13 +2239,13 @@ export const SurroundingLandscape = memo(function SurroundingLandscape({
       xMax: 920,
       zMin: -1050,
       zMax: -580,
-      treeGoal: isMobile ? 30 : 108,
+      treeGoal: isMobile ? 20 : 108,
       shadeRatio: 0.55,
       groveCount: isMobile ? 5 : 11,
       groveRadius: 42,
       minTreeSpacing: 9.0,
-      bushGoal: isMobile ? 36 : 135,
-      wildGoal: isMobile ? 30 : 115,
+      bushGoal: isMobile ? 22 : 135,
+      wildGoal: isMobile ? 18 : 115,
       bushSpread: 13.0,
       wildFromTreesRatio: 0.5,
     });
@@ -2221,13 +2254,13 @@ export const SurroundingLandscape = memo(function SurroundingLandscape({
       xMax: 920,
       zMin: 520,
       zMax: 1050,
-      treeGoal: isMobile ? 30 : 108,
+      treeGoal: isMobile ? 20 : 108,
       shadeRatio: 0.58,
       groveCount: isMobile ? 5 : 11,
       groveRadius: 42,
       minTreeSpacing: 9.0,
-      bushGoal: isMobile ? 36 : 135,
-      wildGoal: isMobile ? 30 : 115,
+      bushGoal: isMobile ? 22 : 135,
+      wildGoal: isMobile ? 18 : 115,
       bushSpread: 13.0,
       wildFromTreesRatio: 0.5,
     });
@@ -2236,13 +2269,13 @@ export const SurroundingLandscape = memo(function SurroundingLandscape({
       xMax: -600,
       zMin: -680,
       zMax: 680,
-      treeGoal: isMobile ? 30 : 108,
+      treeGoal: isMobile ? 20 : 108,
       shadeRatio: 0.62,
       groveCount: isMobile ? 5 : 11,
       groveRadius: 42,
       minTreeSpacing: 9.0,
-      bushGoal: isMobile ? 36 : 135,
-      wildGoal: isMobile ? 30 : 115,
+      bushGoal: isMobile ? 22 : 135,
+      wildGoal: isMobile ? 18 : 115,
       bushSpread: 13.0,
       wildFromTreesRatio: 0.5,
     });
@@ -2253,19 +2286,19 @@ export const SurroundingLandscape = memo(function SurroundingLandscape({
       xMax: -170,
       zMin: 150,
       zMax: 420,
-      treeGoal: isMobile ? 30 : 95,
+      treeGoal: isMobile ? 20 : 95,
       shadeRatio: 0.64,
       groveCount: isMobile ? 5 : 10,
       groveRadius: 34,
       minTreeSpacing: 7.5,
-      bushGoal: isMobile ? 38 : 140,
-      wildGoal: isMobile ? 28 : 105,
+      bushGoal: isMobile ? 22 : 140,
+      wildGoal: isMobile ? 18 : 105,
       bushSpread: 12.0,
       wildFromTreesRatio: 0.65,
     });
 
-    // 11. Instanced grass tufts (valley meadows, WSW orchard grove, tree clusters & foothills)
-    const grassGoal = isMobile ? 700 : 4800;
+    // 11. Instanced grass tufts (desktop only — mobile relies on lush meadow terrain shader + bushes)
+    const grassGoal = isMobile ? 0 : 4800;
     const grassTints = ['#ffffff', '#e4ecc8', '#d2deb0', '#e6e8b8', '#c4d89e'].map((c) => new THREE.Color(c));
     let gTries = 0;
     while (grassTufts.length < grassGoal && gTries < grassGoal * 6) {
@@ -2305,8 +2338,8 @@ export const SurroundingLandscape = memo(function SurroundingLandscape({
       });
     }
 
-    // 12. Subsurface-scattering wildflower clusters (orchard grove & meadow accents)
-    const flowerGoal = isMobile ? 160 : 900;
+    // 12. Subsurface-scattering wildflower clusters (desktop only)
+    const flowerGoal = isMobile ? 0 : 900;
     const flowerTints = ['#ffffff', '#fff0d4', '#ffdce4', '#ffe8aa'].map((c) => new THREE.Color(c));
     let flTries = 0;
     while (flowers.length < flowerGoal && flTries < flowerGoal * 8) {
@@ -2446,25 +2479,28 @@ export const SurroundingLandscape = memo(function SurroundingLandscape({
       roadMaterials.disposeOuterAsphalt();
       roadMaterials.disposeSocietyAsphalt();
       roadMaterials.disposeGateApron();
-      customFoliageAssets.pineTex.dispose();
-      customFoliageAssets.acaciaTex.dispose();
-      customFoliageAssets.bushTex.dispose();
-      customFoliageAssets.grassTex.dispose();
-      customFoliageAssets.shadeTrunkGeo.dispose();
-      customFoliageAssets.shadeLeafGeo.dispose();
-      customFoliageAssets.acaciaTrunkGeo.dispose();
-      customFoliageAssets.acaciaLeafGeo.dispose();
+      customFoliageAssets.pineTex?.dispose();
+      customFoliageAssets.acaciaTex?.dispose();
+      customFoliageAssets.bushTex?.dispose();
+      customFoliageAssets.grassTex?.dispose();
+      customFoliageAssets.mobileShadeGeo?.dispose();
+      customFoliageAssets.mobileAcaciaGeo?.dispose();
+      customFoliageAssets.mobileFoliageMat?.dispose();
+      customFoliageAssets.shadeTrunkGeo?.dispose();
+      customFoliageAssets.shadeLeafGeo?.dispose();
+      customFoliageAssets.acaciaTrunkGeo?.dispose();
+      customFoliageAssets.acaciaLeafGeo?.dispose();
       customFoliageAssets.bushGeo.dispose();
-      customFoliageAssets.grassGeo.dispose();
-      customFoliageAssets.flowerGeo.dispose();
+      customFoliageAssets.grassGeo?.dispose();
+      customFoliageAssets.flowerGeo?.dispose();
       customFoliageAssets.wildGeo.dispose();
-      customFoliageAssets.shadeTrunkMat.dispose();
-      customFoliageAssets.shadeLeafMat.dispose();
-      customFoliageAssets.acaciaTrunkMat.dispose();
-      customFoliageAssets.acaciaLeafMat.dispose();
-      customFoliageAssets.bushMat.dispose();
-      customFoliageAssets.grassMat.dispose();
-      customFoliageAssets.flowerMat.dispose();
+      customFoliageAssets.shadeTrunkMat?.dispose();
+      customFoliageAssets.shadeLeafMat?.dispose();
+      customFoliageAssets.acaciaTrunkMat?.dispose();
+      customFoliageAssets.acaciaLeafMat?.dispose();
+      customFoliageAssets.bushMat?.dispose();
+      customFoliageAssets.grassMat?.dispose();
+      customFoliageAssets.flowerMat?.dispose();
       customFoliageAssets.wildMat.dispose();
       propAssets.rockGeo.dispose();
       propAssets.houseWallGeo.dispose();
@@ -2537,44 +2573,86 @@ export const SurroundingLandscape = memo(function SurroundingLandscape({
         model={treeKit.palm2}
         items={placements.palms}
         isMobile={isMobile}
+        maxDistance={isMobile ? 460 : undefined}
       />
 
-      {/* Step 3: Alpha-Cut Needle Pine Trees & Airy Acacia Leaf-Spray Trees */}
-      <SpatialInstancedChunks
-        geometry={customFoliageAssets.shadeTrunkGeo}
-        material={customFoliageAssets.shadeTrunkMat}
-        items={placements.shadeTrees}
-        isMobile={isMobile}
-        allowShadow
-      />
-      <SpatialInstancedChunks
-        geometry={customFoliageAssets.shadeLeafGeo}
-        material={customFoliageAssets.shadeLeafMat}
-        items={placements.shadeTrees}
-        isMobile={isMobile}
-        allowShadow
-      />
-      <SpatialInstancedChunks
-        geometry={customFoliageAssets.acaciaTrunkGeo}
-        material={customFoliageAssets.acaciaTrunkMat}
-        items={placements.acaciaTrees}
-        isMobile={isMobile}
-        allowShadow
-      />
-      <SpatialInstancedChunks
-        geometry={customFoliageAssets.acaciaLeafGeo}
-        material={customFoliageAssets.acaciaLeafMat}
-        items={placements.acaciaTrees}
-        isMobile={isMobile}
-        allowShadow
-      />
+      {/* Mobile: 1-draw-call opaque low-poly trees; Desktop: alpha-cut needle pine & acacia trees */}
+      {isMobile &&
+      customFoliageAssets.mobileShadeGeo &&
+      customFoliageAssets.mobileAcaciaGeo &&
+      customFoliageAssets.mobileFoliageMat ? (
+        <>
+          <SpatialInstancedChunks
+            geometry={customFoliageAssets.mobileShadeGeo}
+            material={customFoliageAssets.mobileFoliageMat}
+            items={placements.shadeTrees}
+            isMobile={true}
+            allowShadow={false}
+            allowReceiveShadow={false}
+            maxDistance={560}
+          />
+          <SpatialInstancedChunks
+            geometry={customFoliageAssets.mobileAcaciaGeo}
+            material={customFoliageAssets.mobileFoliageMat}
+            items={placements.acaciaTrees}
+            isMobile={true}
+            allowShadow={false}
+            allowReceiveShadow={false}
+            maxDistance={560}
+          />
+        </>
+      ) : (
+        customFoliageAssets.shadeTrunkGeo &&
+        customFoliageAssets.shadeTrunkMat &&
+        customFoliageAssets.shadeLeafGeo &&
+        customFoliageAssets.shadeLeafMat &&
+        customFoliageAssets.acaciaTrunkGeo &&
+        customFoliageAssets.acaciaTrunkMat &&
+        customFoliageAssets.acaciaLeafGeo &&
+        customFoliageAssets.acaciaLeafMat && (
+          <>
+            <SpatialInstancedChunks
+              geometry={customFoliageAssets.shadeTrunkGeo}
+              material={customFoliageAssets.shadeTrunkMat}
+              items={placements.shadeTrees}
+              isMobile={false}
+              allowShadow
+            />
+            <SpatialInstancedChunks
+              geometry={customFoliageAssets.shadeLeafGeo}
+              material={customFoliageAssets.shadeLeafMat}
+              items={placements.shadeTrees}
+              isMobile={false}
+              allowShadow
+            />
+            <SpatialInstancedChunks
+              geometry={customFoliageAssets.acaciaTrunkGeo}
+              material={customFoliageAssets.acaciaTrunkMat}
+              items={placements.acaciaTrees}
+              isMobile={false}
+              allowShadow
+            />
+            <SpatialInstancedChunks
+              geometry={customFoliageAssets.acaciaLeafGeo}
+              material={customFoliageAssets.acaciaLeafMat}
+              items={placements.acaciaTrees}
+              isMobile={false}
+              allowShadow
+            />
+          </>
+        )
+      )}
       <SpatialInstancedChunks
         geometry={customFoliageAssets.bushGeo}
-        material={customFoliageAssets.bushMat}
+        material={
+          isMobile && customFoliageAssets.mobileFoliageMat
+            ? customFoliageAssets.mobileFoliageMat
+            : customFoliageAssets.bushMat!
+        }
         items={placements.bushes}
         isMobile={isMobile}
         allowReceiveShadow={false}
-        maxDistance={isMobile ? 420 : 880}
+        maxDistance={isMobile ? 320 : 880}
       />
       <SpatialInstancedChunks
         geometry={customFoliageAssets.wildGeo}
@@ -2582,30 +2660,40 @@ export const SurroundingLandscape = memo(function SurroundingLandscape({
         items={placements.wildPlants}
         isMobile={isMobile}
         allowReceiveShadow={false}
-        maxDistance={isMobile ? 300 : 620}
+        maxDistance={isMobile ? 220 : 620}
       />
 
-      {/* Instanced Grass Tufts (distance-culled) */}
-      <SpatialInstancedChunks
-        geometry={customFoliageAssets.grassGeo}
-        material={customFoliageAssets.grassMat}
-        items={placements.grassTufts}
-        isMobile={isMobile}
-        allowShadow={false}
-        allowReceiveShadow={!isMobile}
-        maxDistance={isMobile ? 210 : 440}
-      />
+      {/* Instanced Grass Tufts (desktop only, distance-culled) */}
+      {!isMobile &&
+        customFoliageAssets.grassGeo &&
+        customFoliageAssets.grassMat &&
+        placements.grassTufts.length > 0 && (
+          <SpatialInstancedChunks
+            geometry={customFoliageAssets.grassGeo}
+            material={customFoliageAssets.grassMat}
+            items={placements.grassTufts}
+            isMobile={false}
+            allowShadow={false}
+            allowReceiveShadow={true}
+            maxDistance={440}
+          />
+        )}
 
-      {/* Subsurface-Scattering Wildflowers (distance-culled) */}
-      <SpatialInstancedChunks
-        geometry={customFoliageAssets.flowerGeo}
-        material={customFoliageAssets.flowerMat}
-        items={placements.flowers}
-        isMobile={isMobile}
-        allowShadow={false}
-        allowReceiveShadow={false}
-        maxDistance={isMobile ? 190 : 400}
-      />
+      {/* Subsurface-Scattering Wildflowers (desktop only, distance-culled) */}
+      {!isMobile &&
+        customFoliageAssets.flowerGeo &&
+        customFoliageAssets.flowerMat &&
+        placements.flowers.length > 0 && (
+          <SpatialInstancedChunks
+            geometry={customFoliageAssets.flowerGeo}
+            material={customFoliageAssets.flowerMat}
+            items={placements.flowers}
+            isMobile={false}
+            allowShadow={false}
+            allowReceiveShadow={false}
+            maxDistance={400}
+          />
+        )}
 
       {/* Sandstone Rocks & Boulders */}
       {placements.rocks.length > 0 && (

@@ -204,12 +204,14 @@ float planDashSeg(vec2 p, vec2 a, vec2 dir, float segLen, float dashLen, float g
  * to eliminate mobile Z-fighting and sub-pixel line aliasing.
  */
 export function createMarkedAsphaltRoadMaterial(
-  mode: RoadMarkingMode
-): { material: THREE.MeshStandardMaterial; texture: THREE.Texture; dispose: () => void } {
-  const base = createAsphaltRoadMaterial(1, 1);
+  mode: RoadMarkingMode,
+  isMobile = false
+): { material: THREE.MeshStandardMaterial | THREE.MeshLambertMaterial; texture: THREE.Texture; dispose: () => void } {
+  const base = createAsphaltRoadMaterial(1, 1, isMobile);
   const { material } = base;
 
-  material.customProgramCacheKey = () => `asphalt-road-markings-${mode}-v6`;
+  material.customProgramCacheKey = () =>
+    `asphalt-road-markings-${mode}-${isMobile ? 'mobile' : 'desktop'}-v7`;
   material.onBeforeCompile = (shader) => {
     if (mode === 'outer' || mode === 'society') {
       shader.vertexShader = shader.vertexShader
@@ -337,24 +339,34 @@ ${ROAD_MARKING_COMMON_GLSL}`
 }
 
 /**
- * Creates a matte asphalt MeshStandardMaterial using the shared compressed road texture.
+ * Creates a matte asphalt MeshStandardMaterial (or lightweight MeshLambertMaterial on mobile)
+ * using the shared compressed road texture.
  */
 export function createAsphaltRoadMaterial(
   repeatX = 1,
-  repeatY = 1
-): { material: THREE.MeshStandardMaterial; texture: THREE.Texture; dispose: () => void } {
+  repeatY = 1,
+  isMobile = false
+): { material: THREE.MeshStandardMaterial | THREE.MeshLambertMaterial; texture: THREE.Texture; dispose: () => void } {
   const texture = createAsphaltRoadTexture(repeatX, repeatY);
 
-  const material = new THREE.MeshStandardMaterial({
-    color: '#9ea4aa',
-    map: texture,
-    roughness: 0.86,
-    metalness: 0.04,
-    flatShading: false,
-    polygonOffset: true,
-    polygonOffsetFactor: -1,
-    polygonOffsetUnits: -2,
-  });
+  const material = isMobile
+    ? new THREE.MeshLambertMaterial({
+        color: '#9ea4aa',
+        map: texture,
+        polygonOffset: true,
+        polygonOffsetFactor: -1,
+        polygonOffsetUnits: -2,
+      })
+    : new THREE.MeshStandardMaterial({
+        color: '#9ea4aa',
+        map: texture,
+        roughness: 0.86,
+        metalness: 0.04,
+        flatShading: false,
+        polygonOffset: true,
+        polygonOffsetFactor: -1,
+        polygonOffsetUnits: -2,
+      });
 
   return {
     material,

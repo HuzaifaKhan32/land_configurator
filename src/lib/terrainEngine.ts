@@ -257,6 +257,85 @@ export function buildExpandedTerrainGeometry(
   pos.needsUpdate = true;
   uv.needsUpdate = true;
   geo.computeVertexNormals();
+
+  if (isMobile) {
+    // Bake rock/moss/snow/valley-sand biomes into linear vertex colors on mobile
+    // to eliminate all per-pixel FBM/sin/pow/exp terrain noise ALU on phone GPUs.
+    const normalAttr = geo.getAttribute('normal') as THREE.BufferAttribute;
+    const colors = new Float32Array(pos.count * 3);
+    const sunLen = Math.hypot(GOLDEN_SUN_DIR.x, GOLDEN_SUN_DIR.y, GOLDEN_SUN_DIR.z) || 1;
+    const sx = GOLDEN_SUN_DIR.x / sunLen;
+    const sy = GOLDEN_SUN_DIR.y / sunLen;
+    const sz = GOLDEN_SUN_DIR.z / sunLen;
+    const mixVal = (a: number, b: number, t: number) => a + (b - a) * t;
+    const clamp01 = (v: number) => (v < 0 ? 0 : v > 1 ? 1 : v);
+
+    for (let i = 0; i < pos.count; i++) {
+      const wx = pos.getX(i);
+      const wy = pos.getY(i);
+      const wz = pos.getZ(i);
+      const nx = normalAttr.getX(i);
+      const ny = clamp01(normalAttr.getY(i));
+      const nz = normalAttr.getZ(i);
+
+      const alt = wy - baseY;
+      const slope = 1.0 - ny;
+      const macroN = fbm3(wx * 0.0045, wz * 0.0045, 193);
+      const medN = fbm3(wx * 0.018, wz * 0.018, 251);
+      const sunDot = nx * sx + ny * sy + nz * sz;
+
+      // 1) Base warm valley sand (linearized to match desktop sandTex * sandTint)
+      const sandT = clamp01(macroN * 0.7 + medN * 0.3);
+      let r = mixVal(0.58, 0.46, sandT);
+      let g = mixVal(0.44, 0.34, sandT);
+      let b = mixVal(0.26, 0.19, sandT);
+
+      // 2) Broad lush valley & foothill olive-emerald greenery (alt 0..145m, gentle slopes)
+      const valleyGreenAlt = (1.0 - smoothstep(95.0, 155.0, alt)) * smoothstep(-2.0, 1.5, alt);
+      const valleyGreenSlope = 1.0 - smoothstep(0.24, 0.50, slope);
+      const shadeFace = clamp01(0.55 - sunDot * 0.55);
+      const valleyPatch = smoothstep(0.32, 0.76, macroN * 0.58 + medN * 0.42 + shadeFace * 0.14);
+      const mossMask = clamp01(valleyGreenAlt * valleyGreenSlope * (0.34 + 0.66 * valleyPatch));
+      const mossT = clamp01(medN);
+      const mossW = mossMask * 0.76;
+      r = mixVal(r, mixVal(0.075, 0.20, mossT), mossW);
+      g = mixVal(g, mixVal(0.145, 0.29, mossT), mossW);
+      b = mixVal(b, mixVal(0.042, 0.085, mossT), mossW);
+
+      // 3) Stratified sandstone/slate rock on steeper slopes, cliffs & higher elevations
+      const strata = Math.sin(wy * 0.36 + medN * 4.2 + macroN * 2.4) * 0.5 + 0.5;
+      const rockSlope = smoothstep(0.14, 0.40, slope);
+      const rockAlt = smoothstep(18.0, 82.0, alt) * 0.65;
+      const rockMask = clamp01(
+        Math.max(rockSlope, rockAlt * smoothstep(0.05, 0.24, slope + medN * 0.12))
+      );
+      const rockMix = clamp01(strata * 0.68 + macroN * 0.24);
+      const rockDarkW = smoothstep(0.42, 0.78, slope) * 0.25;
+      const rr = mixVal(mixVal(0.21, 0.38, rockMix), 0.11, rockDarkW);
+      const rg = mixVal(mixVal(0.18, 0.26, rockMix), 0.09, rockDarkW);
+      const rb = mixVal(mixVal(0.16, 0.16, rockMix), 0.085, rockDarkW);
+      const rockW = rockMask * 0.94;
+      r = mixVal(r, rr, rockW);
+      g = mixVal(g, rg, rockW);
+      b = mixVal(b, rb, rockW);
+
+      // 4) High-altitude sunlit snow on peaks & gentler alpine shelves
+      const snowAlt = smoothstep(145.0 + macroN * 42.0, 215.0 + medN * 36.0, alt);
+      const snowSlope = smoothstep(0.36, 0.64, ny + (medN - 0.5) * 0.22);
+      const snowMask = clamp01(snowAlt * snowSlope) * 0.96;
+      const snowSun = clamp01(0.45 + sunDot * 0.55);
+      r = mixVal(r, mixVal(0.76, 0.98, snowSun), snowMask);
+      g = mixVal(g, mixVal(0.80, 0.95, snowSun), snowMask);
+      b = mixVal(b, mixVal(0.86, 0.90, snowSun), snowMask);
+
+      colors[i * 3] = r;
+      colors[i * 3 + 1] = g;
+      colors[i * 3 + 2] = b;
+    }
+
+    geo.setAttribute('color', new THREE.BufferAttribute(colors, 3));
+  }
+
   geo.computeBoundingBox();
   geo.computeBoundingSphere();
   return geo;
@@ -281,19 +360,80 @@ export function createProceduralTerrainMaterial(
 ): THREE.MeshStandardMaterial | THREE.MeshLambertMaterial {
   const { sandTex, normalTex, roughnessTex, grassTex, maskTex, baseY, isMobile } = opts;
 
-  const mat: THREE.MeshStandardMaterial | THREE.MeshLambertMaterial = isMobile
-    ? new THREE.MeshLambertMaterial({
-        map: sandTex,
-      })
-    : new THREE.MeshStandardMaterial({
-        map: sandTex,
-        normalMap: normalTex,
-        normalScale: new THREE.Vector2(0.45, 0.45),
-        roughness: 1.0,
-        roughnessMap: roughnessTex,
-        metalness: 0.01,
-        envMapIntensity: 0.28,
-      });
+  if (isMobile) {
+    const mobileMat = new THREE.MeshLambertMaterial({
+      map: sandTex,
+      vertexColors: true,
+    });
+
+    mobileMat.customProgramCacheKey = () => 'terrain-rock-moss-snow-v3-mobile';
+
+    mobileMat.onBeforeCompile = (shader) => {
+      shader.uniforms.uPlantMask = { value: maskTex };
+      shader.uniforms.uPlantGrass = { value: grassTex };
+      shader.uniforms.uPlantBounds = {
+        value: new THREE.Vector4(
+          PLANT_MASK_MIN_X,
+          PLANT_MASK_MIN_Z,
+          1 / PLANT_MASK_SPAN_X,
+          1 / PLANT_MASK_SPAN_Z
+        ),
+      };
+
+      shader.vertexShader = shader.vertexShader
+        .replace(
+          '#include <common>',
+          `#include <common>
+varying vec3 vTerrainWorldPos;`
+        )
+        .replace(
+          '#include <worldpos_vertex>',
+          `#include <worldpos_vertex>
+vTerrainWorldPos = (modelMatrix * vec4(transformed, 1.0)).xyz;`
+        );
+
+      shader.fragmentShader = shader.fragmentShader
+        .replace(
+          '#include <common>',
+          `#include <common>
+uniform sampler2D uPlantMask;
+uniform sampler2D uPlantGrass;
+uniform vec4 uPlantBounds;
+varying vec3 vTerrainWorldPos;`
+        )
+        .replace(
+          '#include <color_fragment>',
+          `vec3 twp = vTerrainWorldPos;
+float sandDetail = clamp(dot(diffuseColor.rgb, vec3(0.333)) * 1.45, 0.0, 1.0);
+vec3 col = vColor * mix(0.86, 1.14, sandDetail);
+vec2 plantUv = (twp.xz - uPlantBounds.xy) * uPlantBounds.zw;
+if (plantUv.x >= 0.0 && plantUv.x <= 1.0 && plantUv.y >= 0.0 && plantUv.y <= 1.0) {
+  vec2 masks = texture2D(uPlantMask, plantUv).rg;
+  float combinedMask = max(masks.g, masks.r * 0.94);
+  if (combinedMask > 0.015) {
+    vec4 gSample = texture2D(uPlantGrass, twp.xz * 0.042);
+    vec3 gLin = gSample.rgb * gSample.rgb;
+    vec3 meadowCol = mix(gLin, vec3(0.14, 0.23, 0.07), 0.28);
+    float greenBlend = smoothstep(0.08, 0.62, combinedMask + (gSample.a - 0.5) * 0.30) * 0.78;
+    col = mix(col, meadowCol, greenBlend);
+  }
+}
+diffuseColor.rgb = col;`
+        );
+    };
+
+    return mobileMat;
+  }
+
+  const mat = new THREE.MeshStandardMaterial({
+    map: sandTex,
+    normalMap: normalTex,
+    normalScale: new THREE.Vector2(0.45, 0.45),
+    roughness: 1.0,
+    roughnessMap: roughnessTex,
+    metalness: 0.01,
+    envMapIntensity: 0.28,
+  });
 
   mat.customProgramCacheKey = () =>
     `terrain-rock-moss-snow-v2-${isMobile ? 'mobile' : 'desktop'}`;

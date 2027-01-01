@@ -328,12 +328,10 @@ function buildMergedFarmhouses(isMobile: boolean) {
           water: new THREE.MeshLambertMaterial({ color: '#29C4C8' }),
           stucco: new THREE.MeshLambertMaterial({ color: '#EFE4D0' }),
           terracotta: new THREE.MeshLambertMaterial({ color: '#A87B56' }),
-          glass: new THREE.MeshStandardMaterial({
+          glass: new THREE.MeshLambertMaterial({
             color: '#2c3d46',
             emissive: new THREE.Color('#ffb84d'),
             emissiveIntensity: 1.35,
-            roughness: 0.16,
-            metalness: 0.35,
             toneMapped: true,
           }),
           timber: new THREE.MeshLambertMaterial({ color: '#8B6443' }),

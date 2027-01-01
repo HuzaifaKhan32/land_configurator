@@ -3,6 +3,7 @@
 import { memo, useEffect, useMemo, useRef, useState } from 'react';
 import { useFrame, useThree, type ThreeEvent } from '@react-three/fiber';
 import * as THREE from 'three';
+import type { ViewMode } from '@/types/plot';
 
 export interface LandmarkMarkerSpec {
   id: 'gate' | 'mosque' | 'admin' | 'village' | 'sarena';
@@ -18,6 +19,7 @@ interface Landmark3DMarkersProps {
   visible: boolean;
   isMobile?: boolean;
   isTopDown?: boolean;
+  viewMode?: ViewMode;
   onFocusLandmark?: (landmarkId: string) => void;
 }
 
@@ -295,6 +297,7 @@ export const Landmark3DMarkers = memo(function Landmark3DMarkers({
   visible,
   isMobile = false,
   isTopDown = false,
+  viewMode,
   onFocusLandmark,
 }: Landmark3DMarkersProps) {
   const { gl, invalidate } = useThree();
@@ -302,9 +305,14 @@ export const Landmark3DMarkers = memo(function Landmark3DMarkers({
   const pointerDownRef = useRef<{ x: number; y: number } | null>(null);
   const headRefs = useRef<Array<THREE.Group | null>>([]);
   const tiltRefs = useRef<Array<THREE.Group | null>>([]);
+  const pinWorldPosRef = useRef(new THREE.Vector3());
   const curTiltRef = useRef(isTopDown ? PILL_TILT_TOP : isMobile ? PILL_TILT_AERIAL_MOBILE : PILL_TILT_AERIAL_DESKTOP);
   const curYawRef = useRef(Math.PI / 2);
   const curScaleRef = useRef<number[]>(landmarks.map(() => (isMobile ? 1.16 : 1.0)));
+
+  useEffect(() => {
+    invalidate();
+  }, [viewMode, invalidate]);
 
   const maxAniso = useMemo(
     () => Math.min(8, Math.max(1, gl.capabilities.getMaxAnisotropy())),
@@ -436,11 +444,23 @@ export const Landmark3DMarkers = memo(function Landmark3DMarkers({
 
     const baseScale = isMobile ? 1.16 : 1.0;
     for (let i = 0; i < landmarks.length; i++) {
+      const pin = landmarks[i];
       const head = headRefs.current[i];
       const tiltGrp = tiltRefs.current[i];
       if (head) {
         head.rotation.y = curYawRef.current;
-        const targetScale = baseScale * (hoveredId === landmarks[i].id ? 1.07 : 1.0);
+        let targetScale: number;
+        if (isMobile) {
+          pinWorldPosRef.current.set(pin.base[0], pin.base[1] + pin.stemHeight, pin.base[2]);
+          const dist = camera.position.distanceTo(pinWorldPosRef.current);
+          const distT = THREE.MathUtils.clamp((dist - 120) / 480, 0, 1);
+          targetScale = THREE.MathUtils.lerp(0.42, 1.16, distT);
+          if (viewMode === 'gate') {
+            targetScale = Math.min(targetScale, pin.isParent ? 0.56 : 0.44);
+          }
+        } else {
+          targetScale = baseScale * (hoveredId === pin.id ? 1.07 : 1.0);
+        }
         const sDiff = targetScale - curScaleRef.current[i];
         if (Math.abs(sDiff) > 0.002) {
           curScaleRef.current[i] += sDiff * (1 - Math.exp(-14 * dt));

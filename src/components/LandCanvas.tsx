@@ -981,8 +981,8 @@ function LandSceneContent({
     const origPosY = new Map<THREE.Mesh, number>();
     const hiddenOriginals = new Map<THREE.Object3D, boolean>();
 
-    const planRoadAsphalt = createMarkedAsphaltRoadMaterial('plan');
-    const cube427Asphalt = createMarkedAsphaltRoadMaterial('cube427');
+    const planRoadAsphalt = createMarkedAsphaltRoadMaterial('plan', isMobileViewport);
+    const cube427Asphalt = createMarkedAsphaltRoadMaterial('cube427', isMobileViewport);
     const roadCurbMat = isMobileViewport
       ? new THREE.MeshLambertMaterial({
           color: '#cfc6b6',
@@ -1024,24 +1024,38 @@ function LandSceneContent({
           envMapIntensity: 0.16,
         });
     // Warm golden emissive windows & architectural LEDs (native ACESFilmicToneMapping, zero post-process lag)
-    const glowingWindowMat = new THREE.MeshStandardMaterial({
-      color: '#2c3d46',
-      emissive: new THREE.Color('#ffb84d'),
-      emissiveIntensity: 1.4,
-      roughness: 0.16,
-      metalness: 0.35,
-      toneMapped: true,
-    });
-    const glowingLedMat = new THREE.MeshStandardMaterial({
-      color: '#fff4d6',
-      emissive: new THREE.Color('#ffd580'),
-      emissiveIntensity: 1.8,
-      roughness: 0.2,
-      metalness: 0.0,
-      toneMapped: true,
-    });
+    const glowingWindowMat = isMobileViewport
+      ? new THREE.MeshLambertMaterial({
+          color: '#2c3d46',
+          emissive: new THREE.Color('#ffb84d'),
+          emissiveIntensity: 1.4,
+          toneMapped: true,
+        })
+      : new THREE.MeshStandardMaterial({
+          color: '#2c3d46',
+          emissive: new THREE.Color('#ffb84d'),
+          emissiveIntensity: 1.4,
+          roughness: 0.16,
+          metalness: 0.35,
+          toneMapped: true,
+        });
+    const glowingLedMat = isMobileViewport
+      ? new THREE.MeshLambertMaterial({
+          color: '#fff4d6',
+          emissive: new THREE.Color('#ffd580'),
+          emissiveIntensity: 1.8,
+          toneMapped: true,
+        })
+      : new THREE.MeshStandardMaterial({
+          color: '#fff4d6',
+          emissive: new THREE.Color('#ffd580'),
+          emissiveIntensity: 1.8,
+          roughness: 0.2,
+          metalness: 0.0,
+          toneMapped: true,
+        });
 
-    const maxAniso = isMobileViewport ? 4 : 2;
+    const maxAniso = isMobileViewport ? 2 : 4;
     const plotGreeneryTex = getPlotGreeneryTexture(maxAniso, () => invalidate());
     const agricultureFarmTex = getAgricultureFarmTexture(maxAniso, () => invalidate());
 
@@ -1650,7 +1664,7 @@ export const LandCanvas = memo(function LandCanvas(props: LandCanvasProps) {
 
       <SceneErrorBoundary onError={props.onSceneError}>
         <Canvas
-          dpr={isCompactDevice ? [1, 1.5] : [1, 2]}
+          dpr={isCompactDevice ? [1, 1.15] : [1, 2]}
           frameloop="demand"
           shadows={!isCompactDevice}
           gl={{
@@ -1664,7 +1678,7 @@ export const LandCanvas = memo(function LandCanvas(props: LandCanvasProps) {
           camera={{
             fov: 48,
             near: 10,
-            far: isCompactDevice ? 6200 : 9500,
+            far: isCompactDevice ? 5200 : 9500,
             position: isCompactDevice ? [410, 520, -210] : [520, 740, -340],
           }}
           onCreated={({ gl }) => {

@@ -748,6 +748,7 @@ export const EstateDetails = memo(function EstateDetails({
         visible={!selectedPlotName}
         isMobile={isMobile}
         isTopDown={viewMode === 'top'}
+        viewMode={viewMode}
         onFocusLandmark={onFocusLandmark}
       />
 
