@@ -447,6 +447,254 @@
   will-change: transform, opacity;
 }
 
+/* =========================================================================
+ * Cinematic Blueprint-to-Reality Loading Experience
+ * ========================================================================= */
+
+@keyframes bpDatumReveal {
+  from {
+    opacity: 0;
+  }
+  to {
+    opacity: 1;
+  }
+}
+
+@keyframes bpDrawPath {
+  from {
+    stroke-dashoffset: 1;
+    opacity: 0.12;
+  }
+  18% {
+    opacity: 1;
+  }
+  to {
+    stroke-dashoffset: 0;
+    opacity: 1;
+  }
+}
+
+@keyframes bpFillReveal {
+  from {
+    opacity: 0;
+  }
+  to {
+    opacity: 1;
+  }
+}
+
+@keyframes brandMaskUp {
+  0% {
+    opacity: 0;
+    clip-path: inset(0 0 100% 0);
+    transform: translate3d(0, 8px, 0);
+  }
+  100% {
+    opacity: 1;
+    clip-path: inset(0 0 0 0);
+    transform: translate3d(0, 0, 0);
+  }
+}
+
+@keyframes discoveryLetterSettle {
+  0% {
+    opacity: 0;
+    transform: translate3d(0, 56%, 0);
+  }
+  100% {
+    opacity: 1;
+    transform: translate3d(0, 0, 0);
+  }
+}
+
+@keyframes logoAssemble {
+  0% {
+    opacity: 0;
+    transform: scale(0.95) translate3d(0, 8px, 0);
+    clip-path: inset(10% 0 10% 0);
+  }
+  100% {
+    opacity: 1;
+    transform: scale(1) translate3d(0, 0, 0);
+    clip-path: inset(0 0 0 0);
+  }
+}
+
+@keyframes cloudVeilDriftA {
+  0% {
+    transform: translate3d(-2.5%, -1%, 0) scale(1.04);
+  }
+  100% {
+    transform: translate3d(2.5%, 1.2%, 0) scale(1.08);
+  }
+}
+
+@keyframes cloudVeilDriftB {
+  0% {
+    transform: translate3d(2%, 1.5%, 0) scale(1.06);
+  }
+  100% {
+    transform: translate3d(-2%, -1.5%, 0) scale(1.02);
+  }
+}
+
+@keyframes statusLineIn {
+  0% {
+    opacity: 0;
+    transform: translate3d(0, 6px, 0);
+  }
+  100% {
+    opacity: 1;
+    transform: translate3d(0, 0, 0);
+  }
+}
+
+@keyframes statusLineOut {
+  0% {
+    opacity: 1;
+    transform: translate3d(0, 0, 0);
+  }
+  100% {
+    opacity: 0;
+    transform: translate3d(0, -6px, 0);
+  }
+}
+
+.animate-bp-datum {
+  animation: bpDatumReveal 900ms cubic-bezier(0.22, 1, 0.36, 1) both;
+}
+
+.animate-bp-draw {
+  stroke-dasharray: 1;
+  stroke-dashoffset: 1;
+  animation-name: bpDrawPath;
+  animation-timing-function: cubic-bezier(0.22, 1, 0.36, 1);
+  animation-fill-mode: both;
+}
+
+.animate-bp-fill {
+  animation: bpFillReveal 760ms cubic-bezier(0.22, 1, 0.36, 1) both;
+}
+
+.animate-brand-mask-up {
+  animation: brandMaskUp 780ms cubic-bezier(0.16, 1, 0.3, 1) both;
+  will-change: transform, opacity, clip-path;
+}
+
+.animate-discovery-letter {
+  animation: discoveryLetterSettle 720ms cubic-bezier(0.16, 1, 0.3, 1) both;
+  will-change: transform, opacity;
+}
+
+.animate-logo-assemble {
+  animation: logoAssemble 920ms cubic-bezier(0.16, 1, 0.3, 1) both;
+  will-change: transform, opacity, clip-path;
+}
+
+.animate-cloud-veil-a {
+  animation: cloudVeilDriftA 22s ease-in-out infinite alternate;
+  will-change: transform;
+}
+
+.animate-cloud-veil-b {
+  animation: cloudVeilDriftB 28s ease-in-out infinite alternate;
+  will-change: transform;
+}
+
+.animate-status-line-in {
+  animation: statusLineIn 480ms cubic-bezier(0.16, 1, 0.3, 1) both;
+}
+
+.animate-status-line-out {
+  animation: statusLineOut 320ms cubic-bezier(0.4, 0, 1, 1) both;
+}
+
+/* Pure GPU-composited (transform + opacity only) sequential loader & SVG animations */
+@keyframes loaderStepIn {
+  from {
+    opacity: 0;
+    transform: translate3d(0, 10px, 0);
+  }
+  to {
+    opacity: 1;
+    transform: translate3d(0, 0, 0);
+  }
+}
+
+@keyframes loaderRuleExpand {
+  from {
+    opacity: 0;
+    transform: scaleX(0);
+  }
+  to {
+    opacity: 1;
+    transform: scaleX(1);
+  }
+}
+
+@keyframes loaderLogoIn {
+  from {
+    opacity: 0;
+    transform: scale(0.95) translate3d(0, 8px, 0);
+  }
+  to {
+    opacity: 1;
+    transform: scale(1) translate3d(0, 0, 0);
+  }
+}
+
+@keyframes bpLayerSeq {
+  0%, 100% {
+    opacity: 0.58;
+  }
+  18%, 38% {
+    opacity: 1;
+  }
+  62% {
+    opacity: 0.66;
+  }
+}
+
+.animate-loader-step {
+  animation: loaderStepIn 480ms cubic-bezier(0.16, 1, 0.3, 1) both;
+  will-change: transform, opacity;
+}
+
+.animate-loader-rule {
+  animation: loaderRuleExpand 380ms cubic-bezier(0.16, 1, 0.3, 1) both;
+  transform-origin: center;
+  will-change: transform, opacity;
+}
+
+.animate-loader-logo {
+  animation: loaderLogoIn 480ms cubic-bezier(0.16, 1, 0.3, 1) both;
+  will-change: transform, opacity;
+}
+
+.animate-bp-wave-1,
+.animate-bp-wave-2,
+.animate-bp-wave-3,
+.animate-bp-wave-4 {
+  animation: bpLayerSeq 4.2s ease-in-out infinite both;
+  will-change: opacity;
+}
+
+.animate-bp-wave-1 {
+  animation-delay: 0s;
+}
+
+.animate-bp-wave-2 {
+  animation-delay: 0.9s;
+}
+
+.animate-bp-wave-3 {
+  animation-delay: 1.8s;
+}
+
+.animate-bp-wave-4 {
+  animation-delay: 2.7s;
+}
+
 @media (prefers-reduced-motion: reduce) {
   .animate-backdrop-drift,
   .animate-arrival-fade,
@@ -470,12 +718,30 @@
   .animate-dot-wave,
   .animate-msg-enter,
   .animate-msg-exit,
-  .animate-gold-sheen {
+  .animate-gold-sheen,
+  .animate-bp-datum,
+  .animate-bp-draw,
+  .animate-bp-fill,
+  .animate-brand-mask-up,
+  .animate-discovery-letter,
+  .animate-logo-assemble,
+  .animate-cloud-veil-a,
+  .animate-cloud-veil-b,
+  .animate-status-line-in,
+  .animate-status-line-out,
+  .animate-loader-step,
+  .animate-loader-rule,
+  .animate-loader-logo,
+  .animate-bp-wave-1,
+  .animate-bp-wave-2,
+  .animate-bp-wave-3,
+  .animate-bp-wave-4 {
     animation: none !important;
     opacity: 1 !important;
     transform: none !important;
     clip-path: none !important;
     filter: none !important;
+    stroke-dashoffset: 0 !important;
     background-position: 50% 50% !important;
   }
 }

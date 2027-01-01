@@ -14,15 +14,20 @@ import React, {
 } from 'react';
 import {
   BakeShadows,
-  Environment,
-  Lightformer,
   useGLTF,
   useProgress,
 } from '@react-three/drei';
 import { Canvas, useFrame, useThree, type ThreeEvent } from '@react-three/fiber';
 import * as THREE from 'three';
-import { EstateDetails, LANDMARK_PINS, PLOT_PIN_HEIGHT } from '@/components/EstateDetails';
-import { PlotCameraRig } from '@/components/PlotCameraRig';
+import { ArrivalCloudLayer } from '@/components/ArrivalCloudLayer';
+import type { SceneAnimUniforms } from '@/lib/alphaFoliage';
+import {
+  GOLDEN_SUN_DIR,
+  GOLDEN_SUN_POSITION,
+  createGoldenHourSkyHdri,
+} from '@/lib/skyHdri';
+import { EstateDetails, PLOT_PIN_HEIGHT } from '@/components/EstateDetails';
+import { PlotCameraRig, type ArrivalDescentPhase } from '@/components/PlotCameraRig';
 import {
   SelectedPlotDimensionsOverlay,
   SelectedPlotDimensionsSync,
@@ -69,12 +74,14 @@ interface LandCanvasProps {
   isVillageFocused?: boolean;
   isArrivalActive?: boolean;
   isSceneReady?: boolean;
+  canStartDescent?: boolean;
   onCameraTransitionChange?: (isTransitioning: boolean) => void;
   onAutoOrbitChange?: (active: boolean) => void;
   onFocusLandmark?: (landmarkId: string) => void;
   onLoadStageChange?: (stage: SceneLoadStage) => void;
   onLoadProgress?: (progress: number | null) => void;
   onSceneError?: (error: Error) => void;
+  onArrivalPhaseChange?: (phase: ArrivalDescentPhase) => void;
   onArrivalFadeStart?: () => void;
   onArrivalComplete?: () => void;
   onSceneDiscovered: (data: {
@@ -330,6 +337,49 @@ function pruneCompoundGeometry(sceneRoot: THREE.Object3D): void {
 useGLTF.preload(MODEL_URL, '/draco/', true);
 
 function SceneSuspenseFallback() {
+  return null;
+}
+
+/**
+ * Generates and binds the procedural golden-hour Sky HDRI cubemap (scene.background)
+ * and PMREM reflections (scene.environment), disposing cleanly on unmount.
+ */
+function GoldenHourSkyHdri({ isMobile }: { isMobile: boolean }) {
+  const { gl, scene, invalidate } = useThree();
+
+  useEffect(() => {
+    const hdri = createGoldenHourSkyHdri(gl, isMobile);
+    const prevBg = scene.background;
+    const prevEnv = scene.environment;
+    const prevEnvIntensity = scene.environmentIntensity;
+
+    scene.background = hdri.backgroundTexture;
+    if (hdri.environmentTexture) {
+      scene.environment = hdri.environmentTexture;
+      scene.environmentIntensity = 0.85;
+    }
+    invalidate();
+
+    return () => {
+      scene.background = prevBg;
+      scene.environment = prevEnv;
+      scene.environmentIntensity = prevEnvIntensity;
+      hdri.dispose();
+    };
+  }, [gl, scene, isMobile, invalidate]);
+
+  return null;
+}
+
+/**
+ * Advances shared animation uniforms cleanly inside rendered frames without any
+ * background setInterval loop, keeping idle GPU usage at 0% under frameloop="demand".
+ */
+function SceneAnimDriver({ animUniforms }: { animUniforms: SceneAnimUniforms }) {
+  useFrame((_, delta) => {
+    animUniforms.uTime.value += Math.min(Math.max(delta, 0), 0.05);
+  });
+
   return null;
 }
 
@@ -592,97 +642,6 @@ function HoverPlotPinPillSync({
 }
 
 /**
- * Zero-re-render 2D screen-space projection for the 5 landmark pin badges
- * (replacing drei <Html> CSS3D portals that thrash layout during mobile pan/zoom).
- */
-function LandmarkPinsOverlaySync({
-  enabled,
-  pinRefs,
-}: {
-  enabled: boolean;
-  pinRefs: React.RefObject<Array<HTMLDivElement | null>>;
-}) {
-  const { camera, size, invalidate } = useThree();
-  const camVec = useMemo(() => new THREE.Vector3(), []);
-  const ndcVec = useMemo(() => new THREE.Vector3(), []);
-  const lastStateRef = useRef<string[]>([]);
-  const lastCamKeyRef = useRef('');
-
-  useEffect(() => {
-    lastStateRef.current = [];
-    lastCamKeyRef.current = '';
-    if (!enabled) {
-      for (const el of pinRefs.current) {
-        if (el) el.style.opacity = '0';
-      }
-    }
-    invalidate();
-  }, [enabled, pinRefs, invalidate]);
-
-  useFrame(() => {
-    if (!enabled) return;
-    const w = size.width;
-    const h = size.height;
-    if (w < 100 || h < 100) return;
-
-    const mv = camera.matrixWorldInverse.elements;
-    const pr = camera.projectionMatrix.elements;
-    const camKey = [
-      Math.round(mv[0] * 1000),
-      Math.round(mv[4] * 1000),
-      Math.round(mv[5] * 1000),
-      Math.round(mv[8] * 1000),
-      Math.round(mv[10] * 1000),
-      Math.round(mv[12] * 20),
-      Math.round(mv[13] * 20),
-      Math.round(mv[14] * 20),
-      Math.round(pr[0] * 1000),
-      Math.round(pr[5] * 1000),
-      w,
-      h,
-    ].join('|');
-
-    if (camKey === lastCamKeyRef.current) return;
-    lastCamKeyRef.current = camKey;
-
-    for (let i = 0; i < LANDMARK_PINS.length; i++) {
-      const el = pinRefs.current[i];
-      if (!el) continue;
-
-      const pin = LANDMARK_PINS[i];
-      const wx = pin.base[0];
-      const wy = pin.base[1] + pin.stemHeight + (pin.isParent ? 2.4 : 1.8);
-      const wz = pin.base[2];
-
-      camVec.set(wx, wy, wz).applyMatrix4(camera.matrixWorldInverse);
-      ndcVec.set(wx, wy, wz).project(camera);
-
-      const visible =
-        camVec.z < 0 && Math.abs(ndcVec.x) <= 1.15 && Math.abs(ndcVec.y) <= 1.15;
-
-      if (!visible) {
-        if (lastStateRef.current[i] !== '0') {
-          lastStateRef.current[i] = '0';
-          el.style.opacity = '0';
-        }
-        continue;
-      }
-
-      const rx = Math.round((ndcVec.x * 0.5 + 0.5) * w);
-      const ry = Math.round((-ndcVec.y * 0.5 + 0.5) * h);
-      const sig = `1:${rx}:${ry}`;
-      if (lastStateRef.current[i] === sig) continue;
-      lastStateRef.current[i] = sig;
-
-      el.style.transform = `translate3d(${rx}px, ${ry}px, 0) translate(-50%, -50%)`;
-      el.style.opacity = '1';
-    }
-  });
-
-  return null;
-}
-
-/**
  * Zero-re-render 2D screen-space projection for ALL 22 Al Jannat Village
  * farmhouse name badges (including Arham & Olive). Hidden during normal overview;
  * shown strictly after clicking Al Jannat Village to focus on it.
@@ -895,11 +854,12 @@ interface LandSceneContentProps {
   isVillageFocused: boolean;
   isArrivalActive: boolean;
   isSceneReady: boolean;
+  canStartDescent: boolean;
   onTransitionStateChange: (isTransitioning: boolean) => void;
+  onArrivalPhaseChange?: (phase: ArrivalDescentPhase) => void;
   onArrivalFadeStart?: () => void;
   onArrivalComplete?: () => void;
   onLoadStageChange?: (stage: SceneLoadStage) => void;
-  landmarkPinRefs: React.RefObject<Array<HTMLDivElement | null>>;
   villageLabelRefs: React.RefObject<Array<HTMLDivElement | null>>;
   hoverPillRef: React.RefObject<HTMLDivElement | null>;
   hoverInnerRef: React.RefObject<HTMLDivElement | null>;
@@ -916,6 +876,7 @@ interface LandSceneContentProps {
   interactionMode?: CameraInteractionMode;
   isAutoOrbiting?: boolean;
   onAutoOrbitChange?: (active: boolean) => void;
+  onFocusLandmark?: (landmarkId: string) => void;
   onSceneDiscovered: LandCanvasProps['onSceneDiscovered'];
   onHoverPlot: (meshName: string | null) => void;
   onSelectPlot: (meshName: string) => void;
@@ -934,11 +895,12 @@ function LandSceneContent({
   isVillageFocused,
   isArrivalActive,
   isSceneReady,
+  canStartDescent,
   onTransitionStateChange,
+  onArrivalPhaseChange,
   onArrivalFadeStart,
   onArrivalComplete,
   onLoadStageChange,
-  landmarkPinRefs,
   villageLabelRefs,
   hoverPillRef,
   hoverInnerRef,
@@ -955,6 +917,7 @@ function LandSceneContent({
   interactionMode = 'pan',
   isAutoOrbiting = false,
   onAutoOrbitChange,
+  onFocusLandmark,
   onSceneDiscovered,
   onHoverPlot,
   onSelectPlot,
@@ -963,6 +926,16 @@ function LandSceneContent({
   const gltf = useGLTF(MODEL_URL, '/draco/', true);
   const { invalidate, gl, scene, camera } = useThree();
   const pointerDownPosRef = useRef<{ x: number; y: number } | null>(null);
+  const arrivalProgressRef = useRef(0);
+
+  // Shared animation uniforms (foliage/grass wind & SSS sun direction)
+  const animUniforms = useMemo<SceneAnimUniforms>(
+    () => ({
+      uTime: { value: 0 },
+      uSunDir: { value: GOLDEN_SUN_DIR.clone() },
+    }),
+    []
+  );
 
   const discovery: SceneDiscoveryResult = useMemo(() => {
     pruneCompoundGeometry(gltf.scene);
@@ -1050,6 +1023,23 @@ function LandSceneContent({
           metalness: 0.01,
           envMapIntensity: 0.16,
         });
+    // Warm golden emissive windows & architectural LEDs (native ACESFilmicToneMapping, zero post-process lag)
+    const glowingWindowMat = new THREE.MeshStandardMaterial({
+      color: '#2c3d46',
+      emissive: new THREE.Color('#ffb84d'),
+      emissiveIntensity: 1.4,
+      roughness: 0.16,
+      metalness: 0.35,
+      toneMapped: true,
+    });
+    const glowingLedMat = new THREE.MeshStandardMaterial({
+      color: '#fff4d6',
+      emissive: new THREE.Color('#ffd580'),
+      emissiveIntensity: 1.8,
+      roughness: 0.2,
+      metalness: 0.0,
+      toneMapped: true,
+    });
 
     const maxAniso = isMobileViewport ? 4 : 2;
     const plotGreeneryTex = getPlotGreeneryTexture(maxAniso, () => invalidate());
@@ -1191,6 +1181,12 @@ function LandSceneContent({
           if (isMedian && /^Asphalt Road/i.test(name)) {
             return smoothBorderMat;
           }
+          if (/^Cool glass$/i.test(name)) {
+            return glowingWindowMat;
+          }
+          if (/^Led$/i.test(name)) {
+            return glowingLedMat;
+          }
           return null;
         };
 
@@ -1290,6 +1286,8 @@ function LandSceneContent({
       seedbedGrassMat.dispose();
       smoothBorderMat.dispose();
       smoothPaverMat.dispose();
+      glowingWindowMat.dispose();
+      glowingLedMat.dispose();
       originals.clear();
       nonPlotOriginals.clear();
       origRaycasts.clear();
@@ -1420,13 +1418,13 @@ function LandSceneContent({
 
     void Promise.race([preloadSceneTextures(maxAniso), timeoutPromise]).then(() => {
       if (cancelled) return;
-      try {
-        gl.compile(scene, camera);
-      } catch {
-        // Safe fallback if a driver skips early pre-compilation
-      }
       raf1 = requestAnimationFrame(() => {
         if (cancelled) return;
+        try {
+          gl.compile(scene, camera);
+        } catch {
+          // Safe fallback if a driver skips early pre-compilation
+        }
         gl.shadowMap.needsUpdate = true;
         invalidate();
         raf2 = requestAnimationFrame(() => {
@@ -1449,59 +1447,32 @@ function LandSceneContent({
 
   return (
     <>
-      <color attach="background" args={['#e2caa0']} />
+      <GoldenHourSkyHdri isMobile={isMobileViewport} />
+      <SceneAnimDriver animUniforms={animUniforms} />
       <fogExp2
         attach="fog"
-        args={['#e2caa0', isMobileViewport ? 0.00022 : 0.00048]}
+        args={['#e6c696', isMobileViewport ? 0.00013 : 0.00016]}
       />
 
-      <ambientLight color="#FFF0D8" intensity={isMobileViewport ? 0.68 : 0.36} />
-      <hemisphereLight args={['#ffe8c8', '#6b5d4d', isMobileViewport ? 0.78 : 0.55]} />
+      <ambientLight color="#ffecd2" intensity={isMobileViewport ? 0.52 : 0.28} />
+      <hemisphereLight args={['#ffdcb8', '#5e5042', isMobileViewport ? 0.72 : 0.58]} />
       <directionalLight
-        position={[245, 152, 170]}
-        intensity={1.55}
-        color="#FFE8C4"
+        position={GOLDEN_SUN_POSITION}
+        intensity={isMobileViewport ? 1.85 : 2.15}
+        color="#ffe0b2"
         castShadow={!isMobileViewport}
         shadow-mapSize-width={2048}
         shadow-mapSize-height={2048}
-        shadow-camera-near={20}
-        shadow-camera-far={1500}
-        shadow-camera-left={-440}
-        shadow-camera-right={440}
-        shadow-camera-top={440}
-        shadow-camera-bottom={-440}
-        shadow-bias={-0.0004}
-        shadow-normalBias={0.04}
+        shadow-camera-near={50}
+        shadow-camera-far={2300}
+        shadow-camera-left={-780}
+        shadow-camera-right={780}
+        shadow-camera-top={780}
+        shadow-camera-bottom={-780}
+        shadow-radius={4}
+        shadow-bias={-0.00035}
+        shadow-normalBias={0.08}
       />
-
-      {!isMobileViewport && (
-        <Environment resolution={128} frames={1}>
-          <Lightformer
-            form="ring"
-            intensity={1.1}
-            color="#ffe9c4"
-            position={[30, 22, 20]}
-            scale={18}
-            target={[0, 0, 0]}
-          />
-          <Lightformer
-            form="rect"
-            intensity={0.5}
-            color="#f7e7cf"
-            position={[0, 24, 0]}
-            rotation={[Math.PI / 2, 0, 0]}
-            scale={[60, 60, 1]}
-          />
-          <Lightformer
-            form="rect"
-            intensity={0.38}
-            color="#c9a87c"
-            position={[0, -12, 0]}
-            rotation={[-Math.PI / 2, 0, 0]}
-            scale={[60, 60, 1]}
-          />
-        </Environment>
-      )}
 
       {!isMobileViewport && <BakeShadows />}
 
@@ -1510,6 +1481,7 @@ function LandSceneContent({
         sceneRoot={gltf.scene}
         plots={discovery.plots}
         isMobile={isMobileViewport}
+        animUniforms={animUniforms}
       />
 
       <EstateDetails
@@ -1520,6 +1492,7 @@ function LandSceneContent({
         isMobile={isMobileViewport}
         viewMode={viewMode}
         onSelectPlot={onSelectPlot}
+        onFocusLandmark={onFocusLandmark}
       />
 
       <primitive
@@ -1537,6 +1510,13 @@ function LandSceneContent({
         />
       )}
 
+      <ArrivalCloudLayer
+        isArrivalActive={isArrivalActive}
+        arrivalProgressRef={arrivalProgressRef}
+        isMobile={isMobileViewport}
+        targetCenter={discovery.sceneBounds.center}
+      />
+
       <PlotCameraRig
         sceneBounds={discovery.sceneBounds}
         plots={effectivePlots}
@@ -1546,9 +1526,12 @@ function LandSceneContent({
         isAutoOrbiting={isAutoOrbiting}
         isArrivalActive={isArrivalActive}
         isSceneReady={isSceneReady}
+        canStartDescent={canStartDescent}
+        arrivalProgressRef={arrivalProgressRef}
         isMobile={isMobileViewport}
         onAutoOrbitChange={onAutoOrbitChange}
         onTransitionStateChange={onTransitionStateChange}
+        onArrivalPhaseChange={onArrivalPhaseChange}
         onArrivalFadeStart={onArrivalFadeStart}
         onArrivalComplete={onArrivalComplete}
       />
@@ -1575,10 +1558,6 @@ function LandSceneContent({
           statusRef={hoverStatusRef}
         />
       )}
-      <LandmarkPinsOverlaySync
-        enabled={!selectedPlotName && !isArrivalActive}
-        pinRefs={landmarkPinRefs}
-      />
       <VillageFarmhouseLabelsSync
         enabled={isVillageFocused && !isCameraTransitioning && !selectedPlotName && !isArrivalActive}
         labelRefs={villageLabelRefs}
@@ -1611,7 +1590,6 @@ export const LandCanvas = memo(function LandCanvas(props: LandCanvasProps) {
   }, [isCompactDevice]);
   const blurOverlayRef = useRef<HTMLDivElement>(null);
   const dimensionEdgeRefs = useRef<Array<SVGGElement | null>>([]);
-  const landmarkPinRefs = useRef<Array<HTMLDivElement | null>>([]);
   const villageLabelRefs = useRef<Array<HTMLDivElement | null>>([]);
   const [discoveredPlots, setDiscoveredPlots] = useState<DiscoveredPlot[]>([]);
   const [internalTransitioning, setInternalTransitioning] = useState(false);
@@ -1672,21 +1650,21 @@ export const LandCanvas = memo(function LandCanvas(props: LandCanvasProps) {
 
       <SceneErrorBoundary onError={props.onSceneError}>
         <Canvas
-          dpr={isCompactDevice ? [1.5, 2] : [1, 2]}
+          dpr={isCompactDevice ? [1, 1.5] : [1, 2]}
           frameloop="demand"
           shadows={!isCompactDevice}
           gl={{
             alpha: false,
             stencil: false,
             antialias: true,
-            powerPreference: 'high-performance',
+            powerPreference: isCompactDevice ? 'default' : 'high-performance',
             toneMapping: THREE.ACESFilmicToneMapping,
             toneMappingExposure: 1.05,
           }}
           camera={{
             fov: 48,
-            near: 20,
-            far: isCompactDevice ? 2800 : 4200,
+            near: 10,
+            far: isCompactDevice ? 6200 : 9500,
             position: isCompactDevice ? [410, 520, -210] : [520, 740, -340],
           }}
           onCreated={({ gl }) => {
@@ -1720,11 +1698,13 @@ export const LandCanvas = memo(function LandCanvas(props: LandCanvasProps) {
               isVillageFocused={Boolean(props.isVillageFocused)}
               isArrivalActive={Boolean(props.isArrivalActive)}
               isSceneReady={Boolean(props.isSceneReady)}
+              canStartDescent={Boolean(props.canStartDescent ?? props.isSceneReady)}
               onTransitionStateChange={handleTransitionStateChange}
+              onArrivalPhaseChange={props.onArrivalPhaseChange}
               onArrivalFadeStart={props.onArrivalFadeStart}
               onArrivalComplete={props.onArrivalComplete}
               onLoadStageChange={props.onLoadStageChange}
-              landmarkPinRefs={landmarkPinRefs}
+              onFocusLandmark={props.onFocusLandmark}
               villageLabelRefs={villageLabelRefs}
               hoverPillRef={hoverPillRef}
               hoverInnerRef={hoverInnerRef}
@@ -1741,65 +1721,6 @@ export const LandCanvas = memo(function LandCanvas(props: LandCanvasProps) {
           </Suspense>
         </Canvas>
       </SceneErrorBoundary>
-
-      {/* Zero-Re-Render 2D Landmark Pin Badges (clickable to fly camera smoothly) */}
-      <div aria-hidden="true" className="pointer-events-none absolute inset-0 z-[15] overflow-hidden">
-        {LANDMARK_PINS.map((pin, idx) => {
-          const isParent = Boolean(pin.isParent);
-          return (
-            <div
-              key={pin.id}
-              ref={(el) => {
-                landmarkPinRefs.current[idx] = el;
-              }}
-              style={{ opacity: 0 }}
-              onClick={
-                props.onFocusLandmark ? () => props.onFocusLandmark?.(pin.id) : undefined
-              }
-              role={props.onFocusLandmark ? 'button' : undefined}
-              tabIndex={props.onFocusLandmark ? -1 : undefined}
-              aria-label={props.onFocusLandmark ? `Focus on ${pin.label}` : undefined}
-              className={`fixed left-0 top-0 select-none will-change-transform ${
-                props.onFocusLandmark
-                  ? 'pointer-events-auto cursor-pointer transition-transform duration-150 hover:scale-105'
-                  : 'pointer-events-none'
-              }`}
-            >
-              <div
-                className={
-                  isParent
-                    ? 'relative flex items-center gap-1 whitespace-nowrap rounded-full border border-[#f6e3b0]/90 bg-gradient-to-br from-[#faecc4]/[0.96] via-[#ebd084]/[0.95] to-[#d6ae55]/[0.96] px-2 py-0.5 text-[8.5px] font-bold uppercase tracking-[0.07em] text-[#111111] shadow-[0_4px_12px_rgba(92,66,18,0.22),inset_0_1px_0_rgba(255,250,235,0.75)] sm:gap-1.5 sm:px-2.5 sm:py-0.5 sm:text-[9.5px]'
-                    : 'relative flex items-center gap-1 whitespace-nowrap rounded-full border border-[#f6e3b0]/85 bg-gradient-to-br from-[#f3dc9b]/[0.94] via-[#e2c06b]/[0.94] to-[#c99e46]/[0.95] px-1.5 py-[2px] text-[8px] font-semibold uppercase tracking-[0.06em] text-[#111111] shadow-[0_4px_10px_rgba(92,66,18,0.20),inset_0_1px_0_rgba(255,250,235,0.7)] sm:px-2 sm:py-0.5 sm:text-[9px]'
-                }
-              >
-                {pin.id === 'gate' ? (
-                  <svg viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth="1.6" className="h-2.5 w-2.5 shrink-0 text-[#111111] sm:h-3 sm:w-3">
-                    <path d="M2.5 13V6.5a5.5 5.5 0 0 1 11 0V13M6 13V9a2 2 0 0 1 4 0v4" />
-                  </svg>
-                ) : pin.id === 'mosque' ? (
-                  <svg viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth="1.6" className="h-2.5 w-2.5 shrink-0 text-[#111111] sm:h-3 sm:w-3">
-                    <path d="M8 2.5C5.6 4.2 4.5 6 4.5 8h7c0-2-1.1-3.8-3.5-5.5ZM3 8v5h10V8M2 13h12" />
-                  </svg>
-                ) : pin.id === 'admin' ? (
-                  <svg viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth="1.6" className="h-2.5 w-2.5 shrink-0 text-[#111111] sm:h-3 sm:w-3">
-                    <path d="M3 14V3.5A1.5 1.5 0 0 1 4.5 2h7A1.5 1.5 0 0 1 13 3.5V14M6 5.5h1M9 5.5h1M6 8.5h1M9 8.5h1M6.5 14v-3h3v3" />
-                  </svg>
-                ) : pin.id === 'village' ? (
-                  <svg viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth="1.6" className={`shrink-0 text-[#111111] ${isParent ? 'h-3 w-3' : 'h-2.5 w-2.5 sm:h-3 sm:w-3'}`}>
-                    <path d="M2 7.5 8 3l6 4.5M4 6.5V13h8V6.5M6.5 13v-3.5h3V13" />
-                  </svg>
-                ) : (
-                  <svg viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth="1.6" className="h-3 w-3 shrink-0 text-[#7c5534]">
-                    <path d="M8 14s4.5-3.8 4.5-7.2a4.5 4.5 0 1 0-9 0C3.5 10.2 8 14 8 14Z" strokeLinejoin="round" />
-                    <circle cx="8" cy="6.8" r="1.4" fill="currentColor" stroke="none" />
-                  </svg>
-                )}
-                <span>{pin.label}</span>
-              </div>
-            </div>
-          );
-        })}
-      </div>
 
       {/* Village-Focus 2D Name Badges for All 22 Al Jannat Village Farmhouses */}
       <div aria-hidden="true" className="pointer-events-none absolute inset-0 z-[14] overflow-hidden">

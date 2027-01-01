@@ -14,6 +14,7 @@ import {
   createDatePalmGeometries,
   createOliveTreeGeometries,
 } from '@/lib/foliageGeometries';
+import type { SceneAnimUniforms } from '@/lib/alphaFoliage';
 
 const noopRaycast = () => null;
 const SOCIETY_YAW = Math.atan2(-SOCIETY_T[1], SOCIETY_T[0]);
@@ -176,6 +177,9 @@ function buildMergedFarmhouses(isMobile: boolean) {
   pushBox(buckets.terracotta, 1.65, 5.2, 1.65, 4.5, 2.6, 0);
   pushBox(buckets.stucco, 11.4, 1.25, 1.5, 0, 4.85, 0);
   pushBox(buckets.terracotta, 12.0, 0.28, 1.85, 0, 5.6, 0);
+  // Step 10: Warm glowing entrance gate lantern glass boxes
+  pushBox(buckets.glass, 0.68, 0.72, 0.68, -4.5, 5.56, 0);
+  pushBox(buckets.glass, 0.68, 0.72, 0.68, 4.5, 5.56, 0);
   // Guard room flanking gate
   pushBox(buckets.stucco, 3.2, 2.35, 2.6, -6.5, 1.18, -1.8);
   pushBox(buckets.terracotta, 3.5, 0.22, 2.9, -6.5, 2.46, -1.8);
@@ -324,7 +328,14 @@ function buildMergedFarmhouses(isMobile: boolean) {
           water: new THREE.MeshLambertMaterial({ color: '#29C4C8' }),
           stucco: new THREE.MeshLambertMaterial({ color: '#EFE4D0' }),
           terracotta: new THREE.MeshLambertMaterial({ color: '#A87B56' }),
-          glass: new THREE.MeshLambertMaterial({ color: '#294652' }),
+          glass: new THREE.MeshStandardMaterial({
+            color: '#2c3d46',
+            emissive: new THREE.Color('#ffb84d'),
+            emissiveIntensity: 1.35,
+            roughness: 0.16,
+            metalness: 0.35,
+            toneMapped: true,
+          }),
           timber: new THREE.MeshLambertMaterial({ color: '#8B6443' }),
           fabric: new THREE.MeshLambertMaterial({ color: '#F4EBDC' }),
           lounger: new THREE.MeshLambertMaterial({ color: '#F6F2E9' }),
@@ -347,10 +358,13 @@ function buildMergedFarmhouses(isMobile: boolean) {
           stucco: new THREE.MeshStandardMaterial({ color: '#EFE4D0', roughness: 0.86, metalness: 0.02 }),
           terracotta: new THREE.MeshStandardMaterial({ color: '#A87B56', roughness: 0.84, metalness: 0.02 }),
           glass: new THREE.MeshStandardMaterial({
-            color: '#294652',
-            roughness: 0.18,
-            metalness: 0.45,
+            color: '#2c3d46',
+            emissive: new THREE.Color('#ffb84d'),
+            emissiveIntensity: 1.35,
+            roughness: 0.16,
+            metalness: 0.35,
             envMapIntensity: 0.9,
+            toneMapped: true,
           }),
           timber: new THREE.MeshStandardMaterial({ color: '#8B6443', roughness: 0.86, metalness: 0.02 }),
           fabric: new THREE.MeshStandardMaterial({ color: '#F4EBDC', roughness: 0.9, metalness: 0 }),
@@ -375,10 +389,39 @@ function buildMergedFarmhouses(isMobile: boolean) {
  */
 export const NearbyFarmhouses = memo(function NearbyFarmhouses({
   isMobile = false,
+  animUniforms,
 }: {
   isMobile?: boolean;
+  animUniforms?: SceneAnimUniforms;
 }) {
-  const assets = useMemo(() => buildMergedFarmhouses(isMobile), [isMobile]);
+  const assets = useMemo(() => {
+    const built = buildMergedFarmhouses(isMobile);
+    if (animUniforms && built.materials.water instanceof THREE.MeshStandardMaterial) {
+      const wm = built.materials.water;
+      wm.customProgramCacheKey = () => 'pool-water-animated-v1';
+      wm.onBeforeCompile = (shader) => {
+        shader.uniforms.uTime = animUniforms.uTime;
+        shader.vertexShader = shader.vertexShader
+          .replace('#include <common>', '#include <common>\nvarying vec3 vPoolWp;')
+          .replace(
+            '#include <worldpos_vertex>',
+            '#include <worldpos_vertex>\nvPoolWp = (modelMatrix * vec4(transformed, 1.0)).xyz;'
+          );
+        shader.fragmentShader = shader.fragmentShader
+          .replace('#include <common>', '#include <common>\nuniform float uTime;\nvarying vec3 vPoolWp;')
+          .replace(
+            '#include <color_fragment>',
+            `#include <color_fragment>
+float pWave = sin(vPoolWp.x * 1.4 + uTime * 2.1) * cos(vPoolWp.z * 1.7 - uTime * 1.7);
+float pWave2 = sin((vPoolWp.x - vPoolWp.z) * 2.3 + uTime * 2.6);
+float shimmer = smoothstep(0.35, 0.95, pWave * 0.55 + pWave2 * 0.45);
+diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.55, 0.95, 0.98), shimmer * 0.32);`
+          );
+      };
+      wm.needsUpdate = true;
+    }
+    return built;
+  }, [isMobile, animUniforms]);
 
   useEffect(() => {
     return () => {

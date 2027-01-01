@@ -65,22 +65,22 @@ function buildSocietyRoadPolylines(): RoadPolyline[] {
 }
 
 export const HIGHWAY_POLYLINES: RoadPolyline[] = [
-  // Exact Main Gate north/NW road continuation tucked 1.5m under Cube.427 NW end
+  // Exact Main Gate north/NW road continuation tucked 1.5m under Cube.427 NW end (extended to -2800m)
   {
     points: [
       [-294.78, -10.83],
-      [-1340, 886],
+      [-2800, 2140],
     ],
     width: 13.89,
     topY: 0.289,
     isHighway: true,
     startSkipMeters: 1.5,
   },
-  // Main Gate NE continuation tucked 3.5m under Cube.427 slanted NE end
+  // Main Gate NE continuation tucked 3.5m under Cube.427 slanted NE end (extended to +2500m)
   {
     points: [
       [-67.15, -206.54],
-      [1050, -1172],
+      [2500, -2418],
     ],
     width: 15.12,
     topY: 0.289,

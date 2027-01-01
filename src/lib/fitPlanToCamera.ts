@@ -332,16 +332,15 @@ export function fitPlanToCamera(
   return pose;
 }
 
-export const AERIAL_ARRIVAL_DURATION = 5.4;
-export const AERIAL_ARRIVAL_DURATION_MOBILE = 3.2;
-export const AERIAL_ARRIVAL_FADE_PROGRESS = 0.86;
+export const AERIAL_ARRIVAL_DURATION = 5.6;
+export const AERIAL_ARRIVAL_DURATION_MOBILE = 3.8;
+export const AERIAL_ARRIVAL_FADE_PROGRESS = 0.88;
 
 const _tmpPlanSize = new THREE.Vector3();
 
 /**
- * Computes the bounding-box-driven high-altitude starting radius for the
- * aerial arrival sequence so the entire masterplan and surrounding Gadap
- * terrain are unmistakably visible from an elevated angled drone perspective.
+ * Computes the bounding-box-driven high-altitude satellite starting radius so the
+ * journey begins above the cloud deck looking calmly down over the entire estate.
  */
 export function computeAerialArrivalStartRadius(
   finalPose: FittedPlanPose,
@@ -360,15 +359,15 @@ export function computeAerialArrivalStartRadius(
     ? planBox.getSize(_tmpPlanSize).length() * 0.5
     : 240;
   return isMobile
-    ? Math.max(endRadius * 1.75, planRadius * 2.9)
-    : Math.max(endRadius * 2.55, planRadius * 4.4);
+    ? Math.max(endRadius * 2.3, planRadius * 3.8)
+    : Math.max(endRadius * 3.1, planRadius * 5.2);
 }
 
 /**
- * Samples a calm, three-phase aerial arrival curve:
- *   1) Opening settle: high oblique drone establishing shot
- *   2) Descent: sweeping forward descent revealing roads, plots & orchards
- *   3) Arrival: precision ease into exact default masterplan camera pose
+ * Samples a calm, continuous satellite-to-ground arrival curve:
+ *   1) High-altitude hover/drift above clouds establishing altitude & scale
+ *   2) Smooth quintic descent parting through the cloud deck
+ *   3) Seamless arrival into exact default masterplan camera pose
  * Uses caller-owned vectors for zero per-frame heap allocations.
  */
 export function sampleAerialArrivalPose(
@@ -387,15 +386,15 @@ export function sampleAerialArrivalPose(
     return;
   }
 
-  // Piecewise smooth travel parameter: brief establishing drift before descent
+  // Smooth 3-stage travel parameter: gentle satellite hover -> continuous descent
   let p: number;
-  if (u <= 0.19) {
-    const s = u / 0.19;
-    p = 0.04 * s * s;
+  if (u <= 0.16) {
+    const s = u / 0.16;
+    p = 0.035 * s * s;
   } else {
-    const v = (u - 0.19) / 0.81;
+    const v = (u - 0.16) / 0.84;
     const e = v * v * v * (v * (v * 6 - 15) + 10); // smootherstep
-    p = 0.04 + 0.96 * e;
+    p = 0.035 + 0.965 * e;
   }
 
   const inv = 1 - p;
@@ -414,13 +413,13 @@ export function sampleAerialArrivalPose(
   const endPolar = Math.acos(THREE.MathUtils.clamp(oy / endRadius, -1, 1));
   const endAzimuth = Math.atan2(oz, ox);
 
-  // Target quadratic Bezier sweeping forward across the gate corridor & central avenue
-  const t0x = endTx - 36;
-  const t0y = endTy + 12;
-  const t0z = endTz - 62;
-  const t1x = endTx + 14;
-  const t1y = endTy + 4;
-  const t1z = endTz - 18;
+  // Target quadratic Bezier sweeping softly onto exact estate center
+  const t0x = endTx - 28;
+  const t0y = endTy + 8;
+  const t0z = endTz - 42;
+  const t1x = endTx + 10;
+  const t1y = endTy + 3;
+  const t1z = endTz - 12;
 
   outTarget.set(
     b0 * t0x + b1 * t1x + b2 * endTx,
@@ -428,14 +427,14 @@ export function sampleAerialArrivalPose(
     b0 * t0z + b1 * t1z + b2 * endTz
   );
 
-  // Camera spherical Bezier: high angled drone view -> exact finalPose
-  const azOffset = b0 * (isMobile ? -0.45 : -0.68) + b1 * (isMobile ? -0.16 : -0.24);
-  const startPolar = isMobile ? 0.5 : 0.42;
-  const midPolar = THREE.MathUtils.lerp(startPolar, endPolar, 0.55);
+  // Steep near-satellite polar angle descending smoothly into default aerial angle
+  const azOffset = b0 * (isMobile ? -0.38 : -0.56) + b1 * (isMobile ? -0.14 : -0.20);
+  const startPolar = isMobile ? 0.28 : 0.22;
+  const midPolar = THREE.MathUtils.lerp(startPolar, endPolar, 0.56);
   const polar = b0 * startPolar + b1 * midPolar + b2 * endPolar;
 
   const startRadius = computeAerialArrivalStartRadius(finalPose, planBox, isMobile);
-  const midRadius = THREE.MathUtils.lerp(startRadius, endRadius, 0.52);
+  const midRadius = THREE.MathUtils.lerp(startRadius, endRadius, 0.46);
   const r = b0 * startRadius + b1 * midRadius + b2 * endRadius;
 
   const az = endAzimuth + azOffset;

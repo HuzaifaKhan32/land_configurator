@@ -3,6 +3,7 @@
 import { memo, useEffect, useMemo, useRef } from 'react';
 import { useThree } from '@react-three/fiber';
 import * as THREE from 'three';
+import { Landmark3DMarkers } from '@/components/Landmark3DMarkers';
 import { PlotSignboards } from '@/components/PlotSignboards';
 import {
   AL_JANNAT_VILLAGE_CENTER,
@@ -19,6 +20,7 @@ interface EstateDetailsProps {
   isMobile?: boolean;
   viewMode?: ViewMode;
   onSelectPlot?: (meshName: string) => void;
+  onFocusLandmark?: (landmarkId: string) => void;
 }
 
 const noopRaycast = () => null;
@@ -204,6 +206,7 @@ export const EstateDetails = memo(function EstateDetails({
   isMobile: isMobileProp,
   viewMode = '3d',
   onSelectPlot,
+  onFocusLandmark,
 }: EstateDetailsProps) {
   const { gl, invalidate } = useThree();
   const isMobile =
@@ -739,52 +742,14 @@ export const EstateDetails = memo(function EstateDetails({
         />
       )}
 
-      {/* 3D Landmark Pointers for Estate & Nearby Projects (Overview Only — badges projected in 2D HUD) */}
-      {!selectedPlotName &&
-        LANDMARK_PINS.map((pin) => {
-          const [bx, by, bz] = pin.base;
-          const topY = by + pin.stemHeight;
-          const accentMat =
-            pin.id === 'gate'
-              ? assets.pinGateMat
-              : pin.id === 'mosque'
-                ? assets.pinMosqueMat
-                : pin.id === 'admin'
-                  ? assets.pinAdminMat
-                  : pin.id === 'village'
-                    ? assets.pinVillageMat
-                    : pin.id === 'sarena'
-                      ? assets.pinSarenaMat
-                      : assets.pinOliveMat;
-
-          const isParent = Boolean(pin.isParent);
-
-          return (
-            <group key={pin.id}>
-              <mesh
-                geometry={assets.pinDiscGeo}
-                material={accentMat}
-                position={[bx, by + 0.09, bz]}
-                scale={isParent ? [1.45, 1.25, 1.45] : [1, 1, 1]}
-                raycast={noopRaycast}
-              />
-              <mesh
-                geometry={assets.pinStemGeo}
-                material={assets.pinPoleMat}
-                position={[bx, by + pin.stemHeight * 0.5, bz]}
-                scale={isParent ? [1.35, pin.stemHeight, 1.35] : [1, pin.stemHeight, 1]}
-                raycast={noopRaycast}
-              />
-              <mesh
-                geometry={assets.pinFinialGeo}
-                material={accentMat}
-                position={[bx, topY, bz]}
-                scale={isParent ? [1.4, 1.4, 1.4] : [1, 1, 1]}
-                raycast={noopRaycast}
-              />
-            </group>
-          );
-        })}
+      {/* Low-Poly 3D Champagne-Gold Pill Landmark Plaques (replace 2D HTML popups) */}
+      <Landmark3DMarkers
+        landmarks={LANDMARK_PINS}
+        visible={!selectedPlotName}
+        isMobile={isMobile}
+        isTopDown={viewMode === 'top'}
+        onFocusLandmark={onFocusLandmark}
+      />
 
       {/* Physical 3D Wooden Plot Number Signboards (all 50 parcels) */}
       <PlotSignboards

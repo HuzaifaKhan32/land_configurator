@@ -1,6 +1,6 @@
 'use client';
 
-import { useEffect, useLayoutEffect, useMemo, useRef, type ComponentRef } from 'react';
+import { useEffect, useLayoutEffect, useMemo, useRef, type ComponentRef, type MutableRefObject } from 'react';
 import { OrbitControls } from '@react-three/drei';
 import { useFrame, useThree } from '@react-three/fiber';
 import * as THREE from 'three';
@@ -27,6 +27,8 @@ import type {
   ViewMode,
 } from '@/types/plot';
 
+export type ArrivalDescentPhase = 'idle' | 'clouds' | 'landscape' | 'welcome';
+
 interface PlotCameraRigProps {
   sceneBounds: SceneBoundsInfo | null;
   plots: DiscoveredPlot[];
@@ -36,9 +38,12 @@ interface PlotCameraRigProps {
   isAutoOrbiting?: boolean;
   isArrivalActive?: boolean;
   isSceneReady?: boolean;
+  canStartDescent?: boolean;
+  arrivalProgressRef?: MutableRefObject<number>;
   isMobile?: boolean;
   onAutoOrbitChange?: (active: boolean) => void;
   onTransitionStateChange?: (isTransitioning: boolean) => void;
+  onArrivalPhaseChange?: (phase: ArrivalDescentPhase) => void;
   onArrivalFadeStart?: () => void;
   onArrivalComplete?: () => void;
 }
@@ -93,9 +98,12 @@ export function PlotCameraRig({
   isAutoOrbiting = false,
   isArrivalActive = false,
   isSceneReady = true,
+  canStartDescent,
+  arrivalProgressRef,
   isMobile = false,
   onAutoOrbitChange,
   onTransitionStateChange,
+  onArrivalPhaseChange,
   onArrivalFadeStart,
   onArrivalComplete,
 }: PlotCameraRigProps) {
@@ -110,6 +118,12 @@ export function PlotCameraRig({
   isArrivalActiveRef.current = isArrivalActive;
   const isSceneReadyRef = useRef(isSceneReady);
   isSceneReadyRef.current = isSceneReady;
+  const effectiveCanDescend = canStartDescent ?? isSceneReady;
+  const canStartDescentRef = useRef(effectiveCanDescend);
+  canStartDescentRef.current = effectiveCanDescend;
+  const onArrivalPhaseChangeRef = useRef(onArrivalPhaseChange);
+  onArrivalPhaseChangeRef.current = onArrivalPhaseChange;
+  const lastPhaseRef = useRef<ArrivalDescentPhase>('idle');
   const onArrivalFadeStartRef = useRef(onArrivalFadeStart);
   onArrivalFadeStartRef.current = onArrivalFadeStart;
   const onArrivalCompleteRef = useRef(onArrivalComplete);
@@ -161,12 +175,15 @@ export function PlotCameraRig({
 
   const maxAllowedDistance = useMemo(
     () =>
-      Math.max(
-        overviewPose.maxDistance,
-        topOverviewPose.maxDistance,
-        activeOverviewPose.maxDistance,
-        Math.round(overviewPose.distance * 1.65),
-        780
+      Math.min(
+        920,
+        Math.max(
+          overviewPose.maxDistance,
+          topOverviewPose.maxDistance,
+          activeOverviewPose.maxDistance,
+          Math.round(overviewPose.distance * 1.65),
+          780
+        )
       ),
     [
       overviewPose.distance,
@@ -192,12 +209,12 @@ export function PlotCameraRig({
     }
   }, [isArrivalActive]);
 
-  // Wake renderer immediately when scene finishes loading during aerial arrival
+  // Wake renderer immediately when scene finishes loading & descent is allowed
   useEffect(() => {
-    if (isSceneReady && isArrivalActive && !arrivalDoneRef.current) {
+    if (effectiveCanDescend && isArrivalActive && !arrivalDoneRef.current) {
       invalidate();
     }
-  }, [isSceneReady, isArrivalActive, invalidate]);
+  }, [effectiveCanDescend, isArrivalActive, invalidate]);
 
   // Wake renderer whenever auto-orbit toggles on
   useEffect(() => {
@@ -408,10 +425,11 @@ export function PlotCameraRig({
 
     const dt = Math.min(Math.max(delta, 0.001), 0.05);
 
-    // 0) Choreographed 3-phase aerial arrival directly on the live 3D masterplan
+    // 0) Choreographed satellite-to-ground arrival directly on the live 3D masterplan
     if (isArrivalActiveRef.current && !arrivalDoneRef.current) {
-      if (!isSceneReadyRef.current) {
+      if (!canStartDescentRef.current) {
         arrivalElapsedRef.current = 0;
+        if (arrivalProgressRef) arrivalProgressRef.current = 0;
         sampleAerialArrivalPose(
           activeOverviewPose,
           planBox,
@@ -432,6 +450,17 @@ export function PlotCameraRig({
       arrivalElapsedRef.current += dt;
       const arrivalDuration = isMobile ? AERIAL_ARRIVAL_DURATION_MOBILE : AERIAL_ARRIVAL_DURATION;
       const u = Math.min(1, arrivalElapsedRef.current / arrivalDuration);
+      if (arrivalProgressRef) arrivalProgressRef.current = u;
+
+      let nextPhase: ArrivalDescentPhase = 'idle';
+      if (u >= 0.14 && u < 0.42) nextPhase = 'clouds';
+      else if (u >= 0.46 && u < 0.70) nextPhase = 'landscape';
+      else if (u >= 0.74 && u < 0.89) nextPhase = 'welcome';
+      if (nextPhase !== lastPhaseRef.current) {
+        lastPhaseRef.current = nextPhase;
+        onArrivalPhaseChangeRef.current?.(nextPhase);
+      }
+
       sampleAerialArrivalPose(
         activeOverviewPose,
         planBox,
@@ -455,6 +484,11 @@ export function PlotCameraRig({
         camera.position.copy(activeOverviewPose.position);
         controls.maxDistance = maxAllowedDistance;
         controls.update();
+        if (arrivalProgressRef) arrivalProgressRef.current = 1;
+        if (lastPhaseRef.current !== 'idle') {
+          lastPhaseRef.current = 'idle';
+          onArrivalPhaseChangeRef.current?.('idle');
+        }
         arrivalDoneRef.current = true;
         onArrivalCompleteRef.current?.();
       }
@@ -478,7 +512,7 @@ export function PlotCameraRig({
       const polar = THREE.MathUtils.clamp(
         THREE.MathUtils.lerp(tr.startPolar, tr.endPolar, eased) - tr.arcPolarPull * hop,
         tr.isJump && hop > 0.01 ? 0.02 : 0.002,
-        1.32
+        1.26
       );
       const az = tr.startAzimuth + deltaAz * eased;
       const sinPolar = Math.sin(polar);
@@ -753,7 +787,7 @@ export function PlotCameraRig({
     <OrbitControls
       ref={controlsRef}
       makeDefault
-      enabled={!isArrivalActive || Boolean(isSceneReady)}
+      enabled={!isArrivalActive}
       enableRotate
       minAzimuthAngle={-Infinity}
       maxAzimuthAngle={Infinity}
@@ -763,7 +797,7 @@ export function PlotCameraRig({
       enableDamping
       dampingFactor={0.045}
       minPolarAngle={0.002}
-      maxPolarAngle={1.32}
+      maxPolarAngle={1.26}
       minDistance={isFocused ? 22 : activeOverviewPose.minDistance}
       maxDistance={isArrivalActive ? arrivalMaxDistance : maxAllowedDistance}
       zoomSpeed={1.15}

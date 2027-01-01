@@ -60,10 +60,12 @@ export function LandShowcaseApp() {
   const [isVideoReady, setIsVideoReady] = useState(false);
   const [skipVideo, setSkipVideo] = useState(!ENABLE_INTRO_VIDEO);
   const [isArrivalActive, setIsArrivalActive] = useState(true);
+  const [canStartDescent, setCanStartDescent] = useState(false);
   const [arrivalFading, setArrivalFading] = useState(false);
   const [arrivalDismissed, setArrivalDismissed] = useState(false);
   const [uiEntranceComplete, setUiEntranceComplete] = useState(false);
   const dismissTimerRef = useRef<number | null>(null);
+  const mountTimeRef = useRef<number>(Date.now());
 
   const [cameraCommand, setCameraCommand] = useState<CameraCommand>({
     type: 'overview',
@@ -115,6 +117,7 @@ export function LandShowcaseApp() {
 
   const handleArrivalComplete = useCallback(() => {
     setIsArrivalActive(false);
+    setCanStartDescent(false);
     setArrivalFading(true);
     setIntroPhase('revealed');
     setLoadStage((prev) => (prev === 'error' ? prev : 'ready'));
@@ -162,14 +165,28 @@ export function LandShowcaseApp() {
     scheduleArrivalDismiss(650);
   }, [skipVideo, isSceneReady, isArrivalActive, arrivalFading, scheduleArrivalDismiss]);
 
-  // Safety fallback: never leave the arrival overlay active indefinitely after scene is ready
+  // Start live 3D satellite descent as soon as scene is ready without stalling slow loads.
+  // On ultra-fast warm caches (< 2.0s), allow just enough breathing room for blueprint -> brand.
   useEffect(() => {
-    if (!skipVideo || !isSceneReady || !isArrivalActive) return;
+    if (!skipVideo || !isSceneReady || !isArrivalActive || canStartDescent) return;
+    const elapsed = Date.now() - mountTimeRef.current;
+    const remaining = Math.max(0, 3800 - elapsed);
+    if (remaining === 0) {
+      setCanStartDescent(true);
+      return;
+    }
+    const timer = window.setTimeout(() => setCanStartDescent(true), remaining);
+    return () => window.clearTimeout(timer);
+  }, [skipVideo, isSceneReady, isArrivalActive, canStartDescent]);
+
+  // Safety fallback: never leave the arrival overlay active indefinitely once descent starts
+  useEffect(() => {
+    if (!skipVideo || !canStartDescent || !isArrivalActive) return;
     const fallbackTimer = window.setTimeout(() => {
       handleArrivalComplete();
-    }, 8200);
+    }, 11_500);
     return () => window.clearTimeout(fallbackTimer);
-  }, [skipVideo, isSceneReady, isArrivalActive, handleArrivalComplete]);
+  }, [skipVideo, canStartDescent, isArrivalActive, handleArrivalComplete]);
 
   // Unmount video overlay cleanly once crossfade completes
   useEffect(() => {
@@ -454,6 +471,7 @@ export function LandShowcaseApp() {
         isVillageFocused={isVillageFocused}
         isArrivalActive={isArrivalActive}
         isSceneReady={isSceneReady}
+        canStartDescent={canStartDescent}
         onCameraTransitionChange={setIsCameraTransitioning}
         onAutoOrbitChange={setIsAutoOrbiting}
         onFocusLandmark={handleFocusPlace}
@@ -479,12 +497,12 @@ export function LandShowcaseApp() {
         />
       )}
 
-      {/* Editorial Aerial Arrival Signature & Honest Loading Indicator */}
+      {/* Cinematic Arrival Loader over Gate Backdrop & Unobstructed 3D Satellite Descent */}
       {!arrivalDismissed && (
         <AerialArrivalOverlay
           stage={loadStage}
-          loadProgress={loadProgress}
           isSceneReady={skipVideo ? isSceneReady : isVideoReady}
+          isDescentActive={skipVideo ? canStartDescent && isArrivalActive : false}
           isFading={arrivalFading}
           loadError={loadError}
           onEnterNow={handleArrivalComplete}

@@ -270,62 +270,66 @@ export const PlotSignboards = memo(function PlotSignboards({
       }
     }
 
-    const dx = activeCam.position.x - estateCenterRef.current.x;
-    const dz = activeCam.position.z - estateCenterRef.current.z;
-    if (Math.hypot(dx, dz) > 0.15) {
-      const camYaw = Math.atan2(dx, dz);
-      const yawDelta = Math.atan2(
-        Math.sin(camYaw - lastCamYawRef.current),
-        Math.cos(camYaw - lastCamYawRef.current)
-      );
-      if (Math.abs(yawDelta) > 0.015) {
-        lastCamYawRef.current = camYaw;
-        if (signs) {
-          signs.setYaw(camYaw);
-        }
+    // Exact camera world-basis yaw & elevation pitch (fixes sideways/crooked posters at every pan/preset)
+    const e = activeCam.matrixWorld.elements;
+    const camYaw = Math.atan2(-e[2], e[0]);
+    const yawDelta = Math.atan2(
+      Math.sin(camYaw - lastCamYawRef.current),
+      Math.cos(camYaw - lastCamYawRef.current)
+    );
+    if (Math.abs(yawDelta) > 0.008) {
+      lastCamYawRef.current = camYaw;
+      if (signs) {
+        signs.setYaw(camYaw);
       }
+    }
+
+    const camElev = Math.asin(THREE.MathUtils.clamp(e[9], 0, 1));
+    const targetTilt = isTopDown
+      ? SIGN_TILT_TOP
+      : -THREE.MathUtils.clamp(camElev * 0.92, isMobile ? 0.5 : 0.28, Math.PI / 2);
+
+    if (signs && Math.abs(targetTilt - agriTiltRef.current) > 0.015) {
+      signs.setTiltX(targetTilt);
     }
 
     if (signs && signs.update(dt)) {
       keepAnimating = true;
     }
 
-    // Smoothly rotate both Agriculture Land two-leg boards to follow the camera yaw
+    // Smoothly rotate both Agriculture Land two-leg boards to follow the exact camera yaw
     const agriYawDiff = Math.atan2(
       Math.sin(lastCamYawRef.current - agriYawRef.current),
       Math.cos(lastCamYawRef.current - agriYawRef.current)
     );
     if (Math.abs(agriYawDiff) > 0.002) {
-      const yawAlpha = 1 - Math.exp(-10 * dt);
+      const yawAlpha = 1 - Math.exp(-12 * dt);
       agriYawRef.current += agriYawDiff * yawAlpha;
-      if (
-        Math.abs(
-          Math.atan2(
-            Math.sin(lastCamYawRef.current - agriYawRef.current),
-            Math.cos(lastCamYawRef.current - agriYawRef.current)
-          )
-        ) <= 0.003
-      ) {
+      const remYaw = Math.atan2(
+        Math.sin(lastCamYawRef.current - agriYawRef.current),
+        Math.cos(lastCamYawRef.current - agriYawRef.current)
+      );
+      if (Math.abs(remYaw) <= 0.003) {
         agriYawRef.current = lastCamYawRef.current;
+      } else {
+        keepAnimating = true;
       }
       for (let i = 0; i < agriPlacements.length; i++) {
         const g = agriGroupRefs.current[i];
         if (g) g.rotation.y = agriYawRef.current;
       }
-      keepAnimating = true;
     }
 
-    const targetTilt = isTopDown ? SIGN_TILT_TOP : aerialTilt;
     const tiltDiff = targetTilt - agriTiltRef.current;
     if (Math.abs(tiltDiff) > 0.001) {
-      const alpha = 1 - Math.exp(-9 * dt);
+      const alpha = 1 - Math.exp(-10 * dt);
       const next = agriTiltRef.current + tiltDiff * alpha;
       agriTiltRef.current = Math.abs(targetTilt - next) <= 0.002 ? targetTilt : next;
       for (let i = 0; i < agriPlacements.length; i++) {
         const b = agriBoardRefs.current[i];
         if (b) b.rotation.x = agriTiltRef.current;
       }
-      keepAnimating = true;
+      if (agriTiltRef.current !== targetTilt) keepAnimating = true;
     }
 
     for (let i = 0; i < agriPlacements.length; i++) {

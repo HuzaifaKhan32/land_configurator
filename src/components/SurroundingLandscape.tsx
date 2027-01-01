@@ -8,6 +8,28 @@ import { NeighborBoundaries } from '@/components/NeighborBoundaries';
 import type { TreeInstanceItem } from '@/components/TreeInstances';
 import type { PalmTreeModel } from '@/lib/natureKit';
 import {
+  applyFoliageSssAndWind,
+  createAcaciaLeafCardTexture,
+  createAlphaAcaciaTreeGeometries,
+  createAlphaBushCardGeometry,
+  createAlphaNeedleTreeGeometries,
+  createBushLeafCardTexture,
+  createGrassTuftTexture,
+  createInstancedGrassTuftGeometry,
+  createPineNeedleCardTexture,
+  createWildflowerClusterGeometry,
+  type SceneAnimUniforms,
+} from '@/lib/alphaFoliage';
+import {
+  PLANT_MASK_MIN_X,
+  PLANT_MASK_MIN_Z,
+  PLANT_MASK_SPAN_X,
+  PLANT_MASK_SPAN_Z,
+  buildExpandedTerrainGeometry,
+  createProceduralTerrainMaterial,
+  getTerrainHeight,
+} from '@/lib/terrainEngine';
+import {
   AL_JANNAT_VILLAGE_POLYGON_WORLD,
   BEHIND_COMPOUND_POLYGON,
   SARENA_CITY_BOUNDARY_POLYGON,
@@ -21,9 +43,6 @@ import {
   type RoadSegment2D,
 } from '@/lib/desertRoads';
 import {
-  createCustomAcaciaTreeGeometry,
-  createCustomLushBushGeometry,
-  createCustomShadeTreeGeometry,
   createDesertRockGeometry,
   createRuralDesertHouseGeometries,
   createWildAccidentalPlantGeometry,
@@ -39,20 +58,13 @@ interface SurroundingLandscapeProps {
   sceneRoot: THREE.Object3D;
   plots: DiscoveredPlot[];
   isMobile?: boolean;
+  animUniforms: SceneAnimUniforms;
 }
 
 const noopRaycast = () => null;
 
-const TERRAIN_CENTER_X = -20;
-const TERRAIN_CENTER_Z = -95;
 const SARENA_CITY_X = SARENA_CITY_CENTER[0];
 const SARENA_CITY_Z = SARENA_CITY_CENTER[1];
-const PLANT_MASK_MIN_X = -820;
-const PLANT_MASK_MAX_X = 580;
-const PLANT_MASK_MIN_Z = -700;
-const PLANT_MASK_MAX_Z = 720;
-const PLANT_MASK_SPAN_X = PLANT_MASK_MAX_X - PLANT_MASK_MIN_X;
-const PLANT_MASK_SPAN_Z = PLANT_MASK_MAX_Z - PLANT_MASK_MIN_Z;
 
 // Exact polygon matching Plane.020 walls + Mosque + Main Gate + full Agriculture Land 1 & 2
 const ESTATE_POLYGON: Array<[number, number]> = [
@@ -379,7 +391,7 @@ function createTerrainRoughnessMap(maxAnisotropy: number): THREE.CanvasTexture {
 /**
  * Restored previous seamless 512x512 wind-rippled Gadap desert sand texture.
  */
-function createDesertSandTexture(maxAnisotropy: number): THREE.CanvasTexture {
+function createDesertSandTexture(maxAnisotropy: number, isMobile = false): THREE.CanvasTexture {
   if (cachedDesertSandTexture) {
     const targetAniso = Math.min(maxAnisotropy, 8);
     if (cachedDesertSandTexture.anisotropy !== targetAniso) {
@@ -389,7 +401,7 @@ function createDesertSandTexture(maxAnisotropy: number): THREE.CanvasTexture {
     return cachedDesertSandTexture;
   }
 
-  const size = 512;
+  const size = isMobile ? 256 : 512;
   const canvas = document.createElement('canvas');
   canvas.width = size;
   canvas.height = size;
@@ -453,7 +465,7 @@ function createDesertSandTexture(maxAnisotropy: number): THREE.CanvasTexture {
   const tex = new THREE.CanvasTexture(canvas);
   tex.wrapS = THREE.RepeatWrapping;
   tex.wrapT = THREE.RepeatWrapping;
-  tex.repeat.set(26, 26);
+  tex.repeat.set(1, 1);
   tex.anisotropy = Math.min(maxAnisotropy, 8);
   tex.colorSpace = THREE.SRGBColorSpace;
   tex.minFilter = THREE.LinearMipmapLinearFilter;
@@ -579,10 +591,12 @@ function createPlantGroundMaskTexture(
     acaciaTrees: InstancePlacement[];
     bushes: InstancePlacement[];
     wildPlants: InstancePlacement[];
+    grassTufts?: InstancePlacement[];
   },
-  roadSegments: RoadSegment2D[]
+  roadSegments: RoadSegment2D[],
+  isMobile = false
 ): THREE.DataTexture {
-  const size = 512;
+  const size = isMobile ? 256 : 512;
   const mask = new Float32Array(size * size);
   const invSpanX = size / PLANT_MASK_SPAN_X;
   const invSpanZ = size / PLANT_MASK_SPAN_Z;
@@ -688,12 +702,12 @@ function createPlantGroundMaskTexture(
           const d = pointToSegDist(wx, wz, s.ax, s.az, s.bx, s.bz) - s.halfWidth;
           if (d < minRoadDist) minRoadDist = d;
         }
-        // Stronger organic patches near roads & village/farmhouse perimeter (no hard road-edge cutoff)
-        const roadProx = 1 - smoothstep(4, 95, Math.max(0, minRoadDist));
-        const vProx = 1 - smoothstep(35, 190, Math.hypot(wx - 10, wz - -315));
+        // Enriched organic meadow patches framing estate, roads & village
+        const roadProx = 1 - smoothstep(4, 115, Math.max(0, minRoadDist));
+        const vProx = 1 - smoothstep(35, 220, Math.hypot(wx - 10, wz - -315));
         const nVal = patchFbm(wx, wz);
-        const threshold = 0.58 - roadProx * 0.14 - vProx * 0.16;
-        valG = smoothstep(threshold, threshold + 0.24, nVal) * 0.72;
+        const threshold = 0.46 - roadProx * 0.14 - vProx * 0.16;
+        valG = smoothstep(threshold, threshold + 0.24, nVal) * 0.84;
       }
 
       if (blocked) {
@@ -733,10 +747,10 @@ function buildSceneClearanceField(
   extraRoadSegments: RoadSegment2D[] = []
 ): ClearanceField {
   const gridN = 128;
-  const minX = -820;
-  const maxX = 560;
-  const minZ = -700;
-  const maxZ = 720;
+  const minX = -1250;
+  const maxX = 1200;
+  const minZ = -1250;
+  const maxZ = 1250;
   const spanX = maxX - minX;
   const spanZ = maxZ - minZ;
   const cellW = spanX / gridN;
@@ -897,161 +911,13 @@ function buildSceneClearanceField(
     const gx = Math.floor(((x - minX) / spanX) * gridN);
     const gz = Math.floor(((z - minZ) / spanZ) * gridN);
     if (gx < 0 || gx >= gridN || gz < 0 || gz >= gridN) {
-      return 180;
+      return 320;
     }
     return (distGrid[gz * gridN + gx] * avgCell) / 10;
   };
 
   return { getClearanceMeters };
 }
-
-/**
- * Playable plot area AND all extended outer road corridors (to ±1400m) stay
- * strictly flat at baseY so zero hills ever bury or clip extended roads.
- */
-function getDesertHeight(
-  x: number,
-  z: number,
-  clearance: number,
-  baseY: number,
-  outerRoadSegments: RoadSegment2D[]
-): number {
-  if (
-    isInsideSarenaPolygon(x, z, 18) ||
-    isInsideVillagePolygon(x, z, 18) ||
-    isInsideBehindCompound(x, z, 18)
-  ) {
-    return baseY;
-  }
-
-  let minRoadEdge = Infinity;
-  for (let i = 0; i < outerRoadSegments.length; i++) {
-    const s = outerRoadSegments[i];
-    const roadEdgeDist = pointToSegDist(x, z, s.ax, s.az, s.bx, s.bz) - s.halfWidth;
-    if (roadEdgeDist < minRoadEdge) {
-      minRoadEdge = roadEdgeDist;
-    }
-  }
-
-  if (minRoadEdge <= 92) {
-    return baseY;
-  }
-
-  const roadFade = smoothstep(92, 165, minRoadEdge);
-  const effectiveClearance = Math.min(clearance, Math.max(0, minRoadEdge - 6));
-  if (effectiveClearance <= 14) {
-    return baseY;
-  }
-
-  const padBlend = smoothstep(14, 72, effectiveClearance) * roadFade;
-  const duneWaves =
-    Math.sin(x * 0.014 + z * 0.009) * 1.35 +
-    Math.cos(x * 0.008 - z * 0.014) * 0.95;
-
-  const moundMask = smoothstep(45, 130, effectiveClearance);
-  const rockyMounds =
-    moundMask *
-    Math.max(0, Math.sin(x * 0.007 - 0.8) * Math.cos(z * 0.008 + 0.4)) *
-    5.5;
-
-  const backHorizon = smoothstep(-320, -900, x);
-  const farFlankZ = smoothstep(420, 960, Math.abs(z));
-  const farEast = smoothstep(380, 920, x);
-  const corridorPass = smoothstep(95, 240, Math.abs(z - (x * 0.65 - 120)));
-  const mesaMask = Math.max(backHorizon * corridorPass, farFlankZ * 0.85, farEast * 0.72);
-
-  const rawRidge =
-    mesaMask *
-    (28 +
-      Math.abs(Math.sin(z * 0.006 + 0.9)) * 30 +
-      Math.sin(x * 0.007 - z * 0.005) * 14);
-
-  let mesa = rawRidge > 24 ? 24 + Math.tanh((rawRidge - 24) / 22) * 28 : rawRidge;
-  if (mesa > 10) {
-    const stepScale = 10;
-    const t = mesa / stepScale;
-    const frac = t - Math.floor(t);
-    mesa = (Math.floor(t) + smoothstep(0.65, 1.0, frac)) * stepScale;
-  }
-
-  return baseY + padBlend * (duneWaves + rockyMounds + mesa * smoothstep(26, 110, effectiveClearance));
-}
-
-const SKY_VERTEX_SHADER = /* glsl */ `
-  varying vec3 vWorldDir;
-  void main() {
-    vec4 worldPos = modelMatrix * vec4(position, 1.0);
-    vWorldDir = normalize(worldPos.xyz);
-    gl_Position = projectionMatrix * viewMatrix * worldPos;
-  }
-`;
-
-const SKY_FRAGMENT_SHADER = /* glsl */ `
-  varying vec3 vWorldDir;
-  uniform vec3 uSunDir;
-
-  float hash21(vec2 p) {
-    return fract(sin(dot(p, vec2(127.1, 311.7))) * 43758.5453123);
-  }
-
-  float noise2(vec2 p) {
-    vec2 i = floor(p);
-    vec2 f = fract(p);
-    f = f * f * (3.0 - 2.0 * f);
-    return mix(
-      mix(hash21(i), hash21(i + vec2(1.0, 0.0)), f.x),
-      mix(hash21(i + vec2(0.0, 1.0)), hash21(i + vec2(1.0, 1.0)), f.x),
-      f.y
-    );
-  }
-
-  float fbm3(vec2 p) {
-    float v = 0.0;
-    float a = 0.52;
-    mat2 rot = mat2(0.86, -0.51, 0.51, 0.86);
-    for (int i = 0; i < 3; i++) {
-      v += a * noise2(p);
-      p = rot * p * 2.08 + vec2(4.3, -2.7);
-      a *= 0.48;
-    }
-    return v;
-  }
-
-  void main() {
-    vec3 dir = normalize(vWorldDir);
-    float h = clamp(dir.y, -0.15, 1.0);
-    float az = atan(dir.z, dir.x);
-
-    vec3 groundHaze = vec3(0.875, 0.753, 0.573);
-    vec3 horizonWarm = vec3(0.92, 0.83, 0.68);
-    vec3 midSky = vec3(0.85, 0.82, 0.75);
-    vec3 zenithBlue = vec3(0.60, 0.72, 0.83);
-
-    vec3 col = mix(groundHaze, horizonWarm, smoothstep(-0.08, 0.09, h));
-    col = mix(col, midSky, smoothstep(0.08, 0.28, h));
-    col = mix(col, zenithBlue, smoothstep(0.26, 0.74, h));
-
-    float stormBand = smoothstep(-0.10, 0.04, h) * (1.0 - smoothstep(0.11, 0.36, h));
-    vec2 stormUv = vec2(az * 3.8 + h * 7.5, h * 11.5);
-    float billow = fbm3(stormUv);
-    float fineStreak = fbm3(vec2(az * 8.2 + h * 15.0, h * 18.0 + 3.1));
-    float dustMask = clamp(stormBand * (0.42 + 0.58 * billow) + (1.0 - smoothstep(-0.05, 0.14, h)) * 0.45, 0.0, 0.92);
-
-    vec3 stormDark = vec3(0.81, 0.65, 0.44);
-    vec3 stormMid = vec3(0.875, 0.753, 0.573);
-    vec3 stormLight = vec3(0.92, 0.83, 0.68);
-    vec3 stormCol = mix(stormDark, stormMid, billow);
-    stormCol = mix(stormCol, stormLight, smoothstep(0.35, 0.85, fineStreak) * (0.55 + 0.45 * clamp(h * 3.0, 0.0, 1.0)));
-
-    col = mix(col, stormCol, dustMask);
-
-    float sunDot = max(dot(dir, normalize(uSunDir)), 0.0);
-    col += vec3(1.0, 0.85, 0.58) * pow(sunDot, 10.0) * 0.28;
-    col += vec3(1.0, 0.96, 0.86) * pow(sunDot, 180.0) * 0.58;
-
-    gl_FragColor = vec4(col, 1.0);
-  }
-`;
 
 interface InstancePlacement {
   matrix: THREE.Matrix4;
@@ -1066,10 +932,10 @@ interface SpatialChunk<T extends { matrix: THREE.Matrix4 }> {
   inShadowFrustum: boolean;
 }
 
-const CHUNK_MIN_X = -820;
-const CHUNK_MAX_X = 580;
-const CHUNK_MIN_Z = -700;
-const CHUNK_MAX_Z = 720;
+const CHUNK_MIN_X = -1250;
+const CHUNK_MAX_X = 1200;
+const CHUNK_MIN_Z = -1250;
+const CHUNK_MAX_Z = 1250;
 
 function partitionIntoSpatialChunks<T extends { matrix: THREE.Matrix4 }>(
   items: T[],
@@ -1106,7 +972,7 @@ function partitionIntoSpatialChunks<T extends { matrix: THREE.Matrix4 }>(
       items: b.items,
       cx,
       cz,
-      inShadowFrustum: Math.abs(cx) < 380 && Math.abs(cz) < 380,
+      inShadowFrustum: Math.abs(cx) < 620 && Math.abs(cz) < 620,
     });
   }
   return chunks;
@@ -1334,6 +1200,7 @@ export const SurroundingLandscape = memo(function SurroundingLandscape({
   sceneRoot,
   plots,
   isMobile: isMobileProp,
+  animUniforms,
 }: SurroundingLandscapeProps) {
   const { gl, invalidate } = useThree();
   const isMobile =
@@ -1342,16 +1209,32 @@ export const SurroundingLandscape = memo(function SurroundingLandscape({
       Math.min(window.innerWidth, window.innerHeight) < 640);
   const treeKit = useTreeKit();
 
+  // Apply gentle wind sway & backlit translucency to GLB Palm2 leaf tiers (once)
+  useEffect(() => {
+    const mats = [
+      treeKit.palm2.leaf1.material,
+      treeKit.palm2.leaf2.material,
+      treeKit.palm2.leaf3.material,
+    ];
+    mats.forEach((m, idx) => {
+      if (m.userData.__sssApplied) return;
+      m.userData.__sssApplied = true;
+      applyFoliageSssAndWind(m, animUniforms, {
+        windStrength: 0.24,
+        sssStrength: 0.52,
+        sssPower: 4.0,
+        sssDistortion: 0.35,
+        sssTint: new THREE.Color('#c8e878'),
+        isMobile,
+        cacheKeySuffix: `palm-leaf-${idx}`,
+      });
+      m.needsUpdate = true;
+    });
+  }, [treeKit, animUniforms, isMobile]);
+
   const rockRef = useRef<THREE.InstancedMesh>(null);
   const houseWallRef = useRef<THREE.InstancedMesh>(null);
   const houseTrimRef = useRef<THREE.InstancedMesh>(null);
-
-  const skyUniforms = useMemo(
-    () => ({
-      uSunDir: { value: new THREE.Vector3(245, 152, 170).normalize() },
-    }),
-    []
-  );
 
   const baseY = Math.min(-0.22, sceneBounds.min[1] - 0.22);
   const roadNetwork = useMemo(() => buildRoadNetwork(baseY), [baseY]);
@@ -1377,52 +1260,131 @@ export const SurroundingLandscape = memo(function SurroundingLandscape({
     };
   }, []);
 
-  // 4 custom procedural vertex-colored foliage assets (4 draw calls total)
+  // Step 3, 4, 6: Alpha-cut needle/acacia trees, alpha-cut bushes, instanced grass tufts & SSS wildflowers
   const customFoliageAssets = useMemo(() => {
-    const shadeGeo = createCustomShadeTreeGeometry();
-    const acaciaGeo = createCustomAcaciaTreeGeometry();
-    const bushGeo = createCustomLushBushGeometry();
+    const maxAniso = isMobile ? 4 : Math.min(gl.capabilities.getMaxAnisotropy(), 8);
+    const pineTex = createPineNeedleCardTexture(maxAniso, isMobile);
+    const acaciaTex = createAcaciaLeafCardTexture(maxAniso, isMobile);
+    const bushTex = createBushLeafCardTexture(maxAniso, isMobile);
+    const grassTex = createGrassTuftTexture(maxAniso, isMobile);
+
+    const needleTree = createAlphaNeedleTreeGeometries();
+    const acaciaTree = createAlphaAcaciaTreeGeometries();
+    const bushGeo = createAlphaBushCardGeometry();
+    const grassGeo = createInstancedGrassTuftGeometry();
+    const flowerGeo = createWildflowerClusterGeometry();
     const wildGeo = createWildAccidentalPlantGeometry();
 
-    const shadeMat = isMobile
-      ? new THREE.MeshLambertMaterial({ vertexColors: true, flatShading: true })
+    const makeBarkMat = (color: string) =>
+      isMobile
+        ? new THREE.MeshLambertMaterial({ color })
+        : new THREE.MeshStandardMaterial({
+            color,
+            roughness: 0.94,
+            metalness: 0.0,
+            envMapIntensity: 0.16,
+          });
+
+    const shadeTrunkMat = makeBarkMat('#5c4632');
+    const acaciaTrunkMat = makeBarkMat('#54402e');
+
+    const makeAlphaLeafMat = (
+      map: THREE.CanvasTexture,
+      key: string,
+      windStrength: number,
+      sssStrength: number,
+      sssTintHex: string
+    ) => {
+      const m: THREE.MeshStandardMaterial | THREE.MeshLambertMaterial = isMobile
+        ? new THREE.MeshLambertMaterial({
+            map,
+            alphaTest: 0.42,
+            transparent: false,
+            side: THREE.DoubleSide,
+          })
+        : new THREE.MeshStandardMaterial({
+            map,
+            alphaTest: 0.42,
+            transparent: false,
+            side: THREE.DoubleSide,
+            roughness: 0.84,
+            metalness: 0.0,
+            envMapIntensity: 0.22,
+          });
+      applyFoliageSssAndWind(m, animUniforms, {
+        windStrength,
+        sssStrength,
+        sssPower: 4.0,
+        sssDistortion: 0.35,
+        sssTint: new THREE.Color(sssTintHex),
+        isMobile,
+        cacheKeySuffix: key,
+      });
+      return m;
+    };
+
+    const shadeLeafMat = makeAlphaLeafMat(pineTex, 'pine-needles', 0.18, 0.55, '#b8df6e');
+    const acaciaLeafMat = makeAlphaLeafMat(acaciaTex, 'acacia-leaves', 0.20, 0.58, '#c8e06c');
+    const bushMat = makeAlphaLeafMat(bushTex, 'bush-leaves', 0.12, 0.48, '#b4dc64');
+    const grassMat = makeAlphaLeafMat(grassTex, 'grass-tufts', 0.28, 0.65, '#d4e26a');
+
+    // Step 6: Subsurface-scattering wildflower material (strong warm golden backlight glow)
+    const flowerMat: THREE.MeshStandardMaterial | THREE.MeshLambertMaterial = isMobile
+      ? new THREE.MeshLambertMaterial({
+          vertexColors: true,
+          side: THREE.DoubleSide,
+        })
       : new THREE.MeshStandardMaterial({
           vertexColors: true,
-          flatShading: true,
-          roughness: 0.9,
+          side: THREE.DoubleSide,
+          roughness: 0.68,
           metalness: 0.0,
-          envMapIntensity: 0.16,
+          envMapIntensity: 0.24,
         });
-    const acaciaMat = isMobile
-      ? new THREE.MeshLambertMaterial({ vertexColors: true, flatShading: true })
-      : new THREE.MeshStandardMaterial({
-          vertexColors: true,
-          flatShading: true,
-          roughness: 0.9,
-          metalness: 0.0,
-          envMapIntensity: 0.16,
-        });
-    const bushMat = isMobile
-      ? new THREE.MeshLambertMaterial({ vertexColors: true, flatShading: true })
-      : new THREE.MeshStandardMaterial({
-          vertexColors: true,
-          flatShading: true,
-          roughness: 0.9,
-          metalness: 0.0,
-          envMapIntensity: 0.16,
-        });
+    applyFoliageSssAndWind(flowerMat, animUniforms, {
+      windStrength: 0.24,
+      sssStrength: 1.55,
+      sssPower: 2.8,
+      sssDistortion: 0.42,
+      sssTint: new THREE.Color('#ffd074'),
+      isFlower: true,
+      isMobile,
+      cacheKeySuffix: 'wildflowers-sss',
+    });
+
     const wildMat = isMobile
       ? new THREE.MeshLambertMaterial({ vertexColors: true, side: THREE.DoubleSide })
       : new THREE.MeshStandardMaterial({
           vertexColors: true,
-          roughness: 0.92,
+          roughness: 0.9,
           metalness: 0.0,
           side: THREE.DoubleSide,
-          envMapIntensity: 0.14,
+          envMapIntensity: 0.18,
         });
 
-    return { shadeGeo, acaciaGeo, bushGeo, wildGeo, shadeMat, acaciaMat, bushMat, wildMat };
-  }, [isMobile]);
+    return {
+      pineTex,
+      acaciaTex,
+      bushTex,
+      grassTex,
+      shadeTrunkGeo: needleTree.trunkGeo,
+      shadeLeafGeo: needleTree.foliageGeo,
+      acaciaTrunkGeo: acaciaTree.trunkGeo,
+      acaciaLeafGeo: acaciaTree.foliageGeo,
+      bushGeo,
+      grassGeo,
+      flowerGeo,
+      wildGeo,
+      shadeTrunkMat,
+      shadeLeafMat,
+      acaciaTrunkMat,
+      acaciaLeafMat,
+      bushMat,
+      grassMat,
+      flowerMat,
+      wildMat,
+    };
+  }, [isMobile, gl, animUniforms]);
 
   const propAssets = useMemo(() => {
     const rockGeo = createDesertRockGeometry();
@@ -1473,6 +1435,8 @@ export const SurroundingLandscape = memo(function SurroundingLandscape({
     const acaciaTrees: InstancePlacement[] = [];
     const bushes: InstancePlacement[] = [];
     const wildPlants: InstancePlacement[] = [];
+    const grassTufts: InstancePlacement[] = [];
+    const flowers: InstancePlacement[] = [];
     const rocks: InstancePlacement[] = [];
     const houses: InstancePlacement[] = [];
 
@@ -1566,7 +1530,7 @@ export const SurroundingLandscape = memo(function SurroundingLandscape({
 
     const groundYAt = (x: number, z: number) => {
       const c = clearanceField.getClearanceMeters(x, z);
-      return getDesertHeight(x, z, c, baseY, roadNetwork.outerRoadSegments);
+      return getTerrainHeight(x, z, c, baseY, roadNetwork.outerRoadSegments);
     };
 
     // Collect Agriculture Land footprints (Plane.001 & Plane.002) so zero trees/plants spawn on them
@@ -2195,18 +2159,18 @@ export const SurroundingLandscape = memo(function SurroundingLandscape({
     }
 
     // 8. Sandstone rock clusters matched to warm sand
-    const maxRocks = isMobile ? 20 : 34;
+    const maxRocks = isMobile ? 24 : 42;
     let tries = 0;
-    while (rocks.length < maxRocks && tries < 600) {
+    while (rocks.length < maxRocks && tries < 800) {
       tries++;
-      const rx = -460 + rng() * 900;
-      const rz = -500 + rng() * 900;
+      const rx = -760 + rng() * 1480;
+      const rz = -760 + rng() * 1500;
       if (isNearSarena(rx, rz) || isInsideEstateOrAgri(rx, rz) || isInsideVillageBox(rx, rz) || isOnAnyRoad(rx, rz, 10)) continue;
       const c = clearanceField.getClearanceMeters(rx, rz);
       if (c < 22) continue;
       if (!isFarEnough(houseSpots, rx, rz, 16)) continue;
       const ry = groundYAt(rx, rz);
-      const baseScale = 1.4 + rng() * 1.8;
+      const baseScale = 1.4 + rng() * 1.9;
       dummy.position.set(rx, ry - 0.14, rz);
       dummy.rotation.set((rng() - 0.5) * 0.16, rng() * Math.PI * 2, (rng() - 0.5) * 0.16);
       dummy.scale.set(
@@ -2221,7 +2185,161 @@ export const SurroundingLandscape = memo(function SurroundingLandscape({
       });
     }
 
-    return { palms, shadeTrees, acaciaTrees, bushes, wildPlants, rocks, houses };
+    // 9. Expanded outer valley zones (lush greenery across all camera views!)
+    populateZone({
+      xMin: 520,
+      xMax: 1050,
+      zMin: -680,
+      zMax: 680,
+      treeGoal: isMobile ? 30 : 112,
+      shadeRatio: 0.58,
+      groveCount: isMobile ? 5 : 11,
+      groveRadius: 42,
+      minTreeSpacing: 9.0,
+      bushGoal: isMobile ? 36 : 138,
+      wildGoal: isMobile ? 30 : 118,
+      bushSpread: 13.0,
+      wildFromTreesRatio: 0.5,
+    });
+    populateZone({
+      xMin: -680,
+      xMax: 920,
+      zMin: -1050,
+      zMax: -580,
+      treeGoal: isMobile ? 30 : 108,
+      shadeRatio: 0.55,
+      groveCount: isMobile ? 5 : 11,
+      groveRadius: 42,
+      minTreeSpacing: 9.0,
+      bushGoal: isMobile ? 36 : 135,
+      wildGoal: isMobile ? 30 : 115,
+      bushSpread: 13.0,
+      wildFromTreesRatio: 0.5,
+    });
+    populateZone({
+      xMin: -680,
+      xMax: 920,
+      zMin: 520,
+      zMax: 1050,
+      treeGoal: isMobile ? 30 : 108,
+      shadeRatio: 0.58,
+      groveCount: isMobile ? 5 : 11,
+      groveRadius: 42,
+      minTreeSpacing: 9.0,
+      bushGoal: isMobile ? 36 : 135,
+      wildGoal: isMobile ? 30 : 115,
+      bushSpread: 13.0,
+      wildFromTreesRatio: 0.5,
+    });
+    populateZone({
+      xMin: -1050,
+      xMax: -600,
+      zMin: -680,
+      zMax: 680,
+      treeGoal: isMobile ? 30 : 108,
+      shadeRatio: 0.62,
+      groveCount: isMobile ? 5 : 11,
+      groveRadius: 42,
+      minTreeSpacing: 9.0,
+      bushGoal: isMobile ? 36 : 135,
+      wildGoal: isMobile ? 30 : 115,
+      bushSpread: 13.0,
+      wildFromTreesRatio: 0.5,
+    });
+
+    // 10. West-Southwest Lush Orchard Grove (replaces removed pond & pavilion with rich greenery)
+    populateZone({
+      xMin: -480,
+      xMax: -170,
+      zMin: 150,
+      zMax: 420,
+      treeGoal: isMobile ? 30 : 95,
+      shadeRatio: 0.64,
+      groveCount: isMobile ? 5 : 10,
+      groveRadius: 34,
+      minTreeSpacing: 7.5,
+      bushGoal: isMobile ? 38 : 140,
+      wildGoal: isMobile ? 28 : 105,
+      bushSpread: 12.0,
+      wildFromTreesRatio: 0.65,
+    });
+
+    // 11. Instanced grass tufts (valley meadows, WSW orchard grove, tree clusters & foothills)
+    const grassGoal = isMobile ? 700 : 4800;
+    const grassTints = ['#ffffff', '#e4ecc8', '#d2deb0', '#e6e8b8', '#c4d89e'].map((c) => new THREE.Color(c));
+    let gTries = 0;
+    while (grassTufts.length < grassGoal && gTries < grassGoal * 6) {
+      gTries++;
+      let gx: number;
+      let gz: number;
+      const roll = rng();
+      if (roll < 0.25) {
+        // Lush meadow floor across the West-Southwest orchard grove
+        gx = -480 + rng() * 310;
+        gz = 150 + rng() * 270;
+      } else if (roll < 0.68 && (shadeTrees.length > 0 || acaciaTrees.length > 0)) {
+        // Natural tufts clustered around trees
+        const src = rng() < 0.55 && shadeTrees.length > 0 ? shadeTrees : acaciaTrees;
+        const pick = src[Math.floor(rng() * src.length)].matrix.elements;
+        const ang = rng() * Math.PI * 2;
+        const dist = 2.0 + rng() * 19.0;
+        gx = pick[12] + Math.cos(ang) * dist;
+        gz = pick[14] + Math.sin(ang) * dist;
+      } else {
+        // Broad valley & foothill coverage across [-950..900]
+        gx = -950 + rng() * 1850;
+        gz = -950 + rng() * 1900;
+      }
+      if (isNearSarena(gx, gz) || isInsideEstateOrAgri(gx, gz) || isInsideVillageBox(gx, gz)) continue;
+      if (isOnAnyRoad(gx, gz, 2.2)) continue;
+      const gy = groundYAt(gx, gz);
+      if (gy - baseY > 42) continue;
+      const gs = isMobile ? 1.05 + rng() * 0.9 : 0.88 + rng() * 0.96;
+      dummy.position.set(gx, gy - 0.05, gz);
+      dummy.rotation.set(0, rng() * Math.PI * 2, 0);
+      dummy.scale.set(gs, gs * (0.78 + rng() * 0.48), gs);
+      dummy.updateMatrix();
+      grassTufts.push({
+        matrix: dummy.matrix.clone(),
+        color: grassTints[Math.floor(rng() * grassTints.length)],
+      });
+    }
+
+    // 12. Subsurface-scattering wildflower clusters (orchard grove & meadow accents)
+    const flowerGoal = isMobile ? 160 : 900;
+    const flowerTints = ['#ffffff', '#fff0d4', '#ffdce4', '#ffe8aa'].map((c) => new THREE.Color(c));
+    let flTries = 0;
+    while (flowers.length < flowerGoal && flTries < flowerGoal * 8) {
+      flTries++;
+      let fx: number;
+      let fz: number;
+      if (rng() < 0.35) {
+        fx = -460 + rng() * 280;
+        fz = 165 + rng() * 240;
+      } else if (rng() < 0.78 && grassTufts.length > 0) {
+        const gPick = grassTufts[Math.floor(rng() * grassTufts.length)].matrix.elements;
+        fx = gPick[12] + (rng() - 0.5) * 8;
+        fz = gPick[14] + (rng() - 0.5) * 8;
+      } else {
+        fx = -680 + rng() * 1300;
+        fz = -680 + rng() * 1300;
+      }
+      if (isNearSarena(fx, fz) || isInsideEstateOrAgri(fx, fz) || isInsideVillageBox(fx, fz)) continue;
+      if (isOnAnyRoad(fx, fz, 2.5)) continue;
+      const fy = groundYAt(fx, fz);
+      if (fy - baseY > 28) continue;
+      const fs = 1.05 + rng() * 0.85;
+      dummy.position.set(fx, fy - 0.03, fz);
+      dummy.rotation.set(0, rng() * Math.PI * 2, 0);
+      dummy.scale.set(fs, fs * (0.9 + rng() * 0.35), fs);
+      dummy.updateMatrix();
+      flowers.push({
+        matrix: dummy.matrix.clone(),
+        color: flowerTints[Math.floor(rng() * flowerTints.length)],
+      });
+    }
+
+    return { palms, shadeTrees, acaciaTrees, bushes, wildPlants, grassTufts, flowers, rocks, houses };
   }, [
     clearanceField,
     roadNetwork.houseAnchors,
@@ -2233,10 +2351,10 @@ export const SurroundingLandscape = memo(function SurroundingLandscape({
     sceneRoot,
   ]);
 
-  // Seamless warm Gadap sand terrain plane (Lambert on mobile, PBR normal/roughness on desktop)
+  // Step 1 & 2: Expanded 8400x8400 radial mountain terrain with procedural rock/moss/snow
   const { terrainGeo, terrainMat, plantGrassTex, plantMaskTex, terrainNormalClone } = useMemo(() => {
     const maxAniso = isMobile ? 4 : gl.capabilities.getMaxAnisotropy();
-    const sandTex = createDesertSandTexture(maxAniso);
+    const sandTex = createDesertSandTexture(maxAniso, isMobile);
     let normalClone: THREE.CanvasTexture | null = null;
     let roughnessTex: THREE.CanvasTexture | null = null;
     if (!isMobile) {
@@ -2244,135 +2362,29 @@ export const SurroundingLandscape = memo(function SurroundingLandscape({
       normalClone = baseNormalTex.clone();
       normalClone.wrapS = THREE.RepeatWrapping;
       normalClone.wrapT = THREE.RepeatWrapping;
-      normalClone.repeat.copy(sandTex.repeat);
+      normalClone.repeat.set(1, 1);
       normalClone.anisotropy = Math.min(maxAniso, 8);
       normalClone.colorSpace = THREE.NoColorSpace;
       normalClone.needsUpdate = true;
       roughnessTex = createTerrainRoughnessMap(maxAniso);
     }
     const grassTex = createPlantGrassTexture(maxAniso);
-    const maskTex = createPlantGroundMaskTexture(placements, roadNetwork.roadSegments);
-    const terrainSegs = isMobile ? 36 : 44;
-    const geo = new THREE.PlaneGeometry(3000, 3000, terrainSegs, terrainSegs);
-    geo.rotateX(-Math.PI / 2);
-
-    const pos = geo.getAttribute('position') as THREE.BufferAttribute;
-    const colors = new Float32Array(pos.count * 3);
-
-    const cFlatSand = new THREE.Color('#F0DEC0');
-    const cDryWash = new THREE.Color('#E4CA9E');
-    const cSandstone = new THREE.Color('#CCA876');
-    const cMesa = new THREE.Color('#B9915E');
-    const cHorizonHaze = new THREE.Color('#DFC496');
-    const tmp = new THREE.Color();
-
-    for (let i = 0; i < pos.count; i++) {
-      const wx = pos.getX(i) + TERRAIN_CENTER_X;
-      const wz = pos.getZ(i) + TERRAIN_CENTER_Z;
-      pos.setX(i, wx);
-      pos.setZ(i, wz);
-
-      const clearance = clearanceField.getClearanceMeters(wx, wz);
-      const wy = getDesertHeight(wx, wz, clearance, baseY, roadNetwork.outerRoadSegments);
-      pos.setY(i, wy);
-
-      const washT = 0.5 + 0.5 * Math.sin(wx * 0.015 - wz * 0.012);
-      const hillSlope = smoothstep(2.0, 15, wy - baseY);
-      const mesaT = smoothstep(14, 40, wy - baseY);
-      const radialDist = Math.hypot(wx - TERRAIN_CENTER_X, wz - TERRAIN_CENTER_Z);
-      const horizonT = smoothstep(640, 1380, radialDist);
-
-      tmp.copy(cFlatSand).lerp(cDryWash, washT * 0.48);
-      tmp.lerp(cSandstone, hillSlope * 0.72);
-      tmp.lerp(cMesa, mesaT * 0.75);
-      tmp.lerp(cHorizonHaze, horizonT * 0.85);
-
-      colors[i * 3] = tmp.r;
-      colors[i * 3 + 1] = tmp.g;
-      colors[i * 3 + 2] = tmp.b;
-    }
-
-    geo.setAttribute('color', new THREE.BufferAttribute(colors, 3));
-    geo.computeVertexNormals();
-
-    const mat: THREE.MeshStandardMaterial | THREE.MeshLambertMaterial = isMobile
-      ? new THREE.MeshLambertMaterial({
-          map: sandTex,
-          vertexColors: true,
-        })
-      : new THREE.MeshStandardMaterial({
-          map: sandTex,
-          normalMap: normalClone,
-          normalScale: new THREE.Vector2(0.5, 0.5),
-          roughness: 1.0,
-          roughnessMap: roughnessTex,
-          vertexColors: true,
-          metalness: 0.01,
-          envMapIntensity: 0.2,
-        });
-    mat.customProgramCacheKey = () =>
-      `terrain-plant-grass-mask-v4-${isMobile ? 'mobile' : 'desktop'}`;
-    mat.onBeforeCompile = (shader) => {
-      shader.uniforms.uPlantMask = { value: maskTex };
-      shader.uniforms.uPlantGrass = { value: grassTex };
-      shader.uniforms.uPlantBounds = {
-        value: new THREE.Vector4(
-          PLANT_MASK_MIN_X,
-          PLANT_MASK_MIN_Z,
-          1 / PLANT_MASK_SPAN_X,
-          1 / PLANT_MASK_SPAN_Z
-        ),
-      };
-
-      shader.vertexShader = shader.vertexShader
-        .replace(
-          '#include <common>',
-          `#include <common>
-varying vec3 vPlantWorldPos;`
-        )
-        .replace(
-          '#include <worldpos_vertex>',
-          `#include <worldpos_vertex>
-vec4 plantWp = modelMatrix * vec4(transformed, 1.0);
-vPlantWorldPos = plantWp.xyz;`
-        );
-
-      shader.fragmentShader = shader.fragmentShader
-        .replace(
-          '#include <common>',
-          `#include <common>
-uniform sampler2D uPlantMask;
-uniform sampler2D uPlantGrass;
-uniform vec4 uPlantBounds;
-varying vec3 vPlantWorldPos;`
-        )
-        .replace(
-          '#include <color_fragment>',
-          `#include <color_fragment>
-vec2 plantUv = (vPlantWorldPos.xz - uPlantBounds.xy) * uPlantBounds.zw;
-float grassRoughBlend = 0.0;
-if (plantUv.x >= 0.0 && plantUv.x <= 1.0 && plantUv.y >= 0.0 && plantUv.y <= 1.0) {
-  vec2 masks = texture2D(uPlantMask, plantUv).rg;
-  float combinedMask = max(masks.g, masks.r * 0.88);
-  if (combinedMask > 0.015) {
-    vec4 grassSample = texture2D(uPlantGrass, vPlantWorldPos.xz * 0.045);
-    vec3 grassLinear = pow(grassSample.rgb, vec3(2.2));
-    vec3 dryOliveLinear = vec3(0.18, 0.21, 0.08);
-    vec3 unifiedGreen = mix(grassLinear, dryOliveLinear, 0.35);
-    float greenBlend = smoothstep(0.12, 0.72, combinedMask + (grassSample.a - 0.5) * 0.34) * 0.64;
-    diffuseColor.rgb = mix(diffuseColor.rgb, unifiedGreen, greenBlend);
-    grassRoughBlend = clamp(greenBlend, 0.0, 1.0);
-  }
-}`
-        );
-      if (!isMobile) {
-        shader.fragmentShader = shader.fragmentShader.replace(
-          '#include <roughnessmap_fragment>',
-          `#include <roughnessmap_fragment>
-roughnessFactor = mix(roughnessFactor, 0.82, grassRoughBlend);`
-        );
-      }
-    };
+    const maskTex = createPlantGroundMaskTexture(placements, roadNetwork.roadSegments, isMobile);
+    const geo = buildExpandedTerrainGeometry(
+      baseY,
+      clearanceField,
+      roadNetwork.outerRoadSegments,
+      isMobile
+    );
+    const mat = createProceduralTerrainMaterial({
+      sandTex,
+      normalTex: normalClone,
+      roughnessTex,
+      grassTex,
+      maskTex,
+      baseY,
+      isMobile,
+    });
 
     return {
       terrainGeo: geo,
@@ -2434,13 +2446,25 @@ roughnessFactor = mix(roughnessFactor, 0.82, grassRoughBlend);`
       roadMaterials.disposeOuterAsphalt();
       roadMaterials.disposeSocietyAsphalt();
       roadMaterials.disposeGateApron();
-      customFoliageAssets.shadeGeo.dispose();
-      customFoliageAssets.acaciaGeo.dispose();
+      customFoliageAssets.pineTex.dispose();
+      customFoliageAssets.acaciaTex.dispose();
+      customFoliageAssets.bushTex.dispose();
+      customFoliageAssets.grassTex.dispose();
+      customFoliageAssets.shadeTrunkGeo.dispose();
+      customFoliageAssets.shadeLeafGeo.dispose();
+      customFoliageAssets.acaciaTrunkGeo.dispose();
+      customFoliageAssets.acaciaLeafGeo.dispose();
       customFoliageAssets.bushGeo.dispose();
+      customFoliageAssets.grassGeo.dispose();
+      customFoliageAssets.flowerGeo.dispose();
       customFoliageAssets.wildGeo.dispose();
-      customFoliageAssets.shadeMat.dispose();
-      customFoliageAssets.acaciaMat.dispose();
+      customFoliageAssets.shadeTrunkMat.dispose();
+      customFoliageAssets.shadeLeafMat.dispose();
+      customFoliageAssets.acaciaTrunkMat.dispose();
+      customFoliageAssets.acaciaLeafMat.dispose();
       customFoliageAssets.bushMat.dispose();
+      customFoliageAssets.grassMat.dispose();
+      customFoliageAssets.flowerMat.dispose();
       customFoliageAssets.wildMat.dispose();
       propAssets.rockGeo.dispose();
       propAssets.houseWallGeo.dispose();
@@ -2453,20 +2477,14 @@ roughnessFactor = mix(roughnessFactor, 0.82, grassRoughBlend);`
 
   return (
     <group name="SurroundingLandscape">
-      {/* Warm Golden Desert Sky Dome */}
-      <mesh renderOrder={-10} raycast={noopRaycast}>
-        <sphereGeometry args={[2600, 18, 12]} />
-        <shaderMaterial
-          side={THREE.BackSide}
-          depthWrite={false}
-          uniforms={skyUniforms}
-          vertexShader={SKY_VERTEX_SHADER}
-          fragmentShader={SKY_FRAGMENT_SHADER}
-        />
-      </mesh>
-
-      {/* Restored Previous Seamless Gadap Sand Terrain Plane (3000x3000) */}
-      <mesh geometry={terrainGeo} material={terrainMat} receiveShadow={!isMobile} raycast={noopRaycast} />
+      {/* Expanded 8400x8400 Displaced Mountain Terrain with Lush Valley Greenery */}
+      <mesh
+        geometry={terrainGeo}
+        material={terrainMat}
+        castShadow={!isMobile}
+        receiveShadow={!isMobile}
+        raycast={noopRaycast}
+      />
 
       {/* Unified Realistic Dark Asphalt Roads Extended Past ±1400m */}
       <mesh
@@ -2489,7 +2507,7 @@ roughnessFactor = mix(roughnessFactor, 0.82, grassRoughBlend);`
       />
 
       {/* Distant off-estate compounds */}
-      <NearbyFarmhouses isMobile={isMobile} />
+      <NearbyFarmhouses isMobile={isMobile} animUniforms={animUniforms} />
       <NeighborBoundaries isMobile={isMobile} />
 
       {/* Rural Houses beside outer collector/Sarena roads (hidden when sub-roads removed) */}
@@ -2521,17 +2539,31 @@ roughnessFactor = mix(roughnessFactor, 0.82, grassRoughBlend);`
         isMobile={isMobile}
       />
 
-      {/* 4x4 Frustum- & Distance-Culled Custom Procedural Foliage Chunks */}
+      {/* Step 3: Alpha-Cut Needle Pine Trees & Airy Acacia Leaf-Spray Trees */}
       <SpatialInstancedChunks
-        geometry={customFoliageAssets.shadeGeo}
-        material={customFoliageAssets.shadeMat}
+        geometry={customFoliageAssets.shadeTrunkGeo}
+        material={customFoliageAssets.shadeTrunkMat}
         items={placements.shadeTrees}
         isMobile={isMobile}
         allowShadow
       />
       <SpatialInstancedChunks
-        geometry={customFoliageAssets.acaciaGeo}
-        material={customFoliageAssets.acaciaMat}
+        geometry={customFoliageAssets.shadeLeafGeo}
+        material={customFoliageAssets.shadeLeafMat}
+        items={placements.shadeTrees}
+        isMobile={isMobile}
+        allowShadow
+      />
+      <SpatialInstancedChunks
+        geometry={customFoliageAssets.acaciaTrunkGeo}
+        material={customFoliageAssets.acaciaTrunkMat}
+        items={placements.acaciaTrees}
+        isMobile={isMobile}
+        allowShadow
+      />
+      <SpatialInstancedChunks
+        geometry={customFoliageAssets.acaciaLeafGeo}
+        material={customFoliageAssets.acaciaLeafMat}
         items={placements.acaciaTrees}
         isMobile={isMobile}
         allowShadow
@@ -2542,7 +2574,7 @@ roughnessFactor = mix(roughnessFactor, 0.82, grassRoughBlend);`
         items={placements.bushes}
         isMobile={isMobile}
         allowReceiveShadow={false}
-        maxDistance={isMobile ? 560 : 660}
+        maxDistance={isMobile ? 420 : 880}
       />
       <SpatialInstancedChunks
         geometry={customFoliageAssets.wildGeo}
@@ -2550,7 +2582,29 @@ roughnessFactor = mix(roughnessFactor, 0.82, grassRoughBlend);`
         items={placements.wildPlants}
         isMobile={isMobile}
         allowReceiveShadow={false}
-        maxDistance={isMobile ? 360 : 480}
+        maxDistance={isMobile ? 300 : 620}
+      />
+
+      {/* Instanced Grass Tufts (distance-culled) */}
+      <SpatialInstancedChunks
+        geometry={customFoliageAssets.grassGeo}
+        material={customFoliageAssets.grassMat}
+        items={placements.grassTufts}
+        isMobile={isMobile}
+        allowShadow={false}
+        allowReceiveShadow={!isMobile}
+        maxDistance={isMobile ? 210 : 440}
+      />
+
+      {/* Subsurface-Scattering Wildflowers (distance-culled) */}
+      <SpatialInstancedChunks
+        geometry={customFoliageAssets.flowerGeo}
+        material={customFoliageAssets.flowerMat}
+        items={placements.flowers}
+        isMobile={isMobile}
+        allowShadow={false}
+        allowReceiveShadow={false}
+        maxDistance={isMobile ? 190 : 400}
       />
 
       {/* Sandstone Rocks & Boulders */}
