@@ -679,6 +679,8 @@ export const EstateDetails = memo(function EstateDetails({
 
     const maxAniso = isMobile ? 4 : Math.min(gl.capabilities.getMaxAnisotropy(), 8);
     const atlas = buildLabelAtlas(plotSpecs, roadSpecs, maxAniso);
+    atlas.roadGeo.computeBoundingSphere();
+    atlas.plotGeo.computeBoundingSphere();
     atlas.material.polygonOffset = true;
     atlas.material.polygonOffsetFactor = -3;
     atlas.material.polygonOffsetUnits = -3;
@@ -709,7 +711,7 @@ export const EstateDetails = memo(function EstateDetails({
           ref={wallRef}
           args={[assets.wallGeo, assets.wallMat, wallTransforms.walls.length]}
           receiveShadow={!isMobile}
-          frustumCulled={false}
+          frustumCulled={isMobile}
           raycast={noopRaycast}
         />
       )}
@@ -718,7 +720,7 @@ export const EstateDetails = memo(function EstateDetails({
           ref={pillarRef}
           args={[assets.pillarGeo, assets.pillarMat, wallTransforms.pillars.length]}
           receiveShadow={!isMobile}
-          frustumCulled={false}
+          frustumCulled={isMobile}
           raycast={noopRaycast}
         />
       )}
@@ -737,7 +739,7 @@ export const EstateDetails = memo(function EstateDetails({
           geometry={labelAtlas.roadGeo}
           material={labelAtlas.material}
           renderOrder={5}
-          frustumCulled={false}
+          frustumCulled={isMobile}
           raycast={noopRaycast}
         />
       )}
@@ -766,7 +768,7 @@ export const EstateDetails = memo(function EstateDetails({
         geometry={labelAtlas.plotGeo}
         material={labelAtlas.material}
         renderOrder={6}
-        frustumCulled={false}
+        frustumCulled={isMobile}
         raycast={noopRaycast}
       />
 

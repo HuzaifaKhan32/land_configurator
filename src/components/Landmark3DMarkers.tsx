@@ -206,18 +206,14 @@ function drawLandmarkIcon(
  */
 function createBadgeTexture(
   pin: LandmarkMarkerSpec,
-  maxAnisotropy: number,
-  isMobile = false
+  maxAnisotropy: number
 ): THREE.CanvasTexture {
   const w = 1024;
   const h = 256;
-  const outW = isMobile ? 512 : w;
-  const outH = isMobile ? 128 : h;
   const canvas = document.createElement('canvas');
-  canvas.width = outW;
-  canvas.height = outH;
+  canvas.width = w;
+  canvas.height = h;
   const ctx = canvas.getContext('2d')!;
-  if (isMobile) ctx.scale(0.5, 0.5);
 
   const isParent = Boolean(pin.isParent);
   const bg = ctx.createLinearGradient(0, 0, w, h);
@@ -278,7 +274,7 @@ function createBadgeTexture(
   ctx.restore();
 
   const tex = new THREE.CanvasTexture(canvas);
-  tex.anisotropy = Math.min(maxAnisotropy, 8);
+  tex.anisotropy = Math.min(maxAnisotropy, 16);
   tex.colorSpace = THREE.SRGBColorSpace;
   tex.minFilter = THREE.LinearMipmapLinearFilter;
   tex.magFilter = THREE.LinearFilter;
@@ -315,7 +311,7 @@ export const Landmark3DMarkers = memo(function Landmark3DMarkers({
   }, [viewMode, invalidate]);
 
   const maxAniso = useMemo(
-    () => Math.min(8, Math.max(1, gl.capabilities.getMaxAnisotropy())),
+    () => Math.min(16, Math.max(1, gl.capabilities.getMaxAnisotropy())),
     [gl]
   );
 
@@ -351,7 +347,7 @@ export const Landmark3DMarkers = memo(function Landmark3DMarkers({
           envMapIntensity: 1.0,
         });
 
-    const textures = landmarks.map((pin) => createBadgeTexture(pin, maxAniso, isMobile));
+    const textures = landmarks.map((pin) => createBadgeTexture(pin, maxAniso));
     const faceMats = textures.map(
       (tex) =>
         new THREE.MeshBasicMaterial({
@@ -454,9 +450,9 @@ export const Landmark3DMarkers = memo(function Landmark3DMarkers({
           pinWorldPosRef.current.set(pin.base[0], pin.base[1] + pin.stemHeight, pin.base[2]);
           const dist = camera.position.distanceTo(pinWorldPosRef.current);
           const distT = THREE.MathUtils.clamp((dist - 120) / 480, 0, 1);
-          targetScale = THREE.MathUtils.lerp(0.42, 1.16, distT);
+          targetScale = THREE.MathUtils.lerp(0.46, 1.12, distT);
           if (viewMode === 'gate') {
-            targetScale = Math.min(targetScale, pin.isParent ? 0.56 : 0.44);
+            targetScale = Math.min(targetScale, pin.isParent ? 0.60 : 0.48);
           }
         } else {
           targetScale = baseScale * (hoveredId === pin.id ? 1.07 : 1.0);

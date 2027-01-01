@@ -125,7 +125,7 @@ export function createGoldenHourSkyHdri(
   gl: THREE.WebGLRenderer,
   isMobile: boolean
 ): GoldenHourSkyHdriResult {
-  const cubeSize = isMobile ? 128 : 512;
+  const cubeSize = isMobile ? 256 : 512;
   const cubeRT = new THREE.WebGLCubeRenderTarget(cubeSize, {
     type: THREE.HalfFloatType,
     generateMipmaps: true,

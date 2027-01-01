@@ -1055,7 +1055,7 @@ function LandSceneContent({
           toneMapped: true,
         });
 
-    const maxAniso = isMobileViewport ? 2 : 4;
+    const maxAniso = isMobileViewport ? Math.min(gl.capabilities.getMaxAnisotropy(), 8) : 4;
     const plotGreeneryTex = getPlotGreeneryTexture(maxAniso, () => invalidate());
     const agricultureFarmTex = getAgricultureFarmTexture(maxAniso, () => invalidate());
 
@@ -1425,7 +1425,7 @@ function LandSceneContent({
     let raf1 = 0;
     let raf2 = 0;
 
-    const maxAniso = isMobileViewport ? 2 : 4;
+    const maxAniso = isMobileViewport ? Math.min(gl.capabilities.getMaxAnisotropy(), 8) : 4;
     const timeoutPromise = new Promise<void>((resolve) => {
       window.setTimeout(resolve, 6000);
     });
@@ -1600,7 +1600,7 @@ export const LandCanvas = memo(function LandCanvas(props: LandCanvasProps) {
 
   // Kick off all 3 shared ground & road texture downloads immediately on mount
   useEffect(() => {
-    void preloadSceneTextures(isCompactDevice ? 2 : 4);
+    void preloadSceneTextures(isCompactDevice ? 8 : 4);
   }, [isCompactDevice]);
   const blurOverlayRef = useRef<HTMLDivElement>(null);
   const dimensionEdgeRefs = useRef<Array<SVGGElement | null>>([]);
@@ -1664,7 +1664,7 @@ export const LandCanvas = memo(function LandCanvas(props: LandCanvasProps) {
 
       <SceneErrorBoundary onError={props.onSceneError}>
         <Canvas
-          dpr={isCompactDevice ? [1, 1.15] : [1, 2]}
+          dpr={[1, 2]}
           frameloop="demand"
           shadows={!isCompactDevice}
           gl={{

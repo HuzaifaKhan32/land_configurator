@@ -1,6 +1,7 @@
 'use client';
 
-import { memo, useEffect, useMemo } from 'react';
+import { memo, useEffect, useMemo, useRef } from 'react';
+import { useFrame } from '@react-three/fiber';
 import * as THREE from 'three';
 import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
 import {
@@ -196,10 +197,49 @@ export const NeighborBoundaries = memo(function NeighborBoundaries({
     };
   }, [assets]);
 
+  const groupRef = useRef<THREE.Group>(null);
+  const lastCamPosRef = useRef(new THREE.Vector3(Infinity, Infinity, Infinity));
+  const lastCamQuatRef = useRef(new THREE.Quaternion());
+  const frustumRef = useRef(new THREE.Frustum());
+  const projScreenRef = useRef(new THREE.Matrix4());
+
+  const boundsSphere = useMemo(() => {
+    const box = new THREE.Box3();
+    for (const geo of Object.values(assets.geometries)) {
+      if (!geo) continue;
+      if (!geo.boundingBox) geo.computeBoundingBox();
+      if (geo.boundingBox) box.union(geo.boundingBox);
+    }
+    const sphere = new THREE.Sphere();
+    if (!box.isEmpty()) {
+      box.getBoundingSphere(sphere);
+      sphere.radius += 6;
+    }
+    return sphere;
+  }, [assets.geometries]);
+
+  useFrame(({ camera }) => {
+    if (!isMobile || !groupRef.current) return;
+    const grp = groupRef.current;
+    if (boundsSphere.radius <= 0) return;
+    if (
+      camera.position.distanceToSquared(lastCamPosRef.current) <= 4 &&
+      camera.quaternion.angleTo(lastCamQuatRef.current) <= 0.015
+    ) {
+      return;
+    }
+    lastCamPosRef.current.copy(camera.position);
+    lastCamQuatRef.current.copy(camera.quaternion);
+    camera.updateMatrixWorld();
+    projScreenRef.current.multiplyMatrices(camera.projectionMatrix, camera.matrixWorldInverse);
+    frustumRef.current.setFromProjectionMatrix(projScreenRef.current);
+    grp.visible = frustumRef.current.intersectsSphere(boundsSphere);
+  });
+
   const { geometries: g, materials: m } = assets;
 
   return (
-    <group name="NeighborBoundaries">
+    <group ref={groupRef} name="NeighborBoundaries" visible={!isMobile}>
       {g.stucco && (
         <mesh
           geometry={g.stucco}

@@ -25,6 +25,7 @@ import {
   PLANT_MASK_MIN_Z,
   PLANT_MASK_SPAN_X,
   PLANT_MASK_SPAN_Z,
+  buildChunkedTerrainGeometries,
   buildExpandedTerrainGeometry,
   createProceduralTerrainMaterial,
   getTerrainHeight,
@@ -43,9 +44,6 @@ import {
   type RoadSegment2D,
 } from '@/lib/desertRoads';
 import {
-  createCustomAcaciaTreeGeometry,
-  createCustomLushBushGeometry,
-  createCustomShadeTreeGeometry,
   createDesertRockGeometry,
   createRuralDesertHouseGeometries,
   createWildAccidentalPlantGeometry,
@@ -981,6 +979,63 @@ function partitionIntoSpatialChunks<T extends { matrix: THREE.Matrix4 }>(
   return chunks;
 }
 
+const FrustumCulledTerrainTiles = memo(function FrustumCulledTerrainTiles({
+  tiles,
+  material,
+}: {
+  tiles: THREE.BufferGeometry[];
+  material: THREE.Material;
+}) {
+  const meshRefs = useRef<Array<THREE.Mesh | null>>([]);
+  const lastCamPosRef = useRef(new THREE.Vector3(Infinity, Infinity, Infinity));
+  const lastCamQuatRef = useRef(new THREE.Quaternion());
+  const frustumRef = useRef(new THREE.Frustum());
+  const projScreenRef = useRef(new THREE.Matrix4());
+
+  useLayoutEffect(() => {
+    lastCamPosRef.current.set(Infinity, Infinity, Infinity);
+  }, [tiles]);
+
+  useFrame(({ camera }) => {
+    if (
+      camera.position.distanceToSquared(lastCamPosRef.current) <= 4 &&
+      camera.quaternion.angleTo(lastCamQuatRef.current) <= 0.015
+    ) {
+      return;
+    }
+    lastCamPosRef.current.copy(camera.position);
+    lastCamQuatRef.current.copy(camera.quaternion);
+    camera.updateMatrixWorld();
+    projScreenRef.current.multiplyMatrices(camera.projectionMatrix, camera.matrixWorldInverse);
+    frustumRef.current.setFromProjectionMatrix(projScreenRef.current);
+
+    for (let i = 0; i < tiles.length; i++) {
+      const mesh = meshRefs.current[i];
+      if (!mesh) continue;
+      const sphere = tiles[i].boundingSphere;
+      mesh.visible = sphere ? frustumRef.current.intersectsSphere(sphere) : true;
+    }
+  });
+
+  return (
+    <>
+      {tiles.map((tileGeo, idx) => (
+        <mesh
+          key={idx}
+          ref={(el) => {
+            meshRefs.current[idx] = el;
+          }}
+          geometry={tileGeo}
+          material={material}
+          visible={false}
+          frustumCulled={true}
+          raycast={noopRaycast}
+        />
+      ))}
+    </>
+  );
+});
+
 const SpatialInstancedChunks = memo(function SpatialInstancedChunks({
   geometry,
   material,
@@ -998,10 +1053,13 @@ const SpatialInstancedChunks = memo(function SpatialInstancedChunks({
   allowReceiveShadow?: boolean;
   maxDistance?: number;
 }) {
-  const grid = isMobile ? 2 : 4;
+  const grid = isMobile ? 6 : 4;
   const chunks = useMemo(() => partitionIntoSpatialChunks(items, grid, grid), [items, grid]);
   const meshRefs = useRef<Array<THREE.InstancedMesh | null>>([]);
   const lastCamRef = useRef(new THREE.Vector3(Infinity, Infinity, Infinity));
+  const lastCamQuatRef = useRef(new THREE.Quaternion());
+  const frustumRef = useRef(new THREE.Frustum());
+  const projScreenRef = useRef(new THREE.Matrix4());
 
   useLayoutEffect(() => {
     lastCamRef.current.set(Infinity, Infinity, Infinity);
@@ -1018,31 +1076,46 @@ const SpatialInstancedChunks = memo(function SpatialInstancedChunks({
       if (mesh.instanceColor) mesh.instanceColor.needsUpdate = true;
       mesh.computeBoundingSphere();
       if (mesh.boundingSphere && Number.isFinite(mesh.boundingSphere.radius)) {
-        mesh.boundingSphere.radius += 2;
+        mesh.boundingSphere.radius += 4;
       }
     }
   }, [chunks]);
 
   useEffect(() => {
     lastCamRef.current.set(Infinity, Infinity, Infinity);
-    if (!maxDistance) {
+    if (!maxDistance && !isMobile) {
       for (let c = 0; c < chunks.length; c++) {
         const mesh = meshRefs.current[c];
         if (mesh) mesh.visible = true;
       }
     }
-  }, [maxDistance, chunks]);
+  }, [maxDistance, isMobile, chunks]);
 
   useFrame(({ camera }) => {
-    if (!maxDistance) return;
-    if (camera.position.distanceToSquared(lastCamRef.current) <= 16) return;
+    if (!maxDistance && !isMobile) return;
+    const posDirty = camera.position.distanceToSquared(lastCamRef.current) > (isMobile ? 4 : 16);
+    const rotDirty = isMobile && camera.quaternion.angleTo(lastCamQuatRef.current) > 0.015;
+    if (!posDirty && !rotDirty) return;
     lastCamRef.current.copy(camera.position);
+    if (isMobile) {
+      lastCamQuatRef.current.copy(camera.quaternion);
+      camera.updateMatrixWorld();
+      projScreenRef.current.multiplyMatrices(camera.projectionMatrix, camera.matrixWorldInverse);
+      frustumRef.current.setFromProjectionMatrix(projScreenRef.current);
+    }
 
     for (let c = 0; c < chunks.length; c++) {
       const mesh = meshRefs.current[c];
       if (!mesh || !mesh.boundingSphere) continue;
-      const distToCenter = camera.position.distanceTo(mesh.boundingSphere.center);
-      mesh.visible = distToCenter - mesh.boundingSphere.radius <= maxDistance;
+      const inRange =
+        !maxDistance ||
+        camera.position.distanceTo(mesh.boundingSphere.center) - mesh.boundingSphere.radius <=
+          maxDistance;
+      if (isMobile) {
+        mesh.visible = inRange && frustumRef.current.intersectsSphere(mesh.boundingSphere);
+      } else {
+        mesh.visible = inRange;
+      }
     }
   });
 
@@ -1055,6 +1128,7 @@ const SpatialInstancedChunks = memo(function SpatialInstancedChunks({
             meshRefs.current[idx] = el;
           }}
           args={[geometry, material, chunk.items.length]}
+          visible={!isMobile}
           castShadow={!isMobile && allowShadow && chunk.inShadowFrustum}
           receiveShadow={!isMobile && allowReceiveShadow}
           frustumCulled={true}
@@ -1076,7 +1150,7 @@ const SpatialPalmChunks = memo(function SpatialPalmChunks({
   isMobile: boolean;
   maxDistance?: number;
 }) {
-  const grid = isMobile ? 2 : 4;
+  const grid = isMobile ? 6 : 4;
   const chunks = useMemo(() => partitionIntoSpatialChunks(items, grid, grid), [items, grid]);
   const barkRefs = useRef<Array<THREE.InstancedMesh | null>>([]);
   const l1Refs = useRef<Array<THREE.InstancedMesh | null>>([]);
@@ -1084,8 +1158,12 @@ const SpatialPalmChunks = memo(function SpatialPalmChunks({
   const l3Refs = useRef<Array<THREE.InstancedMesh | null>>([]);
   const groupRefs = useRef<Array<THREE.Group | null>>([]);
   const lastCamRef = useRef(new THREE.Vector3(Infinity, Infinity, Infinity));
+  const lastCamQuatRef = useRef(new THREE.Quaternion());
+  const frustumRef = useRef(new THREE.Frustum());
+  const projScreenRef = useRef(new THREE.Matrix4());
 
   useLayoutEffect(() => {
+    lastCamRef.current.set(Infinity, Infinity, Infinity);
     const setup = (
       mesh: THREE.InstancedMesh | null,
       list: TreeInstanceItem[],
@@ -1103,7 +1181,7 @@ const SpatialPalmChunks = memo(function SpatialPalmChunks({
       if (tint && mesh.instanceColor) mesh.instanceColor.needsUpdate = true;
       mesh.computeBoundingSphere();
       if (mesh.boundingSphere && Number.isFinite(mesh.boundingSphere.radius)) {
-        mesh.boundingSphere.radius += 2;
+        mesh.boundingSphere.radius += 4;
       }
     };
 
@@ -1118,25 +1196,40 @@ const SpatialPalmChunks = memo(function SpatialPalmChunks({
 
   useEffect(() => {
     lastCamRef.current.set(Infinity, Infinity, Infinity);
-    if (!maxDistance) {
+    if (!maxDistance && !isMobile) {
       for (let c = 0; c < chunks.length; c++) {
         const grp = groupRefs.current[c];
         if (grp) grp.visible = true;
       }
     }
-  }, [maxDistance, chunks]);
+  }, [maxDistance, isMobile, chunks]);
 
   useFrame(({ camera }) => {
-    if (!maxDistance) return;
-    if (camera.position.distanceToSquared(lastCamRef.current) <= 16) return;
+    if (!maxDistance && !isMobile) return;
+    const posDirty = camera.position.distanceToSquared(lastCamRef.current) > (isMobile ? 4 : 16);
+    const rotDirty = isMobile && camera.quaternion.angleTo(lastCamQuatRef.current) > 0.015;
+    if (!posDirty && !rotDirty) return;
     lastCamRef.current.copy(camera.position);
+    if (isMobile) {
+      lastCamQuatRef.current.copy(camera.quaternion);
+      camera.updateMatrixWorld();
+      projScreenRef.current.multiplyMatrices(camera.projectionMatrix, camera.matrixWorldInverse);
+      frustumRef.current.setFromProjectionMatrix(projScreenRef.current);
+    }
 
     for (let c = 0; c < chunks.length; c++) {
       const grp = groupRefs.current[c];
       const bark = barkRefs.current[c];
       if (!grp || !bark || !bark.boundingSphere) continue;
-      const distToCenter = camera.position.distanceTo(bark.boundingSphere.center);
-      grp.visible = distToCenter - bark.boundingSphere.radius <= maxDistance;
+      const inRange =
+        !maxDistance ||
+        camera.position.distanceTo(bark.boundingSphere.center) - bark.boundingSphere.radius <=
+          maxDistance;
+      if (isMobile) {
+        grp.visible = inRange && frustumRef.current.intersectsSphere(bark.boundingSphere);
+      } else {
+        grp.visible = inRange;
+      }
     }
   });
 
@@ -1147,6 +1240,7 @@ const SpatialPalmChunks = memo(function SpatialPalmChunks({
         return (
           <group
             key={chunk.key}
+            visible={!isMobile}
             ref={(el) => {
               groupRefs.current[idx] = el;
             }}
@@ -1264,53 +1358,12 @@ export const SurroundingLandscape = memo(function SurroundingLandscape({
     };
   }, [isMobile]);
 
-  // Step 3, 4, 6: Opaque low-poly vertex-colored foliage on mobile (zero alphaTest overdraw),
-  // alpha-cut needle/acacia trees, alpha-cut bushes, instanced grass tufts & SSS wildflowers on desktop.
+  // Step 3, 4, 6: Realistic alpha-cut needle/acacia trees, alpha-cut bushes, instanced grass tufts
+  // (lightweight MeshLambertMaterial without custom SSS/wind shader on mobile; full PBR+SSS+wind on desktop).
   const customFoliageAssets = useMemo(() => {
-    if (isMobile) {
-      const mobileShadeGeo = createCustomShadeTreeGeometry();
-      const mobileAcaciaGeo = createCustomAcaciaTreeGeometry();
-      const bushGeo = createCustomLushBushGeometry();
-      const wildGeo = createWildAccidentalPlantGeometry();
-      const mobileFoliageMat = new THREE.MeshLambertMaterial({
-        vertexColors: true,
-        flatShading: true,
-      });
-      const wildMat = new THREE.MeshLambertMaterial({
-        vertexColors: true,
-        side: THREE.DoubleSide,
-      });
-
-      return {
-        pineTex: null as THREE.CanvasTexture | null,
-        acaciaTex: null as THREE.CanvasTexture | null,
-        bushTex: null as THREE.CanvasTexture | null,
-        grassTex: null as THREE.CanvasTexture | null,
-        mobileShadeGeo: mobileShadeGeo as THREE.BufferGeometry | null,
-        mobileAcaciaGeo: mobileAcaciaGeo as THREE.BufferGeometry | null,
-        mobileFoliageMat: mobileFoliageMat as THREE.MeshLambertMaterial | null,
-        shadeTrunkGeo: null as THREE.BufferGeometry | null,
-        shadeLeafGeo: null as THREE.BufferGeometry | null,
-        acaciaTrunkGeo: null as THREE.BufferGeometry | null,
-        acaciaLeafGeo: null as THREE.BufferGeometry | null,
-        bushGeo,
-        grassGeo: null as THREE.BufferGeometry | null,
-        flowerGeo: null as THREE.BufferGeometry | null,
-        wildGeo,
-        shadeTrunkMat: null as THREE.MeshStandardMaterial | THREE.MeshLambertMaterial | null,
-        shadeLeafMat: null as THREE.MeshStandardMaterial | THREE.MeshLambertMaterial | null,
-        acaciaTrunkMat: null as THREE.MeshStandardMaterial | THREE.MeshLambertMaterial | null,
-        acaciaLeafMat: null as THREE.MeshStandardMaterial | THREE.MeshLambertMaterial | null,
-        bushMat: null as THREE.MeshStandardMaterial | THREE.MeshLambertMaterial | null,
-        grassMat: null as THREE.MeshStandardMaterial | THREE.MeshLambertMaterial | null,
-        flowerMat: null as THREE.MeshStandardMaterial | THREE.MeshLambertMaterial | null,
-        wildMat,
-      };
-    }
-
     const maxAniso = Math.min(gl.capabilities.getMaxAnisotropy(), 8);
-    const pineTex = createPineNeedleCardTexture(maxAniso, false);
-    const acaciaTex = createAcaciaLeafCardTexture(maxAniso, false);
+    const pineTex = createPineNeedleCardTexture(maxAniso, isMobile);
+    const acaciaTex = createAcaciaLeafCardTexture(maxAniso, isMobile);
     const bushTex = createBushLeafCardTexture(maxAniso, false);
     const grassTex = createGrassTuftTexture(maxAniso, false);
 
@@ -1318,16 +1371,18 @@ export const SurroundingLandscape = memo(function SurroundingLandscape({
     const acaciaTree = createAlphaAcaciaTreeGeometries();
     const bushGeo = createAlphaBushCardGeometry();
     const grassGeo = createInstancedGrassTuftGeometry();
-    const flowerGeo = createWildflowerClusterGeometry();
+    const flowerGeo = isMobile ? null : createWildflowerClusterGeometry();
     const wildGeo = createWildAccidentalPlantGeometry();
 
     const makeBarkMat = (color: string) =>
-      new THREE.MeshStandardMaterial({
-        color,
-        roughness: 0.94,
-        metalness: 0.0,
-        envMapIntensity: 0.16,
-      });
+      isMobile
+        ? new THREE.MeshLambertMaterial({ color })
+        : new THREE.MeshStandardMaterial({
+            color,
+            roughness: 0.94,
+            metalness: 0.0,
+            envMapIntensity: 0.16,
+          });
 
     const shadeTrunkMat = makeBarkMat('#5c4632');
     const acaciaTrunkMat = makeBarkMat('#54402e');
@@ -1339,6 +1394,14 @@ export const SurroundingLandscape = memo(function SurroundingLandscape({
       sssStrength: number,
       sssTintHex: string
     ) => {
+      if (isMobile) {
+        return new THREE.MeshLambertMaterial({
+          map,
+          alphaTest: 0.42,
+          transparent: false,
+          side: THREE.DoubleSide,
+        });
+      }
       const m = new THREE.MeshStandardMaterial({
         map,
         alphaTest: 0.42,
@@ -1365,56 +1428,58 @@ export const SurroundingLandscape = memo(function SurroundingLandscape({
     const bushMat = makeAlphaLeafMat(bushTex, 'bush-leaves', 0.12, 0.48, '#b4dc64');
     const grassMat = makeAlphaLeafMat(grassTex, 'grass-tufts', 0.28, 0.65, '#d4e26a');
 
-    // Step 6: Subsurface-scattering wildflower material (strong warm golden backlight glow)
-    const flowerMat = new THREE.MeshStandardMaterial({
-      vertexColors: true,
-      side: THREE.DoubleSide,
-      roughness: 0.68,
-      metalness: 0.0,
-      envMapIntensity: 0.24,
-    });
-    applyFoliageSssAndWind(flowerMat, animUniforms, {
-      windStrength: 0.24,
-      sssStrength: 1.55,
-      sssPower: 2.8,
-      sssDistortion: 0.42,
-      sssTint: new THREE.Color('#ffd074'),
-      isFlower: true,
-      isMobile: false,
-      cacheKeySuffix: 'wildflowers-sss',
-    });
+    // Step 6: Subsurface-scattering wildflower material (desktop only)
+    let flowerMat: THREE.MeshStandardMaterial | null = null;
+    if (!isMobile) {
+      flowerMat = new THREE.MeshStandardMaterial({
+        vertexColors: true,
+        side: THREE.DoubleSide,
+        roughness: 0.68,
+        metalness: 0.0,
+        envMapIntensity: 0.24,
+      });
+      applyFoliageSssAndWind(flowerMat, animUniforms, {
+        windStrength: 0.24,
+        sssStrength: 1.55,
+        sssPower: 2.8,
+        sssDistortion: 0.42,
+        sssTint: new THREE.Color('#ffd074'),
+        isFlower: true,
+        isMobile: false,
+        cacheKeySuffix: 'wildflowers-sss',
+      });
+    }
 
-    const wildMat = new THREE.MeshStandardMaterial({
-      vertexColors: true,
-      roughness: 0.9,
-      metalness: 0.0,
-      side: THREE.DoubleSide,
-      envMapIntensity: 0.18,
-    });
+    const wildMat = isMobile
+      ? new THREE.MeshLambertMaterial({ vertexColors: true, side: THREE.DoubleSide })
+      : new THREE.MeshStandardMaterial({
+          vertexColors: true,
+          roughness: 0.9,
+          metalness: 0.0,
+          side: THREE.DoubleSide,
+          envMapIntensity: 0.18,
+        });
 
     return {
-      pineTex: pineTex as THREE.CanvasTexture | null,
-      acaciaTex: acaciaTex as THREE.CanvasTexture | null,
-      bushTex: bushTex as THREE.CanvasTexture | null,
-      grassTex: grassTex as THREE.CanvasTexture | null,
-      mobileShadeGeo: null as THREE.BufferGeometry | null,
-      mobileAcaciaGeo: null as THREE.BufferGeometry | null,
-      mobileFoliageMat: null as THREE.MeshLambertMaterial | null,
-      shadeTrunkGeo: needleTree.trunkGeo as THREE.BufferGeometry | null,
-      shadeLeafGeo: needleTree.foliageGeo as THREE.BufferGeometry | null,
-      acaciaTrunkGeo: acaciaTree.trunkGeo as THREE.BufferGeometry | null,
-      acaciaLeafGeo: acaciaTree.foliageGeo as THREE.BufferGeometry | null,
+      pineTex,
+      acaciaTex,
+      bushTex,
+      grassTex,
+      shadeTrunkGeo: needleTree.trunkGeo,
+      shadeLeafGeo: needleTree.foliageGeo,
+      acaciaTrunkGeo: acaciaTree.trunkGeo,
+      acaciaLeafGeo: acaciaTree.foliageGeo,
       bushGeo,
-      grassGeo: grassGeo as THREE.BufferGeometry | null,
-      flowerGeo: flowerGeo as THREE.BufferGeometry | null,
+      grassGeo,
+      flowerGeo,
       wildGeo,
-      shadeTrunkMat: shadeTrunkMat as THREE.MeshStandardMaterial | THREE.MeshLambertMaterial | null,
-      shadeLeafMat: shadeLeafMat as THREE.MeshStandardMaterial | THREE.MeshLambertMaterial | null,
-      acaciaTrunkMat: acaciaTrunkMat as THREE.MeshStandardMaterial | THREE.MeshLambertMaterial | null,
-      acaciaLeafMat: acaciaLeafMat as THREE.MeshStandardMaterial | THREE.MeshLambertMaterial | null,
-      bushMat: bushMat as THREE.MeshStandardMaterial | THREE.MeshLambertMaterial | null,
-      grassMat: grassMat as THREE.MeshStandardMaterial | THREE.MeshLambertMaterial | null,
-      flowerMat: flowerMat as THREE.MeshStandardMaterial | THREE.MeshLambertMaterial | null,
+      shadeTrunkMat,
+      shadeLeafMat,
+      acaciaTrunkMat,
+      acaciaLeafMat,
+      bushMat,
+      grassMat,
+      flowerMat,
       wildMat,
     };
   }, [isMobile, gl, animUniforms]);
@@ -2297,8 +2362,8 @@ export const SurroundingLandscape = memo(function SurroundingLandscape({
       wildFromTreesRatio: 0.65,
     });
 
-    // 11. Instanced grass tufts (desktop only — mobile relies on lush meadow terrain shader + bushes)
-    const grassGoal = isMobile ? 0 : 4800;
+    // 11. Instanced grass tufts (foreground lushness on mobile, full valley on desktop)
+    const grassGoal = isMobile ? 450 : 4800;
     const grassTints = ['#ffffff', '#e4ecc8', '#d2deb0', '#e6e8b8', '#c4d89e'].map((c) => new THREE.Color(c));
     let gTries = 0;
     while (grassTufts.length < grassGoal && gTries < grassGoal * 6) {
@@ -2385,9 +2450,9 @@ export const SurroundingLandscape = memo(function SurroundingLandscape({
   ]);
 
   // Step 1 & 2: Expanded 8400x8400 radial mountain terrain with procedural rock/moss/snow
-  const { terrainGeo, terrainMat, plantGrassTex, plantMaskTex, terrainNormalClone } = useMemo(() => {
-    const maxAniso = isMobile ? 4 : gl.capabilities.getMaxAnisotropy();
-    const sandTex = createDesertSandTexture(maxAniso, isMobile);
+  const { terrainGeo, mobileTerrainTiles, terrainMat, plantGrassTex, plantMaskTex, terrainNormalClone } = useMemo(() => {
+    const maxAniso = Math.min(gl.capabilities.getMaxAnisotropy(), 8);
+    const sandTex = createDesertSandTexture(maxAniso, false);
     let normalClone: THREE.CanvasTexture | null = null;
     let roughnessTex: THREE.CanvasTexture | null = null;
     if (!isMobile) {
@@ -2402,13 +2467,24 @@ export const SurroundingLandscape = memo(function SurroundingLandscape({
       roughnessTex = createTerrainRoughnessMap(maxAniso);
     }
     const grassTex = createPlantGrassTexture(maxAniso);
-    const maskTex = createPlantGroundMaskTexture(placements, roadNetwork.roadSegments, isMobile);
-    const geo = buildExpandedTerrainGeometry(
-      baseY,
-      clearanceField,
-      roadNetwork.outerRoadSegments,
-      isMobile
-    );
+    const maskTex = createPlantGroundMaskTexture(placements, roadNetwork.roadSegments, false);
+    const geo = isMobile
+      ? null
+      : buildExpandedTerrainGeometry(
+          baseY,
+          clearanceField,
+          roadNetwork.outerRoadSegments,
+          false
+        );
+    const tiles = isMobile
+      ? buildChunkedTerrainGeometries(
+          baseY,
+          clearanceField,
+          roadNetwork.outerRoadSegments,
+          4,
+          80
+        )
+      : null;
     const mat = createProceduralTerrainMaterial({
       sandTex,
       normalTex: normalClone,
@@ -2421,6 +2497,7 @@ export const SurroundingLandscape = memo(function SurroundingLandscape({
 
     return {
       terrainGeo: geo,
+      mobileTerrainTiles: tiles,
       terrainMat: mat,
       plantGrassTex: grassTex,
       plantMaskTex: maskTex,
@@ -2454,6 +2531,9 @@ export const SurroundingLandscape = memo(function SurroundingLandscape({
       if (useColor && mesh.instanceColor) {
         mesh.instanceColor.needsUpdate = true;
       }
+      if (isMobile) {
+        mesh.computeBoundingSphere();
+      }
     };
 
     applyInstances(rockRef.current, placements.rocks, true);
@@ -2468,7 +2548,8 @@ export const SurroundingLandscape = memo(function SurroundingLandscape({
 
   useEffect(() => {
     return () => {
-      terrainGeo.dispose();
+      terrainGeo?.dispose();
+      mobileTerrainTiles?.forEach((t) => t.dispose());
       terrainMat.dispose();
       plantGrassTex.dispose();
       plantMaskTex.dispose();
@@ -2479,27 +2560,24 @@ export const SurroundingLandscape = memo(function SurroundingLandscape({
       roadMaterials.disposeOuterAsphalt();
       roadMaterials.disposeSocietyAsphalt();
       roadMaterials.disposeGateApron();
-      customFoliageAssets.pineTex?.dispose();
-      customFoliageAssets.acaciaTex?.dispose();
-      customFoliageAssets.bushTex?.dispose();
-      customFoliageAssets.grassTex?.dispose();
-      customFoliageAssets.mobileShadeGeo?.dispose();
-      customFoliageAssets.mobileAcaciaGeo?.dispose();
-      customFoliageAssets.mobileFoliageMat?.dispose();
-      customFoliageAssets.shadeTrunkGeo?.dispose();
-      customFoliageAssets.shadeLeafGeo?.dispose();
-      customFoliageAssets.acaciaTrunkGeo?.dispose();
-      customFoliageAssets.acaciaLeafGeo?.dispose();
+      customFoliageAssets.pineTex.dispose();
+      customFoliageAssets.acaciaTex.dispose();
+      customFoliageAssets.bushTex.dispose();
+      customFoliageAssets.grassTex.dispose();
+      customFoliageAssets.shadeTrunkGeo.dispose();
+      customFoliageAssets.shadeLeafGeo.dispose();
+      customFoliageAssets.acaciaTrunkGeo.dispose();
+      customFoliageAssets.acaciaLeafGeo.dispose();
       customFoliageAssets.bushGeo.dispose();
-      customFoliageAssets.grassGeo?.dispose();
+      customFoliageAssets.grassGeo.dispose();
       customFoliageAssets.flowerGeo?.dispose();
       customFoliageAssets.wildGeo.dispose();
-      customFoliageAssets.shadeTrunkMat?.dispose();
-      customFoliageAssets.shadeLeafMat?.dispose();
-      customFoliageAssets.acaciaTrunkMat?.dispose();
-      customFoliageAssets.acaciaLeafMat?.dispose();
-      customFoliageAssets.bushMat?.dispose();
-      customFoliageAssets.grassMat?.dispose();
+      customFoliageAssets.shadeTrunkMat.dispose();
+      customFoliageAssets.shadeLeafMat.dispose();
+      customFoliageAssets.acaciaTrunkMat.dispose();
+      customFoliageAssets.acaciaLeafMat.dispose();
+      customFoliageAssets.bushMat.dispose();
+      customFoliageAssets.grassMat.dispose();
       customFoliageAssets.flowerMat?.dispose();
       customFoliageAssets.wildMat.dispose();
       propAssets.rockGeo.dispose();
@@ -2509,18 +2587,24 @@ export const SurroundingLandscape = memo(function SurroundingLandscape({
       propAssets.houseWallMat.dispose();
       propAssets.houseTrimMat.dispose();
     };
-  }, [terrainGeo, terrainMat, plantGrassTex, plantMaskTex, terrainNormalClone, roadNetwork, roadMaterials, customFoliageAssets, propAssets]);
+  }, [terrainGeo, mobileTerrainTiles, terrainMat, plantGrassTex, plantMaskTex, terrainNormalClone, roadNetwork, roadMaterials, customFoliageAssets, propAssets]);
 
   return (
     <group name="SurroundingLandscape">
-      {/* Expanded 8400x8400 Displaced Mountain Terrain with Lush Valley Greenery */}
-      <mesh
-        geometry={terrainGeo}
-        material={terrainMat}
-        castShadow={!isMobile}
-        receiveShadow={!isMobile}
-        raycast={noopRaycast}
-      />
+      {/* Expanded 8400x8400 Displaced Mountain Terrain (4x4 frustum-culled tiles on mobile) */}
+      {isMobile && mobileTerrainTiles ? (
+        <FrustumCulledTerrainTiles tiles={mobileTerrainTiles} material={terrainMat} />
+      ) : (
+        terrainGeo && (
+          <mesh
+            geometry={terrainGeo}
+            material={terrainMat}
+            castShadow={!isMobile}
+            receiveShadow={!isMobile}
+            raycast={noopRaycast}
+          />
+        )
+      )}
 
       {/* Unified Realistic Dark Asphalt Roads Extended Past ±1400m */}
       <mesh
@@ -2554,7 +2638,7 @@ export const SurroundingLandscape = memo(function SurroundingLandscape({
             args={[propAssets.houseWallGeo, propAssets.houseWallMat, placements.houses.length]}
             castShadow={!isMobile}
             receiveShadow={!isMobile}
-            frustumCulled={false}
+            frustumCulled={isMobile}
             raycast={noopRaycast}
           />
           <instancedMesh
@@ -2562,13 +2646,13 @@ export const SurroundingLandscape = memo(function SurroundingLandscape({
             args={[propAssets.houseTrimGeo, propAssets.houseTrimMat, placements.houses.length]}
             castShadow={!isMobile}
             receiveShadow={!isMobile}
-            frustumCulled={false}
+            frustumCulled={isMobile}
             raycast={noopRaycast}
           />
         </>
       )}
 
-      {/* 4x4 Frustum-Culled GLB Palm2 Palms (inner spine + all 7 walls + road shoulders) */}
+      {/* Frustum-Culled GLB Palm2 Palms (inner spine + all 7 walls + road shoulders) */}
       <SpatialPalmChunks
         model={treeKit.palm2}
         items={placements.palms}
@@ -2576,83 +2660,46 @@ export const SurroundingLandscape = memo(function SurroundingLandscape({
         maxDistance={isMobile ? 460 : undefined}
       />
 
-      {/* Mobile: 1-draw-call opaque low-poly trees; Desktop: alpha-cut needle pine & acacia trees */}
-      {isMobile &&
-      customFoliageAssets.mobileShadeGeo &&
-      customFoliageAssets.mobileAcaciaGeo &&
-      customFoliageAssets.mobileFoliageMat ? (
-        <>
-          <SpatialInstancedChunks
-            geometry={customFoliageAssets.mobileShadeGeo}
-            material={customFoliageAssets.mobileFoliageMat}
-            items={placements.shadeTrees}
-            isMobile={true}
-            allowShadow={false}
-            allowReceiveShadow={false}
-            maxDistance={560}
-          />
-          <SpatialInstancedChunks
-            geometry={customFoliageAssets.mobileAcaciaGeo}
-            material={customFoliageAssets.mobileFoliageMat}
-            items={placements.acaciaTrees}
-            isMobile={true}
-            allowShadow={false}
-            allowReceiveShadow={false}
-            maxDistance={560}
-          />
-        </>
-      ) : (
-        customFoliageAssets.shadeTrunkGeo &&
-        customFoliageAssets.shadeTrunkMat &&
-        customFoliageAssets.shadeLeafGeo &&
-        customFoliageAssets.shadeLeafMat &&
-        customFoliageAssets.acaciaTrunkGeo &&
-        customFoliageAssets.acaciaTrunkMat &&
-        customFoliageAssets.acaciaLeafGeo &&
-        customFoliageAssets.acaciaLeafMat && (
-          <>
-            <SpatialInstancedChunks
-              geometry={customFoliageAssets.shadeTrunkGeo}
-              material={customFoliageAssets.shadeTrunkMat}
-              items={placements.shadeTrees}
-              isMobile={false}
-              allowShadow
-            />
-            <SpatialInstancedChunks
-              geometry={customFoliageAssets.shadeLeafGeo}
-              material={customFoliageAssets.shadeLeafMat}
-              items={placements.shadeTrees}
-              isMobile={false}
-              allowShadow
-            />
-            <SpatialInstancedChunks
-              geometry={customFoliageAssets.acaciaTrunkGeo}
-              material={customFoliageAssets.acaciaTrunkMat}
-              items={placements.acaciaTrees}
-              isMobile={false}
-              allowShadow
-            />
-            <SpatialInstancedChunks
-              geometry={customFoliageAssets.acaciaLeafGeo}
-              material={customFoliageAssets.acaciaLeafMat}
-              items={placements.acaciaTrees}
-              isMobile={false}
-              allowShadow
-            />
-          </>
-        )
-      )}
+      {/* Step 3: Alpha-Cut Needle Pine Trees & Airy Acacia Leaf-Spray Trees */}
+      <SpatialInstancedChunks
+        geometry={customFoliageAssets.shadeTrunkGeo}
+        material={customFoliageAssets.shadeTrunkMat}
+        items={placements.shadeTrees}
+        isMobile={isMobile}
+        allowShadow
+        maxDistance={isMobile ? 520 : undefined}
+      />
+      <SpatialInstancedChunks
+        geometry={customFoliageAssets.shadeLeafGeo}
+        material={customFoliageAssets.shadeLeafMat}
+        items={placements.shadeTrees}
+        isMobile={isMobile}
+        allowShadow
+        maxDistance={isMobile ? 520 : undefined}
+      />
+      <SpatialInstancedChunks
+        geometry={customFoliageAssets.acaciaTrunkGeo}
+        material={customFoliageAssets.acaciaTrunkMat}
+        items={placements.acaciaTrees}
+        isMobile={isMobile}
+        allowShadow
+        maxDistance={isMobile ? 520 : undefined}
+      />
+      <SpatialInstancedChunks
+        geometry={customFoliageAssets.acaciaLeafGeo}
+        material={customFoliageAssets.acaciaLeafMat}
+        items={placements.acaciaTrees}
+        isMobile={isMobile}
+        allowShadow
+        maxDistance={isMobile ? 520 : undefined}
+      />
       <SpatialInstancedChunks
         geometry={customFoliageAssets.bushGeo}
-        material={
-          isMobile && customFoliageAssets.mobileFoliageMat
-            ? customFoliageAssets.mobileFoliageMat
-            : customFoliageAssets.bushMat!
-        }
+        material={customFoliageAssets.bushMat}
         items={placements.bushes}
         isMobile={isMobile}
         allowReceiveShadow={false}
-        maxDistance={isMobile ? 320 : 880}
+        maxDistance={isMobile ? 300 : 880}
       />
       <SpatialInstancedChunks
         geometry={customFoliageAssets.wildGeo}
@@ -2663,21 +2710,18 @@ export const SurroundingLandscape = memo(function SurroundingLandscape({
         maxDistance={isMobile ? 220 : 620}
       />
 
-      {/* Instanced Grass Tufts (desktop only, distance-culled) */}
-      {!isMobile &&
-        customFoliageAssets.grassGeo &&
-        customFoliageAssets.grassMat &&
-        placements.grassTufts.length > 0 && (
-          <SpatialInstancedChunks
-            geometry={customFoliageAssets.grassGeo}
-            material={customFoliageAssets.grassMat}
-            items={placements.grassTufts}
-            isMobile={false}
-            allowShadow={false}
-            allowReceiveShadow={true}
-            maxDistance={440}
-          />
-        )}
+      {/* Instanced Grass Tufts (strictly frustum + distance culled) */}
+      {placements.grassTufts.length > 0 && (
+        <SpatialInstancedChunks
+          geometry={customFoliageAssets.grassGeo}
+          material={customFoliageAssets.grassMat}
+          items={placements.grassTufts}
+          isMobile={isMobile}
+          allowShadow={false}
+          allowReceiveShadow={!isMobile}
+          maxDistance={isMobile ? 180 : 440}
+        />
+      )}
 
       {/* Subsurface-Scattering Wildflowers (desktop only, distance-culled) */}
       {!isMobile &&
@@ -2701,7 +2745,7 @@ export const SurroundingLandscape = memo(function SurroundingLandscape({
           ref={rockRef}
           args={[propAssets.rockGeo, propAssets.rockMat, placements.rocks.length]}
           receiveShadow={!isMobile}
-          frustumCulled={false}
+          frustumCulled={isMobile}
           raycast={noopRaycast}
         />
       )}
